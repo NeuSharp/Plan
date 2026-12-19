@@ -1,6 +1,6 @@
 # SQ-MODEL · Provide model editing, settings, diagnostics and mocks
 
-Design commit `7fd14c982aa2fb998a07da0b0d7a527cd7cbd0dc`
+Design commit `f86d7d44d802ed1d065c278e46ec28f15628ce0d`
 
 Start dependencies `SQ-CORE`
 
@@ -8,9 +8,9 @@ Additional acceptance dependencies `SQ-API`
 
 ## Inputs
 
-- [SERV revision 2](https://github.com/NeuSharp/Design/blob/7fd14c982aa2fb998a07da0b0d7a527cd7cbd0dc/docs/sqlite/contracts/services.md)
-- [ARCH revision 2](https://github.com/NeuSharp/Design/blob/7fd14c982aa2fb998a07da0b0d7a527cd7cbd0dc/docs/sqlite/contracts/architecture.md)
-- [API revision 2](https://github.com/NeuSharp/Design/blob/7fd14c982aa2fb998a07da0b0d7a527cd7cbd0dc/docs/sqlite/api/csharp.md)
+- [SERV revision 2](https://github.com/NeuSharp/Design/blob/f86d7d44d802ed1d065c278e46ec28f15628ce0d/docs/sqlite/contracts/services.md)
+- [ARCH revision 2](https://github.com/NeuSharp/Design/blob/f86d7d44d802ed1d065c278e46ec28f15628ce0d/docs/sqlite/contracts/architecture.md)
+- [API revision 2](https://github.com/NeuSharp/Design/blob/f86d7d44d802ed1d065c278e46ec28f15628ce0d/docs/sqlite/api/csharp.md)
 
 Read the [execution rules](../README.md) and [product CI contract](../product-ci.md). Apply [oracle](../acceptance/oracle.md).
 

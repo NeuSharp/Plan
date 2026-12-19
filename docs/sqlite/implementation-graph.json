@@ -5,8 +5,8 @@
     "repository": "NeuSharp/Kx",
     "reviewed_commit": "d047eb8404c27e295b2c7e400b0ce8f1f969757d"
   },
-  "design_commit": "7fd14c982aa2fb998a07da0b0d7a527cd7cbd0dc",
-  "inputs_sha256": "3931fb81391f6b9ff54fae0c077b5f15e292e40b44201625a205333d1da53001",
+  "design_commit": "f86d7d44d802ed1d065c278e46ec28f15628ce0d",
+  "inputs_sha256": "ad894f85b863cf10029d9c565c21635225541047c239dc394e7e8bf75beb9f51",
   "nodes": [
     {
       "id": "SQ-BUILD",

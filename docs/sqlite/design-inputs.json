@@ -3,7 +3,7 @@
   "repository": "NeuSharp/Design",
   "branch": "sqlite",
   "state": "candidate",
-  "commit": "7fd14c982aa2fb998a07da0b0d7a527cd7cbd0dc",
+  "commit": "f86d7d44d802ed1d065c278e46ec28f15628ce0d",
   "contracts": [
     {
       "id": "ARCH",

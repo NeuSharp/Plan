@@ -1,6 +1,6 @@
 # SQ-WORKER · Exercise both Cloudflare bindings through the packaged AOT Worker
 
-Design commit `7fd14c982aa2fb998a07da0b0d7a527cd7cbd0dc`
+Design commit `f86d7d44d802ed1d065c278e46ec28f15628ce0d`
 
 Start dependencies `SQ-BRIDGE, SQ-ORACLE`
 
@@ -8,10 +8,10 @@ Additional acceptance dependencies `SQ-D1, SQ-DO, SQ-TX, SQ-GEN, SQ-SELECT, SQ-P
 
 ## Inputs
 
-- [CF revision 2](https://github.com/NeuSharp/Design/blob/7fd14c982aa2fb998a07da0b0d7a527cd7cbd0dc/docs/sqlite/runtime/cloudflare.md)
-- [TX revision 2](https://github.com/NeuSharp/Design/blob/7fd14c982aa2fb998a07da0b0d7a527cd7cbd0dc/docs/sqlite/runtime/transactions.md)
-- [GEN revision 2](https://github.com/NeuSharp/Design/blob/7fd14c982aa2fb998a07da0b0d7a527cd7cbd0dc/docs/sqlite/api/codegen.md)
-- [MAP revision 2](https://github.com/NeuSharp/Design/blob/7fd14c982aa2fb998a07da0b0d7a527cd7cbd0dc/docs/sqlite/api/mapping.md)
+- [CF revision 2](https://github.com/NeuSharp/Design/blob/f86d7d44d802ed1d065c278e46ec28f15628ce0d/docs/sqlite/runtime/cloudflare.md)
+- [TX revision 2](https://github.com/NeuSharp/Design/blob/f86d7d44d802ed1d065c278e46ec28f15628ce0d/docs/sqlite/runtime/transactions.md)
+- [GEN revision 2](https://github.com/NeuSharp/Design/blob/f86d7d44d802ed1d065c278e46ec28f15628ce0d/docs/sqlite/api/codegen.md)
+- [MAP revision 2](https://github.com/NeuSharp/Design/blob/f86d7d44d802ed1d065c278e46ec28f15628ce0d/docs/sqlite/api/mapping.md)
 
 Read the [execution rules](../README.md) and [product CI contract](../product-ci.md). Apply [wrangler](../acceptance/wrangler.md).
 

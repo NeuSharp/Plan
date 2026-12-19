@@ -1,6 +1,6 @@
 # NeuSharp Plan · SQLite
 
-[Implementation runbook](docs/sqlite/README.md) · [Current phase](CURRENT-PHASE.md) · [Evidence and handoff](ledger/evidence/sqlite/handoff.md) · [Pinned Design](https://github.com/NeuSharp/Design/tree/7fd14c982aa2fb998a07da0b0d7a527cd7cbd0dc/docs/sqlite)
+[Implementation runbook](docs/sqlite/README.md) · [Current phase](CURRENT-PHASE.md) · [Evidence and handoff](ledger/evidence/sqlite/handoff.md) · [Pinned Design](https://github.com/NeuSharp/Design/tree/f86d7d44d802ed1d065c278e46ec28f15628ce0d/docs/sqlite)
 
 Plan a C# SQLite library with the jOOQ query experience on SharpFlare D1, SQLite Durable Objects and local SQLite. **Kx.Sqlite** is the proposed name. This repository contains research, implementation instructions, test controls and Python document CI. The proposed [product repository](https://github.com/NeuSharp/Kx) is unchanged by this work. Review this branch against `sqlite`.
 

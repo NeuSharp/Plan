@@ -1,6 +1,6 @@
 # Kx.Sqlite implementation runbook
 
-Start with the [evidence ledger](../../ledger/evidence/sqlite/handoff.md), the [pinned Design chapters](https://github.com/NeuSharp/Design/tree/7fd14c982aa2fb998a07da0b0d7a527cd7cbd0dc/docs/sqlite) and [product CI](product-ci.md). This batch plans the product. Commands inside packets describe the Kx code and test runner to build. Commands below against Plan already run.
+Start with the [evidence ledger](../../ledger/evidence/sqlite/handoff.md), the [pinned Design chapters](https://github.com/NeuSharp/Design/tree/f86d7d44d802ed1d065c278e46ec28f15628ce0d/docs/sqlite) and [product CI](product-ci.md). This batch plans the product. Commands inside packets describe the Kx code and test runner to build. Commands below against Plan already run.
 
 ## 1. Verify the starting point
 
