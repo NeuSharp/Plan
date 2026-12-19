@@ -1,6 +1,6 @@
 # SQ-TX · Compose transaction scopes, result callbacks and batch APIs
 
-Design commit `f86d7d44d802ed1d065c278e46ec28f15628ce0d`
+Design commit `7bf0635d69f874d2d14e07ab4a8568dd630b81da`
 
 Start dependencies `SQ-CORE`
 
@@ -8,9 +8,10 @@ Additional acceptance dependencies `SQ-LOCAL, SQ-D1, SQ-DO, SQ-DML, SQ-MAPPING`
 
 ## Inputs
 
-- [TX revision 2](https://github.com/NeuSharp/Design/blob/f86d7d44d802ed1d065c278e46ec28f15628ce0d/docs/sqlite/runtime/transactions.md)
-- [LOCAL revision 2](https://github.com/NeuSharp/Design/blob/f86d7d44d802ed1d065c278e46ec28f15628ce0d/docs/sqlite/runtime/local.md)
-- [CF revision 2](https://github.com/NeuSharp/Design/blob/f86d7d44d802ed1d065c278e46ec28f15628ce0d/docs/sqlite/runtime/cloudflare.md)
+- [TX revision 2](https://github.com/NeuSharp/Design/blob/7bf0635d69f874d2d14e07ab4a8568dd630b81da/docs/sqlite/runtime/transactions.md)
+- [LOCAL revision 2](https://github.com/NeuSharp/Design/blob/7bf0635d69f874d2d14e07ab4a8568dd630b81da/docs/sqlite/runtime/local.md)
+- [CF revision 3](https://github.com/NeuSharp/Design/blob/7bf0635d69f874d2d14e07ab4a8568dd630b81da/docs/sqlite/runtime/cloudflare.md)
+- [NUKE revision 1](https://github.com/NeuSharp/Design/blob/7bf0635d69f874d2d14e07ab4a8568dd630b81da/docs/sqlite/contracts/nuke.md)
 
 Read the [execution rules](../README.md) and [product CI contract](../product-ci.md). Apply [wrangler](../acceptance/wrangler.md) and [oracle](../acceptance/oracle.md).
 
@@ -19,9 +20,10 @@ Read the [execution rules](../README.md) and [product CI contract](../product-ci
 - `src/Kx.Sqlite/Transactions/`
 - `tests/sqlite/transactions/`
 - `tests/Kx.Sqlite.Tests/Tx/`
-- `eng/sqlite/suites/tx/`
 - `tests/sqlite/surface/bindings/SQ-TX.json`
 - `tests/sqlite/corpus/SQ-TX/`
+- `eng/Kx.Build/Sqlite/Suites/tx/`
+- `eng/Kx.Build.Tests/Sqlite/tx/`
 
 ## Implementation sequence
 
@@ -58,7 +60,7 @@ Replay [state and error controls](../acceptance/edge-cases.md) `E-FK-ROLLBACK, E
 ## Exit
 
 ```sh
-python3 eng/sqlite/verify.py --suite tx
+dotnet run --project eng/Kx.Build -- VerifySqlite --suite tx
 ```
 
 Every supported success and failure path has a fresh-read witness. Illegal combinations dispatch nothing. A lost commit response remains unknown without an unsafe retry.

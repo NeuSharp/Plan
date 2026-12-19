@@ -3,13 +3,19 @@
   "repository": "NeuSharp/Design",
   "branch": "sqlite",
   "state": "candidate",
-  "commit": "f86d7d44d802ed1d065c278e46ec28f15628ce0d",
+  "commit": "7bf0635d69f874d2d14e07ab4a8568dd630b81da",
   "contracts": [
     {
       "id": "ARCH",
-      "revision": 2,
+      "revision": 3,
       "path": "docs/sqlite/contracts/architecture.md",
-      "sha256": "57895865eca87e78902e0393974f96adfb0f13c1f3cc8b12878b4be5804da5b2"
+      "sha256": "2f7a8af6817c6d938b1fb3b101c8786d1470aa3a27b465ce9a53dd1af2df1297"
+    },
+    {
+      "id": "NUKE",
+      "revision": 1,
+      "path": "docs/sqlite/contracts/nuke.md",
+      "sha256": "729c55a81b7f4be73e63005dd4cea97d0912b9a9e476a427bb26cf28ee912967"
     },
     {
       "id": "API",
@@ -55,9 +61,9 @@
     },
     {
       "id": "GEN",
-      "revision": 2,
+      "revision": 3,
       "path": "docs/sqlite/api/codegen.md",
-      "sha256": "c3cf5df0d892e53ac8b4590d2899733fa024cefd3a0d482ee0ca244e8ca3e8a9"
+      "sha256": "b0e99b25066aba6b3c4885cd58ee7f1d96e1a2eb06747769e503083e32300849"
     },
     {
       "id": "LOCAL",
@@ -67,9 +73,9 @@
     },
     {
       "id": "CF",
-      "revision": 2,
+      "revision": 3,
       "path": "docs/sqlite/runtime/cloudflare.md",
-      "sha256": "d9392982817d7a4fdd13ab2fcc1a0fd190bc7e0aee2d6de2f4a51f05f940ae3f"
+      "sha256": "476fccc8405688d6469d3b74c0c4674d55693e5416db4305f718d6c52bd36fd3"
     },
     {
       "id": "TX",
@@ -109,11 +115,11 @@
   "files": [
     {
       "path": "docs/sqlite/contracts/index.json",
-      "sha256": "e1aa7ca4e783161f1a02a0ca5f11e45d1bb65ad4437a7e790ceaa73a1308895b"
+      "sha256": "a3736e1dd09226bc193849184be44b8fcff9622ee72187729e692e47ebde5136"
     },
     {
       "path": "docs/sqlite/README.md",
-      "sha256": "71f8c03093d56d562a275ff49910471c6660c17d0e33f20067429d9c9482c320"
+      "sha256": "1eceba7680b8bc53a57fadfe8b7f42e6cd0e20e441954e41636815d9a47ac0e3"
     },
     {
       "path": "eng/surface/inventory.py",
@@ -670,5 +676,15 @@
       "manual": 10,
       "sha256": "665b91ef766a61599b7e288f637ae2448c428919550fe2c639093db8b2d2890f"
     }
+  },
+  "product": {
+    "repository": "NeuSharp/Kx",
+    "branch": "sqlite",
+    "reviewed_commit": "cc7271ba1f76bded94879bd1c0ef5a6f3ae78ac8",
+    "sdk": "11.0.101",
+    "nuke": "10.1.0",
+    "minimum_git": "2.54",
+    "project": "eng/Kx.Build",
+    "suite_target": "VerifySqlite"
   }
 }

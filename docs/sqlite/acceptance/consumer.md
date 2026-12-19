@@ -4,6 +4,15 @@ The product runner must establish that a package consumer gets the correct gener
 
 ## Fixture ownership
 
+At the [reviewed Kx revision](https://github.com/NeuSharp/Kx/blob/cc7271ba1f76bded94879bd1c0ef5a6f3ae78ac8/AGENTS.md)
+NUKE and C# own build automation. Keep the five SQLite source projects
+and their shared test project in the solution. Follow the [discovery
+rules](../product-ci.md#project-discovery-and-selection) for the independent
+consumer apps. Track their `.csproj.in` templates and reviewed locks.
+The C# adapter copies the templates to a disposable root outside the
+checkout and removes only the final `.in` suffix there. Never add a staged
+project to the solution or to release selection.
+
 | Future path under Kx | Contents |
 | --- | --- |
 | `tests/sqlite/schema/migrations/0001_shop.sql` | DDL below, UTF-8 and LF |
@@ -11,12 +20,14 @@ The product runner must establish that a package consumer gets the correct gener
 | `tests/sqlite/schema/shop.kxsqlite.json`, `shop.kxsqlite.options.json` | Checked-in tool output and reviewed generator options |
 | `tests/sqlite/schema/edge/` | Independent input sets for DESC keys, ANY, STRICT, WITHOUT ROWID, FTS, view triggers, cycles, quoted names and invalid metadata |
 | `tests/sqlite/schema/expected/` | SQ-SCHEMA freezes the expected public symbols, nullability and diagnostic inputs first. During SQ-GEN integration the same owner adds independently reproduced per-file generated SHA-256 values. |
-| `tests/sqlite/consumer/Compile/Compile.csproj` | Multi-target class library containing the positive compile witnesses and generated types |
+| `tests/sqlite/consumer/Compile/Compile.csproj.in` | Multi-target class library containing the positive compile witnesses and generated types |
 | `tests/sqlite/consumer/Negative/` | One source or input mutation per case, expected ID and span, excluded from normal solution compilation |
 | `tests/sqlite/consumer/Shared/` | Shared `Queries.cs`, `Readers.cs`, `Cases.cs` and `cases.json` for managed, native and Worker consumers. Use public core APIs and inject one context per case. |
-| `tests/sqlite/consumer/Managed/Managed.csproj` | net11.0 executable, using the candidate core and local packages |
-| `tests/sqlite/native/Native.csproj` | net11.0 Native AOT executable linking the same local harness, query sources and AdditionalFiles |
+| `tests/sqlite/consumer/Managed/Managed.csproj.in` | net11.0 executable, using the candidate core and local packages |
+| `tests/sqlite/native/Native.csproj.in` | net11.0 Native AOT executable linking the same local harness, query sources and AdditionalFiles |
 | `tests/Kx.Sqlite.Tests/Consumer/` | MSTest suites `SnapshotTests`, `GeneratorDriverTests`, `SignatureTests`, `RecordTests`, `ConsumerReportTests` registered with Microsoft.Testing.Platform |
+| `eng/Kx.Build/Sqlite/Suites/consumer/` | C# suite adapter for staging, tool and compiler invocations, execution and evidence |
+| `eng/Kx.Build.Tests/Sqlite/consumer/` | MSTest coverage of adapter behavior, including lock mismatches, stale artifacts and missing diagnostics |
 
 Reference the shared files from the [corpus](oracle.md) and [Worker](wrangler.md) by path and digest. Stage a byte-identical copy when building outside the checkout. Each test lane gets a private database, generated-source directory, NuGet cache, build directory and report. Keep Java artifacts and the schema export tool out of runtime projects.
 
@@ -67,28 +78,33 @@ Set the options namespace to `Demo.Generated`. Enable interfaces, DTOs and DAOs 
 
 ## Run the managed consumer gate
 
-Implement `python3 eng/sqlite/verify.py --suite consumer` at the product root. Execute the following sequence after candidate package creation. Caller-provided artifacts must have matching version, commit and digest. Never install a tool globally or publish packages in this suite.
+Implement `dotnet run --project eng/Kx.Build -- VerifySqlite --suite consumer`
+at the Kx root. Use the [same NUKE runner](../product-ci.md#runner-and-evidence)
+locally and in CI. For a planned shard supply one bundle root with
+`--inputs`, the assigned `--shard` and a private `--output-dir`. Compare
+`--list-cases` with the reviewed roster. Reserve a separate `--case-id`
+run for diagnosis. The full suite runs
+after candidate package creation. Require the recorded version, commit
+and digest for each input. Never install a tool globally or publish packages.
 
-1. Copy the fixture tree, SDK pin, central package management and tool manifest to a clean external directory. Make the candidate feed the only source of `Kx.*` packages and pin exact candidate versions. Disable fallback to project references or workspace binaries. Restore the local tool and verify package sources, analyzer contents and `project.assets.json`. Resolve candidate package hashes in the disposable fixture lock against the pack manifest. Check all third-party versions and hashes against reviewed locks before the locked restore. A dependency drift fails the run.
-2. Run the following from the staged root. Keep the pristine snapshot read-only. For the write test, copy that fixture into a distinct directory, remove only its copy of the snapshot and run the export without `--check`. Use the same basename. Compare both outputs byte for byte. Repeat under a second culture and checkout path.
+1. Stage the fixture tree, SDK 11.0.101 pin, Kx build settings, central package management and verified local tool manifest. Follow the [candidate feed checks](../product-ci.md#build-one-candidate-set). Pin exact candidate versions, map `Kx.*` only to the verified feed and exclude workspace binaries and project references. Restore the local tool. Compare `project.assets.json`, analyzer contents and disposable candidate lock substitutions with the pack manifest. Check third-party versions and content hashes against reviewed locks. Complete a locked restore in a fresh cache. Any unapproved dependency change fails the run.
+2. Keep the pristine snapshot read-only. Check it with the staged tool. For the write test, copy that fixture into a distinct directory, remove only its copy of the snapshot and run the export without `--check`. Use the same basename. Compare both outputs byte for byte. Repeat under a second culture and checkout path.
 3. Pass both additional files through the packed analyzer. Build once per language version with both targets and nullable warnings as errors. Inspect every file under the compiler's generated output directory. Require identical order, member types and bytes across clean builds. The core consumer references no provider. Run the managed executable with the real local provider and compare to the independent expectations.
-4. Run the named MSTest suites in the product checkout. Assert the discovered IDs and complete verdicts. The compiler driver passes negative fixtures to Roslyn separately so a failed positive build cannot count as a successful rejection. Keep the [surface gate](surface.md) responsible for resolving upstream declarations and continuation paths.
+4. Run the named MSTest suites in the shared project using the [test discovery protocol](../product-ci.md#bootstrap-and-test-discovery). Assert the discovered IDs and complete verdicts. The compiler driver passes negative fixtures to Roslyn separately so a failed positive build cannot count as a successful rejection. Keep the [surface gate](surface.md) responsible for resolving upstream declarations and continuation paths.
 
-```sh
-set -eu
-dotnet tool restore
-cd tests/sqlite
-dotnet kx-sqlite snapshot --migrations schema/migrations --out schema/shop.kxsqlite.json --check
-dotnet restore consumer/Compile/Compile.csproj --locked-mode
-for language in 14 15
-do
-  dotnet build consumer/Compile/Compile.csproj --no-incremental --no-restore -c Release \
-    -p:LangVersion="$language" -p:EmitCompilerGeneratedFiles=true
-done
-dotnet restore consumer/Managed/Managed.csproj --locked-mode
-dotnet run --project consumer/Managed/Managed.csproj -c Release --no-restore -- \
-  --cases consumer/Shared/cases.json --out managed.json
-```
+Use `eng/Kx.Build/Sqlite/Runner/` and the
+[Kx argument-list convention](https://github.com/NeuSharp/Kx/blob/cc7271ba1f76bded94879bd1c0ef5a6f3ae78ac8/eng/Kx.Build/Command.cs)
+to launch each tool directly. The following are arguments to `dotnet`.
+Resolve each path against the staged `tests/sqlite/` directory unless
+specified otherwise. Keep the toolchain identity, exit code and redacted
+diagnostics for each stage. Only designated negative cases may expect a
+nonzero exit.
+
+| Stage | Arguments and checks |
+| --- | --- |
+| Tool | Use `tool restore` at the staged root with its explicit NuGet configuration. Run `kx-sqlite snapshot --migrations schema/migrations --out schema/shop.kxsqlite.json --check` in the fixture directory. |
+| Compile | Use `restore consumer/Compile/Compile.csproj --locked-mode`. For each of C# 14 and 15 pass `build consumer/Compile/Compile.csproj --no-incremental --no-restore -c Release -p:EmitCompilerGeneratedFiles=true` and a separate `-p:LangVersion=14.0` or `-p:LangVersion=15.0` argument. |
+| Managed | Use `restore consumer/Managed/Managed.csproj --locked-mode`, then `run --project consumer/Managed/Managed.csproj -c Release --no-restore --` with `--cases` and the shared `cases.json` path, then `--out` and a private `managed.json` path. Validate the report even when the process exits zero. |
 
 `Compile.csproj` clears the inherited `TargetFramework` and sets `TargetFrameworks` to `net10.0;net11.0`. Configure each project with explicit `AdditionalFiles` paths to the staged snapshot and options. Keep the generated files under the per-target intermediate path, outside the ordinary compile glob. Capture both language builds separately before replacing any output. Verify the active language version through Roslyn parse options.
 
@@ -174,16 +190,12 @@ Use the second Java fixture and settings in the pinned Design `api/codegen.md` a
 
 The native lane takes the same staged feed, schema, cases and independently checked expected rows. Pin the RID and matching transitive runtime lock, including the SQLite native library. Use a compatible build host for each RID. Exercise linux-x64 on Linux and osx-arm64 on the research Mac. Set `PublishAot=true`, `TreatWarningsAsErrors=true`, `IlcTreatWarningsAsErrors=true`, `ILLinkTreatWarningsAsErrors=true` and `JsonSerializerIsReflectionEnabledByDefault=false` in the native project. Use [Native AOT warning guidance](https://learn.microsoft.com/en-us/dotnet/core/deploying/native-aot/fixing-warnings) to investigate all managed warnings.
 
-```sh
-set -eu
-cd tests/sqlite
-dotnet restore native/Native.csproj -r "$rid" --locked-mode \
-  --lock-file-path "$PWD/native/packages.$rid.lock.json"
-dotnet publish native/Native.csproj -r "$rid" -c Release --no-restore \
-  -p:NuGetLockFilePath="$PWD/native/packages.$rid.lock.json" -o "$PWD/published"
-./published/Native --cases consumer/Shared/cases.json --out native.json
-```
+The C# adapter executes three child processes on each assigned host.
 
-Set `rid` explicitly before invoking this block. Inspect the actual executable architecture. Require `RuntimeFeature.IsDynamicCodeSupported == false` and `JsonSerializer.IsReflectionEnabledByDefault == false`. Run all C01–C10 subcases and the C15 runtime consumers, including the highest-degree reader, degree 23, converted DTO, DAO, path and rollback. Exercise serialization of generated types through explicit token readers or a separately compiled JSON context. Do not assume one generator sees another's output in the same pass. Compare typed rows, errors, writes and counts with the managed run and independent answers. Record package hashes, target, output size, SQLite source ID, exit codes and diagnostics. An interpreter fallback, missing reader, missing binary dependency or unexpected diagnostic fails the gate. The [earlier native probe](../research/native-probe.md) is toolchain evidence only.
+1. Restore `native/Native.csproj` with `dotnet restore`, explicit `-r` and RID, `--locked-mode` and `--lock-file-path` pointing to the absolute staged `native/packages.<rid>.lock.json`.
+2. Use `dotnet publish` on the same project and RID with `-c Release --no-restore`, set the `NuGetLockFilePath` MSBuild property to that same path and pass an empty private output directory with `-o`.
+3. Launch the resulting `Native` executable directly with `--cases` pointing to the shared case file and `--out` pointing to a separate `native.json`. Fail on a missing, stale or incomplete report.
+
+Inspect the actual executable architecture. Require `RuntimeFeature.IsDynamicCodeSupported == false` and `JsonSerializer.IsReflectionEnabledByDefault == false`. Run all C01–C10 subcases and the C15 runtime consumers, including the highest-degree reader, degree 23, converted DTO, DAO, path and rollback. Exercise serialization of generated types through explicit token readers or a separately compiled JSON context. Do not assume one generator sees another's output in the same pass. Compare typed rows, errors, writes and counts with the managed run and independent answers. Record package hashes, target, output size, SQLite source ID, exit codes and diagnostics in the [evidence bundle](../product-ci.md#bundle-format). An interpreter fallback, missing reader, missing binary dependency or unexpected diagnostic fails the gate. The [earlier native probe](../research/native-probe.md) is toolchain evidence only.
 
 Send the same public consumer sources and schema identity to the [Wrangler suite](wrangler.md). Keep D1 and Durable Object results separate. Run shared legal cases and register explicit rejection cases for host limitations. Bring back ordered observations using the [oracle comparison rules](oracle.md). Require the complete expected set of case, target and host keys. A skipped test, dropped negative control, stale source hash or a result produced by a development project reference blocks acceptance.

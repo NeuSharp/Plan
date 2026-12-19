@@ -1,6 +1,6 @@
 # SQ-DDL · Implement SQLite schema, maintenance and extension statements
 
-Design commit `f86d7d44d802ed1d065c278e46ec28f15628ce0d`
+Design commit `7bf0635d69f874d2d14e07ab4a8568dd630b81da`
 
 Start dependencies `SQ-API`
 
@@ -8,9 +8,10 @@ Additional acceptance dependencies `SQ-EXPR, SQ-SELECT, SQ-LOCAL, SQ-SCHEMA`
 
 ## Inputs
 
-- [DDL revision 2](https://github.com/NeuSharp/Design/blob/f86d7d44d802ed1d065c278e46ec28f15628ce0d/docs/sqlite/sql/ddl.md)
-- [GEN revision 2](https://github.com/NeuSharp/Design/blob/f86d7d44d802ed1d065c278e46ec28f15628ce0d/docs/sqlite/api/codegen.md)
-- [QUERY revision 2](https://github.com/NeuSharp/Design/blob/f86d7d44d802ed1d065c278e46ec28f15628ce0d/docs/sqlite/sql/queries.md)
+- [DDL revision 2](https://github.com/NeuSharp/Design/blob/7bf0635d69f874d2d14e07ab4a8568dd630b81da/docs/sqlite/sql/ddl.md)
+- [GEN revision 3](https://github.com/NeuSharp/Design/blob/7bf0635d69f874d2d14e07ab4a8568dd630b81da/docs/sqlite/api/codegen.md)
+- [QUERY revision 2](https://github.com/NeuSharp/Design/blob/7bf0635d69f874d2d14e07ab4a8568dd630b81da/docs/sqlite/sql/queries.md)
+- [NUKE revision 1](https://github.com/NeuSharp/Design/blob/7bf0635d69f874d2d14e07ab4a8568dd630b81da/docs/sqlite/contracts/nuke.md)
 
 Read the [execution rules](../README.md) and [product CI contract](../product-ci.md). Apply [oracle](../acceptance/oracle.md).
 
@@ -18,9 +19,10 @@ Read the [execution rules](../README.md) and [product CI contract](../product-ci
 
 - `src/Kx.Sqlite/Schema/`
 - `tests/Kx.Sqlite.Tests/Ddl/`
-- `eng/sqlite/suites/ddl/`
 - `tests/sqlite/surface/bindings/SQ-DDL.json`
 - `tests/sqlite/corpus/SQ-DDL/`
+- `eng/Kx.Build/Sqlite/Suites/ddl/`
+- `eng/Kx.Build.Tests/Sqlite/ddl/`
 
 ## Implementation sequence
 
@@ -74,7 +76,7 @@ Replay [state and error controls](../acceptance/edge-cases.md) `E-DDL-ROLLBACK`.
 ## Exit
 
 ```sh
-python3 eng/sqlite/verify.py --suite ddl
+dotnet run --project eng/Kx.Build -- VerifySqlite --suite ddl
 ```
 
 Recreated tables preserve defaults, constraints, triggers, indexes and data. The snapshot diff is empty after an intended round trip.

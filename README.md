@@ -1,8 +1,8 @@
 # NeuSharp Plan · SQLite
 
-[Implementation runbook](docs/sqlite/README.md) · [Current phase](CURRENT-PHASE.md) · [Evidence and handoff](ledger/evidence/sqlite/handoff.md) · [Pinned Design](https://github.com/NeuSharp/Design/tree/f86d7d44d802ed1d065c278e46ec28f15628ce0d/docs/sqlite)
+[Implementation runbook](docs/sqlite/README.md) · [Current phase](CURRENT-PHASE.md) · [Evidence and handoff](ledger/evidence/sqlite/handoff.md) · [Pinned Design](https://github.com/NeuSharp/Design/tree/7bf0635d69f874d2d14e07ab4a8568dd630b81da/docs/sqlite)
 
-Plan a C# SQLite library with the jOOQ query experience on SharpFlare D1, SQLite Durable Objects and local SQLite. **Kx.Sqlite** is the proposed name. This repository contains research, implementation instructions, test controls and Python document CI. The proposed [product repository](https://github.com/NeuSharp/Kx) is unchanged by this work. Review this branch against `sqlite`.
+Plan a C# SQLite library with the jOOQ query experience on SharpFlare D1, SQLite Durable Objects and local SQLite. **Kx.Sqlite** is the proposed name. This repository contains research, implementation instructions, test controls and Python document CI. The [Kx sqlite branch](https://github.com/NeuSharp/Kx/tree/sqlite) is the implementation base. The proposed SQLite suites extend its existing NUKE build. This PR only changes the plan and its Python validation. Review this branch against `sqlite`.
 
 ## 从这里开始
 
@@ -16,6 +16,6 @@ python3 eng/ci/graph.py --ready
 python3 eng/ci/run.py --event pull_request --base origin/sqlite --head HEAD --list
 ```
 
-With the pinned Git object present in a sibling Design clone, also run `python3 eng/ci/graph.py --design ../Design`. See [document CI](eng/ci/README.md) for offline validation and the [product CI specification](docs/sqlite/product-ci.md) for future Kx commands.
+With the pinned Git objects in sibling Design and Kx clones, run `python3 eng/ci/graph.py --design ../Design --kx ../Kx --ready`. See [document CI](eng/ci/README.md) for offline validation and the [product CI specification](docs/sqlite/product-ci.md) for future Kx commands.
 
-复核时可以从[上游清单验收](docs/sqlite/acceptance/surface.md)查每种写法的归属，再用[多步骤测试说明](docs/sqlite/acceptance/edge-cases.md)检查报错后的实际数据和事务状态。文档检查需要 Python 3.11 及以上，Python 所用的 SQLite 需为 3.45.0 及以上并支持 JSON。
+Plan 和 Design 的文档校验继续使用 Python。只有 Kx 的构建、测试编排和 Git 钩子使用 NUKE 与 C#。复核时可以从[上游清单验收](docs/sqlite/acceptance/surface.md)查每种写法的归属，再用[多步骤测试说明](docs/sqlite/acceptance/edge-cases.md)检查报错后的实际数据和事务状态。文档检查需要 Python 3.11 及以上，Python 所用的 SQLite 需为 3.45.0 及以上并支持 JSON。

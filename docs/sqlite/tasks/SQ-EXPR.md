@@ -1,6 +1,6 @@
 # SQ-EXPR · Build typed expressions, functions, aggregates and windows
 
-Design commit `f86d7d44d802ed1d065c278e46ec28f15628ce0d`
+Design commit `7bf0635d69f874d2d14e07ab4a8568dd630b81da`
 
 Start dependencies `SQ-API`
 
@@ -8,9 +8,10 @@ Additional acceptance dependencies `SQ-LOCAL, SQ-ORACLE`
 
 ## Inputs
 
-- [EXPR revision 2](https://github.com/NeuSharp/Design/blob/f86d7d44d802ed1d065c278e46ec28f15628ce0d/docs/sqlite/sql/expressions.md)
-- [API revision 2](https://github.com/NeuSharp/Design/blob/f86d7d44d802ed1d065c278e46ec28f15628ce0d/docs/sqlite/api/csharp.md)
-- [ARCH revision 2](https://github.com/NeuSharp/Design/blob/f86d7d44d802ed1d065c278e46ec28f15628ce0d/docs/sqlite/contracts/architecture.md)
+- [EXPR revision 2](https://github.com/NeuSharp/Design/blob/7bf0635d69f874d2d14e07ab4a8568dd630b81da/docs/sqlite/sql/expressions.md)
+- [API revision 2](https://github.com/NeuSharp/Design/blob/7bf0635d69f874d2d14e07ab4a8568dd630b81da/docs/sqlite/api/csharp.md)
+- [ARCH revision 3](https://github.com/NeuSharp/Design/blob/7bf0635d69f874d2d14e07ab4a8568dd630b81da/docs/sqlite/contracts/architecture.md)
+- [NUKE revision 1](https://github.com/NeuSharp/Design/blob/7bf0635d69f874d2d14e07ab4a8568dd630b81da/docs/sqlite/contracts/nuke.md)
 
 Read the [execution rules](../README.md) and [product CI contract](../product-ci.md). Apply [oracle](../acceptance/oracle.md).
 
@@ -20,9 +21,10 @@ Read the [execution rules](../README.md) and [product CI contract](../product-ci
 - `src/Kx.Sqlite/Functions/`
 - `src/Kx.Sqlite/Windows/`
 - `tests/Kx.Sqlite.Tests/Expr/`
-- `eng/sqlite/suites/expr/`
 - `tests/sqlite/surface/bindings/SQ-EXPR.json`
 - `tests/sqlite/corpus/SQ-EXPR/`
+- `eng/Kx.Build/Sqlite/Suites/expr/`
+- `eng/Kx.Build.Tests/Sqlite/expr/`
 
 ## Implementation sequence
 
@@ -92,7 +94,7 @@ Replay [state and error controls](../acceptance/edge-cases.md) `E-EMPTY-FILTER, 
 ## Exit
 
 ```sh
-python3 eng/sqlite/verify.py --suite expr
+dotnet run --project eng/Kx.Build -- VerifySqlite --suite expr
 ```
 
 All assigned eligible overloads compile and return the declared type. Each optional function has a proven implementation or a capability-specific negative case.

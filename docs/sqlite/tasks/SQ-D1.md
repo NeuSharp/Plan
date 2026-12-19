@@ -1,6 +1,6 @@
 # SQ-D1 · Execute prepared commands, atomic batches and sessions on D1
 
-Design commit `f86d7d44d802ed1d065c278e46ec28f15628ce0d`
+Design commit `7bf0635d69f874d2d14e07ab4a8568dd630b81da`
 
 Start dependencies `SQ-CORE, SQ-BRIDGE`
 
@@ -8,9 +8,10 @@ Additional acceptance dependencies `SQ-CI`
 
 ## Inputs
 
-- [CF revision 2](https://github.com/NeuSharp/Design/blob/f86d7d44d802ed1d065c278e46ec28f15628ce0d/docs/sqlite/runtime/cloudflare.md)
-- [TX revision 2](https://github.com/NeuSharp/Design/blob/f86d7d44d802ed1d065c278e46ec28f15628ce0d/docs/sqlite/runtime/transactions.md)
-- [MAP revision 2](https://github.com/NeuSharp/Design/blob/f86d7d44d802ed1d065c278e46ec28f15628ce0d/docs/sqlite/api/mapping.md)
+- [CF revision 3](https://github.com/NeuSharp/Design/blob/7bf0635d69f874d2d14e07ab4a8568dd630b81da/docs/sqlite/runtime/cloudflare.md)
+- [TX revision 2](https://github.com/NeuSharp/Design/blob/7bf0635d69f874d2d14e07ab4a8568dd630b81da/docs/sqlite/runtime/transactions.md)
+- [MAP revision 2](https://github.com/NeuSharp/Design/blob/7bf0635d69f874d2d14e07ab4a8568dd630b81da/docs/sqlite/api/mapping.md)
+- [NUKE revision 1](https://github.com/NeuSharp/Design/blob/7bf0635d69f874d2d14e07ab4a8568dd630b81da/docs/sqlite/contracts/nuke.md)
 
 Read the [execution rules](../README.md) and [product CI contract](../product-ci.md). Apply [wrangler](../acceptance/wrangler.md).
 
@@ -19,9 +20,10 @@ Read the [execution rules](../README.md) and [product CI contract](../product-ci
 - `src/Kx.Sqlite.Cloudflare/D1/`
 - `tests/sqlite/d1/`
 - `tests/Kx.Sqlite.Tests/D1/`
-- `eng/sqlite/suites/d1/`
 - `tests/sqlite/surface/bindings/SQ-D1.json`
 - `tests/sqlite/corpus/SQ-D1/`
+- `eng/Kx.Build/Sqlite/Suites/d1/`
+- `eng/Kx.Build.Tests/Sqlite/d1/`
 
 ## Implementation sequence
 
@@ -40,7 +42,7 @@ Read the [execution rules](../README.md) and [product CI contract](../product-ci
 ## Exit
 
 ```sh
-python3 eng/sqlite/verify.py --suite d1
+dotnet run --project eng/Kx.Build -- VerifySqlite --suite d1
 ```
 
 HTTP evidence shows an atomic fixed batch and preserved result shape. Errors after dispatch never trigger unconditional replay.

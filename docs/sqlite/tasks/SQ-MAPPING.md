@@ -1,6 +1,6 @@
 # SQ-MAPPING · Map results and implement record lifecycle operations
 
-Design commit `f86d7d44d802ed1d065c278e46ec28f15628ce0d`
+Design commit `7bf0635d69f874d2d14e07ab4a8568dd630b81da`
 
 Start dependencies `SQ-API`
 
@@ -8,9 +8,10 @@ Additional acceptance dependencies `SQ-DML, SQ-LOCAL, SQ-MODEL`
 
 ## Inputs
 
-- [MAP revision 2](https://github.com/NeuSharp/Design/blob/f86d7d44d802ed1d065c278e46ec28f15628ce0d/docs/sqlite/api/mapping.md)
-- [API revision 2](https://github.com/NeuSharp/Design/blob/f86d7d44d802ed1d065c278e46ec28f15628ce0d/docs/sqlite/api/csharp.md)
-- [TX revision 2](https://github.com/NeuSharp/Design/blob/f86d7d44d802ed1d065c278e46ec28f15628ce0d/docs/sqlite/runtime/transactions.md)
+- [MAP revision 2](https://github.com/NeuSharp/Design/blob/7bf0635d69f874d2d14e07ab4a8568dd630b81da/docs/sqlite/api/mapping.md)
+- [API revision 2](https://github.com/NeuSharp/Design/blob/7bf0635d69f874d2d14e07ab4a8568dd630b81da/docs/sqlite/api/csharp.md)
+- [TX revision 2](https://github.com/NeuSharp/Design/blob/7bf0635d69f874d2d14e07ab4a8568dd630b81da/docs/sqlite/runtime/transactions.md)
+- [NUKE revision 1](https://github.com/NeuSharp/Design/blob/7bf0635d69f874d2d14e07ab4a8568dd630b81da/docs/sqlite/contracts/nuke.md)
 
 Read the [execution rules](../README.md) and [product CI contract](../product-ci.md). Apply [consumer](../acceptance/consumer.md) and [oracle](../acceptance/oracle.md).
 
@@ -19,9 +20,10 @@ Read the [execution rules](../README.md) and [product CI contract](../product-ci
 - `src/Kx.Sqlite/Mapping/`
 - `src/Kx.Sqlite/Records/`
 - `tests/Kx.Sqlite.Tests/Mapping/`
-- `eng/sqlite/suites/mapping/`
 - `tests/sqlite/surface/bindings/SQ-MAPPING.json`
 - `tests/sqlite/corpus/SQ-MAPPING/`
+- `eng/Kx.Build/Sqlite/Suites/mapping/`
+- `eng/Kx.Build.Tests/Sqlite/mapping/`
 
 ## Implementation sequence
 
@@ -56,7 +58,7 @@ Replay [state and error controls](../acceptance/edge-cases.md) `E-DUPLICATE-ALIA
 ## Exit
 
 ```sh
-python3 eng/sqlite/verify.py --suite mapping
+dotnet run --project eng/Kx.Build -- VerifySqlite --suite mapping
 ```
 
 Hand-authored generator-shaped readers agree with positional controls. Recheck generated consumers in SQ-GEN and SQ-CONSUMER. A missing key or ambiguous name cannot update an unintended row.

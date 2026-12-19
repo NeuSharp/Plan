@@ -1,27 +1,59 @@
 # Qualify the C# Worker with Wrangler
 
-The future product command is `python3 eng/sqlite/verify.py --suite wrangler` from
-the Kx checkout. Run against local D1 **and** a SQLite-backed Durable Object.
+Run the planned NUKE targets from the Kx root against local D1 **and**
+a SQLite-backed Durable Object.
+
+```text
+dotnet run --project eng/Kx.Build -- VerifySqlite --suite bridge
+dotnet run --project eng/Kx.Build -- VerifySqlite --suite wrangler
+```
+
 This is an acceptance test of the compiled public packages. The [earlier
 research](../research/wrangler-probe.md) established that the toolchain and
 bindings work. It cannot count as a package result.
+
+Use the [Kx build rules](https://github.com/NeuSharp/Kx/blob/cc7271ba1f76bded94879bd1c0ef5a6f3ae78ac8/AGENTS.md)
+and [product CI contract](../product-ci.md). NUKE owns selection, execution
+and reconciliation through the same C# code locally and in CI. The
+`bridge` suite first proves guest interop with a disposable app. The
+`wrangler` suite repeats the checks against the immutable package set.
+Use `--inputs` once for the producer bundle root, `--shard` for a planned
+assignment and `--output-dir` for the private report directory. Compare
+`--list-cases` with the frozen roster. A `--case-id` run is diagnostic.
 
 ## Build one immutable Worker
 
 | Future Kx path | Implement once |
 | --- | --- |
 | `tests/sqlite/corpus/` | Shared fixtures, schema snapshots, named scenarios and independent expected observations from the [oracle](oracle.md). Every expanded case has an ID, profile, expected capability and explicit success or rejection result. |
-| `tests/sqlite/worker/` | `Worker.csproj`, `wrangler.jsonc`, named request handlers, generated table consumers and the two real adapters. Use the same public DSL builders as the native consumer. Never send SQL from the driver. |
-| `tests/sqlite/wrangler/` | Exact `package.json`, `package-lock.json` and `run.mjs` owning process lifetime, the HTTP client, expected case inventory, comparison and evidence. |
+| `tests/sqlite/bridge/` | `Bridge.csproj.in`, its locked tool inputs, local bindings and a minimal guest for the earlier SQ-BRIDGE checks. |
+| `tests/sqlite/worker/` | `Worker.csproj.in`, `wrangler.jsonc`, named request handlers, generated table consumers and the two real adapters. Use the same public DSL builders as the native consumer. Never send SQL from the driver. |
+| `tests/sqlite/wrangler/` | Exact `package.json`, `package-lock.json` and independent direct binding fixtures. Keep JavaScript for the Worker host, guest interop and direct binding controls. |
+| `eng/Kx.Build/Sqlite/Suites/bridge/` | C# bridge suite and reusable Wrangler process and HTTP helpers. Use the shared `eng/Kx.Build/Sqlite/Runner/` process services. |
+| `eng/Kx.Build/Sqlite/Suites/worker/` | C# adapter for `--suite wrangler`. Stage the packaged guest, drive the HTTP protocol, compare expected observations and return evidence to the runner. |
+| `eng/Kx.Build.Tests/Sqlite/bridge/`, `eng/Kx.Build.Tests/Sqlite/worker/` | MSTest coverage of the build adapters, including process and report failures. Keep product tests in the shared `tests/Kx.Sqlite.Tests/` project. |
+
+Track the project templates and reviewed locks. Materialize `Bridge.csproj`
+and `Worker.csproj` only in fresh directories outside the checkout.
+The [MSBuild discovery checks](https://github.com/NeuSharp/Kx/blob/cc7271ba1f76bded94879bd1c0ef5a6f3ae78ac8/eng/Kx.Build/Projects.cs)
+must still account for all tracked projects. Keep the five SQLite source
+projects and their one shared test project in the solution. Evaluate the
+staged apps independently. Require the same SDK and central settings
+as the [other external consumers](consumer.md).
+
+For the first bridge run, stage the source references using the evaluated
+project paths. Use separate locks for that build and the package-only
+replay by SQ-PACKAGE. The following requirements apply to the packaged
+guest. A source build cannot satisfy them.
 
 1. Restore the candidate core and Cloudflare packages from the isolated
    product feed, including core analyzers and the packaged JS bridge. Verify
    NuGet package identity, content hashes and `obj/project.assets.json`. Core
    must resolve its net10.0 asset, Cloudflare the netwasm asset. Reject
    workspace substitutes, provider binaries, a desktop fake and missing or
-   duplicated bridge exports. The package consumer must build outside the
-   solution checkout as well.
-2. Use the SDK pinned in Kx, C# 15 and the following Worker settings. Add the
+   duplicated bridge exports. Compare candidate digests with the input
+   manifest and all other dependencies with the reviewed host lock.
+2. Use Kx SDK 11.0.101, C# 15 and the following Worker settings. Add the
    exact `SharpFlare` 0.2.1 package version plus the candidate package versions
    to the consuming central package file. The [SDK
    targets](https://github.com/sebastienros/SharpFlare/blob/88b9809fc8d9d5eebc8f53dede2d2a9756c38941/src/SharpFlare.Sdk/Sdk/Sdk.targets)
@@ -29,11 +61,14 @@ bindings work. It cannot count as a package result.
    Preserve Kx warnings, analyzers and central package management.
 3. Lock the resolved NetWasm 0.16.1 toolchain for each build host. Create
    each `packages.<host-rid>.lock.json` by restoring on that host, inspect it
-   and commit the locks alongside the test project. Include linux-x64 for
-   Linux CI and osx-arm64 for the research host. Restore locked on routine
-   runs. Pin Node 24.23.0, npm 11.21.3, Wrangler 4.176.0, Miniflare
-   5.20261216.0 and workerd 1.20261216.1 through the driver toolchain and
-   npm lock. Check the [NetWasm toolchain terms](https://www.nuget.org/packages/NetWasm.Sdk/0.16.1/License)
+   and commit the locks alongside the template, separating the bridge
+   source and package locks by directory. Include linux-x64 for
+   Linux CI and osx-arm64 for the research host. Allow the [candidate
+   identity substitution](../product-ci.md#build-one-candidate-set) only
+   in the staged lock. Restore locked in a fresh cache. Pin Node 24.23.0,
+   npm 11.21.3, Wrangler 4.176.0, Miniflare 5.20261216.0 and workerd
+   1.20261216.1. Check the actual executables and installed package graph
+   against both suites' pins. Check the [NetWasm toolchain terms](https://www.nuget.org/packages/NetWasm.Sdk/0.16.1/License)
    for the intended use.
 4. Build once in a clean directory. Verify the generated manifest lists
    fetch and the named DO, the module begins with Wasm magic bytes, and
@@ -60,7 +95,8 @@ bindings work. It cannot count as a package result.
 ## Start and stop a run
 
 Use the [tested bindings](../research/wrangler-probe.md) with name
-`sqlite-worker`, D1 binding `DB`, DO binding `OBJECTS`, class `WorkerObject`,
+`sqlite-worker`, local D1 database `probe` bound to `DB`, DO binding
+`OBJECTS`, class `WorkerObject`,
 `new_sqlite_classes` and compatibility date `2026-12-01`. Point `main` at the
 entry generated by the packaged bridge from the SharpFlare shim. Preserve
 the DO export and verify each dispatcher uses its owning Wasm session.
@@ -70,36 +106,51 @@ tunnel or a non-loopback listener. Strip credentials and start from a
 directory without environment files. See [Wrangler dev](https://developers.cloudflare.com/workers/wrangler/commands/workers/#dev)
 and [D1 local persistence](https://developers.cloudflare.com/d1/best-practices/local-development/).
 
-The wrapper prepares the feed and consumer and runs these steps from the
-staged root. Treat any nonzero exit as failure.
+The C# adapter passes individual arguments directly to child processes.
+Follow [Kx Command](https://github.com/NeuSharp/Kx/blob/cc7271ba1f76bded94879bd1c0ef5a6f3ae78ac8/eng/Kx.Build/Command.cs)
+for short commands. Use an asynchronously supervised `Process` for the
+long-lived server, with redirected output drained throughout the run.
+Fail unexpected exits, timeouts and unsuccessful setup or readback commands.
 
-```sh
-npm ci --prefix tests/sqlite/wrangler
-dotnet restore tests/sqlite/worker/Worker.csproj --locked-mode
-dotnet build tests/sqlite/worker/Worker.csproj -c Release --no-restore
-node tests/sqlite/wrangler/run.mjs
+1. Run `npm ci` in the staged `tests/sqlite/wrangler/`. For the earlier
+   bridge suite use its own staged npm inputs under `tests/sqlite/bridge/`.
+   Resolve
+   `bin.wrangler` from the installed Wrangler package manifest and verify
+   the entry belongs to that package. Invoke the pinned Node executable
+   with this absolute entry path as its first argument for every Wrangler
+   command. Keep orchestration and assertions in C#.
+2. Use `dotnet restore` on the staged `Worker.csproj` with `--locked-mode`
+   and `--lock-file-path` set to the selected host lock. Pass the same
+   lock via `NuGetLockFilePath` to the Release build with `--no-restore`.
+   Apply the same checks to the bridge fixture in its own staging area.
+3. Reserve separate loopback HTTP and inspector ports per process. Create
+   a fresh persistence directory `state` with `Directory.CreateTempSubdirectory()`.
+   Use the staged Worker directory as the working directory, set
+   `WRANGLER_SEND_METRICS=false` and generate a new launch nonce separately
+   from the immutable bundle. Append the following C# argument list after
+   the entry path.
+
+```csharp
+string[] arguments =
+[
+    "dev", "--config", "wrangler.jsonc", "--local", "--no-latest",
+    "--ip", "127.0.0.1", "--port", port.ToString(CultureInfo.InvariantCulture),
+    "--inspector-port", inspector.ToString(CultureInfo.InvariantCulture),
+    "--no-show-interactive-dev-session", "--persist-to", state.FullName,
+    "--var", $"KX_TEST_LAUNCH:{nonce}"
+];
 ```
 
-In the driver, reserve separate loopback HTTP and inspector ports per
-process. Allocate a fresh absolute persistence directory with
-`fs.mkdtemp`. Start this child in `tests/sqlite/worker/` with
-`WRANGLER_SEND_METRICS=false`. Supply actual values for the three variables
-and append `--var "KX_TEST_LAUNCH:$NONCE"` to these base arguments. Generate
-a new nonce for each launch and record it separately from immutable inputs.
-
-```sh
-../wrangler/node_modules/.bin/wrangler dev --config wrangler.jsonc \
-  --local --no-latest --ip 127.0.0.1 --port "$PORT" --inspector-port "$INSPECTOR" \
-  --no-show-interactive-dev-session --persist-to "$STATE"
-```
+### HTTP and persistence checks
 
 * Poll `GET /ready` for up to 60 seconds, checking the child is alive. Require
   a compiled C# response containing the expected build ID, schema hash and
   a fresh launch nonce supplied to that process as a local Worker variable.
   Never supply the expected nonce in the request. A previously running
   copy of the same build must fail this check.
-  Verify local binding modes. Refuse redirects. Retry only readiness and a
-  confirmed launch-time port collision. A test request has a 30-second
+  Verify local binding modes. Disable redirects in the C# `HttpClient`.
+  Retry only readiness and a confirmed launch-time port collision.
+  A test request has a 30-second
   deadline and no automatic replay.
 * Use `POST /case/{d1|do}/{id}` with a run ID, seed variant and object name.
   Accept only fixture IDs in the compiled registry. Return a structured
@@ -116,14 +167,16 @@ a new nonce for each launch and record it separately from immutable inputs.
   resets against one D1 state. Query post-state in a separate read-only
   request that cannot create tables, seed data or run migrations.
   Reserve the rollback fixture for restart checks before any reset.
-  Stop Wrangler, wait for process exit, then cross-check D1 with
-  `wrangler d1 execute probe --local --persist-to "$STATE" --command 'SELECT id,n FROM t ORDER BY id' --json`
-  from the worker directory using the same pinned CLI, config and database
-  name. Require success and exactly `[(1,2),(2,3)]`. Start again with the
+  Stop Wrangler and wait for process exit. From the same Worker directory
+  run the pinned CLI with `d1 execute probe --local --json`, the same
+  `--config` and absolute `--persist-to` path, and `--command` followed by
+  `SELECT id,n FROM t ORDER BY id` as one argument. Require a successful
+  JSON result and exactly `[(1,2),(2,3)]`. Start again with the
   same state and compare D1 and named DO readbacks. A new empty state
   must lack the fixture. Fail if the empty control also returns seeded rows.
-* On every exit signal the owned child process group, wait five seconds,
-  forcibly stop only remaining children from this run, close streams,
+* On every exit, including cancellation, use a C# `finally` block to signal
+  the owned child process group, wait five seconds and forcibly stop only
+  remaining children from this run. Await shutdown, close streams,
   recheck bundle digests and remove the run's disposable state. Preserve
   a redacted failure summary before cleanup. Never log D1 bookmark values.
 
@@ -227,7 +280,9 @@ desktop SQLite version.
 
 ## Finish
 
-Require one verdict per expanded case, target and seed. Fail on missing,
+Return the [standard evidence bundle](../product-ci.md#bundle-format) to
+the NUKE runner. Require one verdict per full expected key, including
+the runner, target, seed, step and variant. Fail on missing,
 duplicate, skipped, wrong-target, unknown, timed-out or mismatched results.
 Retain build and tool versions, immutable input hashes, environment profile,
 case counts by disposition and first failing seeds with redacted traces.

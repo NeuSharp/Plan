@@ -1,6 +1,6 @@
 # SQ-PARSER · Parse SQL, templates and custom query parts
 
-Design commit `f86d7d44d802ed1d065c278e46ec28f15628ce0d`
+Design commit `7bf0635d69f874d2d14e07ab4a8568dd630b81da`
 
 Start dependencies `SQ-CORE`
 
@@ -8,10 +8,11 @@ Additional acceptance dependencies `SQ-EXPR, SQ-SELECT, SQ-DML, SQ-DDL, SQ-MODEL
 
 ## Inputs
 
-- [SERV revision 2](https://github.com/NeuSharp/Design/blob/f86d7d44d802ed1d065c278e46ec28f15628ce0d/docs/sqlite/contracts/services.md)
-- [ARCH revision 2](https://github.com/NeuSharp/Design/blob/f86d7d44d802ed1d065c278e46ec28f15628ce0d/docs/sqlite/contracts/architecture.md)
-- [EXPR revision 2](https://github.com/NeuSharp/Design/blob/f86d7d44d802ed1d065c278e46ec28f15628ce0d/docs/sqlite/sql/expressions.md)
-- [DDL revision 2](https://github.com/NeuSharp/Design/blob/f86d7d44d802ed1d065c278e46ec28f15628ce0d/docs/sqlite/sql/ddl.md)
+- [SERV revision 2](https://github.com/NeuSharp/Design/blob/7bf0635d69f874d2d14e07ab4a8568dd630b81da/docs/sqlite/contracts/services.md)
+- [ARCH revision 3](https://github.com/NeuSharp/Design/blob/7bf0635d69f874d2d14e07ab4a8568dd630b81da/docs/sqlite/contracts/architecture.md)
+- [EXPR revision 2](https://github.com/NeuSharp/Design/blob/7bf0635d69f874d2d14e07ab4a8568dd630b81da/docs/sqlite/sql/expressions.md)
+- [DDL revision 2](https://github.com/NeuSharp/Design/blob/7bf0635d69f874d2d14e07ab4a8568dd630b81da/docs/sqlite/sql/ddl.md)
+- [NUKE revision 1](https://github.com/NeuSharp/Design/blob/7bf0635d69f874d2d14e07ab4a8568dd630b81da/docs/sqlite/contracts/nuke.md)
 
 Read the [execution rules](../README.md) and [product CI contract](../product-ci.md). Apply [oracle](../acceptance/oracle.md).
 
@@ -20,9 +21,10 @@ Read the [execution rules](../README.md) and [product CI contract](../product-ci
 - `src/Kx.Sqlite/Parsing/`
 - `src/Kx.Sqlite/Templates/`
 - `tests/Kx.Sqlite.Tests/Parser/`
-- `eng/sqlite/suites/parser/`
 - `tests/sqlite/surface/bindings/SQ-PARSER.json`
 - `tests/sqlite/corpus/SQ-PARSER/`
+- `eng/Kx.Build/Sqlite/Suites/parser/`
+- `eng/Kx.Build.Tests/Sqlite/parser/`
 
 ## Implementation sequence
 
@@ -55,7 +57,7 @@ python3 "$review/eng/surface/queue_index.py" --packet SQ-PARSER
 ## Exit
 
 ```sh
-python3 eng/sqlite/verify.py --suite parser
+dotnet run --project eng/Kx.Build -- VerifySqlite --suite parser
 ```
 
 Every supported entry point has positive and negative grammar cases. Malformed templates and extra statements produce located failures without dispatch.

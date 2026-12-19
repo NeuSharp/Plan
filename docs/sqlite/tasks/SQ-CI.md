@@ -1,6 +1,6 @@
 # SQ-CI · Build the parallel verification runner and result gate
 
-Design commit `f86d7d44d802ed1d065c278e46ec28f15628ce0d`
+Design commit `7bf0635d69f874d2d14e07ab4a8568dd630b81da`
 
 Start dependencies `none`
 
@@ -8,47 +8,60 @@ Additional acceptance dependencies `SQ-BUILD`
 
 ## Inputs
 
-- [ARCH revision 2](https://github.com/NeuSharp/Design/blob/f86d7d44d802ed1d065c278e46ec28f15628ce0d/docs/sqlite/contracts/architecture.md)
-- [SCOPE revision 2](https://github.com/NeuSharp/Design/blob/f86d7d44d802ed1d065c278e46ec28f15628ce0d/docs/sqlite/surface/README.md)
+- [ARCH revision 3](https://github.com/NeuSharp/Design/blob/7bf0635d69f874d2d14e07ab4a8568dd630b81da/docs/sqlite/contracts/architecture.md)
+- [SCOPE revision 2](https://github.com/NeuSharp/Design/blob/7bf0635d69f874d2d14e07ab4a8568dd630b81da/docs/sqlite/surface/README.md)
+- [NUKE revision 1](https://github.com/NeuSharp/Design/blob/7bf0635d69f874d2d14e07ab4a8568dd630b81da/docs/sqlite/contracts/nuke.md)
 
 Read the [execution rules](../README.md) and [product CI contract](../product-ci.md). Apply [oracle](../acceptance/oracle.md).
 
 ## Exclusive writes in Kx
 
-- `eng/sqlite/verify.py`
-- `eng/sqlite/runner/`
-- `.github/workflows/ci.yml`
-- `.github/ci/sqlite/`
 - `tests/Kx.Sqlite.Tests/Ci/`
-- `eng/sqlite/suites/ci/`
 - `tests/sqlite/surface/bindings/SQ-CI.json`
 - `tests/sqlite/corpus/SQ-CI/`
-- `.github/ci/projects.mjs`
-- `.github/ci/projects.test.mjs`
+- `.github/workflows/ci.yml`
+- `.github/workflows/package.yml`
+- `eng/Kx.Build/Build.cs`
+- `eng/Kx.Build/Projects.cs`
+- `eng/Kx.Build/Selection.cs`
+- `eng/Kx.Build/Pipeline.cs`
+- `eng/Kx.Build/GitHooks.cs`
+- `eng/Kx.Build/Packages.cs`
+- `eng/Kx.Build/PackageVerifier.cs`
+- `eng/Kx.Build.Tests/ProjectsTests.cs`
+- `eng/Kx.Build.Tests/SelectionTests.cs`
+- `eng/Kx.Build.Tests/GitHooksTests.cs`
+- `eng/Kx.Build.Tests/PackageVerifierTests.cs`
+- `eng/Kx.Build/Sqlite/Runner/`
+- `eng/Kx.Build.Tests/Sqlite/Runner/`
+- `eng/Kx.Build/Sqlite/Suites/ci/`
+- `eng/Kx.Build.Tests/Sqlite/ci/`
 
 ## Implementation sequence
 
-1. Freeze the [integration path](../product-ci.md#choose-the-integration-path), project classification and suite IDs with SQ-BUILD. Deliver `eng/sqlite/verify.py`, the schema, list route, test discovery and a working `build` adapter interface first. Exercise them with a temporary corpus and dummy reports. This unblocks BUILD before the CI packet needs its result. Do not include dummy reports in an integrated verdict.
-2. Implement [runner and evidence handling](../product-ci.md#runner-and-evidence) once in `eng/sqlite/runner/`. Keep adapters in their owning suite directories. Validate packet and mode, pinned inputs, expected keys, producer digests and target before starting a process. Forward only declared inputs. Compare actual exits, reports and evidence against the original selection even on cancellation. Keep SQL expectations in the corpus.
-3. Implement exactly the base-specific discovery changes. For the registry base use `.github/ci/sqlite/` and `ci.yml`. On a base with MSBuild discovery extend `projects.mjs` and its tests for the shared MSTest project and exact application fixture paths. Preserve every existing module's own tests and installation checks. Exercise deleted and renamed paths, title edits, shared imports, new projects, test-only changes and the Markdown-only path when present.
-4. Wire the [job graph](../product-ci.md#jobs-and-acceptance) into `ci.yml`. Keep existing permissions, SHA-pinned Actions, source checks, security and platform jobs. Exchange immutable artifacts with explicit IDs, hashes and declared producers. Introduce the reusable call to `sqlite-pack.yml` only when SQ-PACKAGE supplies the file. Add all new jobs to `CI / Verification` and check expected success or an explicitly unselected job. Do not make any SQLite task a publish path.
-5. Run paired pass and failure controls below through the same planner and verdict code used by Actions. Integrate SQ-BUILD's real smoke suite, compare the selected keys between the CLI and simulated event, then validate the real workflow results on the implementation PR.
+1. Implement `VerifySqlite` and its NUKE parameters in `eng/Kx.Build/Build.cs`, keeping `Verify` as the default and preserving the hook entry point. Validate raw arguments [before NUKE binding](../product-ci.md#fail-closed-on-argument-and-result-errors). Deliver the [C# runner](../product-ci.md#runner-and-evidence), case listing, test discovery and an adapter contract to SQ-BUILD first. Exercise the planner with isolated synthetic inputs in `eng/Kx.Build.Tests/Sqlite/ci/`. A synthetic bundle can test reconciliation only.
+2. Update `Projects.cs` and `Selection.cs` with the [exact shared-test rule](../product-ci.md#project-discovery-and-selection). Validate each SQLite source's evaluated Release and rehearsal properties. Test fixture templates, missing references, unpaired projects, new and removed sources, title edits, both sides of renames, shared inputs, test-only changes and the Markdown-only path. Preserve ordinary project pairing, downstream selection and existing release resolution.
+3. Route the resulting plan in `Pipeline.cs` before ordinary package checks. Make `Verify` and `SelectProjects` use the same partition. The shared SQLite route runs once. Guard `Packages.cs` and `PackageVerifier.cs` against sending SQLite candidates to the net11-only verifier or skipping them because their default `IsPackable` is false. Keep `package.yml` and historical-source checks for ordinary modules. Exercise [snapshot and receipt behavior](../product-ci.md#integration-base-and-hooks) with the real build adapter in an isolated Git fixture.
+4. Implement validation, process control, artifact verification and reconciliation in `eng/Kx.Build/Sqlite/Runner/`. Validate packet, mode, target, case roster, toolchain and declared producer digests before launching. Use the same C# implementation in hooks, local verification and Actions. Keep SQL expectations and product data in the owning corpus. Integrate SQ-BUILD's real suite before closing this packet.
+5. Extend `ci.yml` with the [job graph](../product-ci.md#jobs-and-acceptance). Preserve existing triggers and add pushes to `sqlite`. Keep the Markdown fast path, security, pinned Actions, ordinary platform checks and required verdict. Add the reusable `sqlite-pack.yml` call in the same integration as SQ-PACKAGE supplies the file. Compare selected keys locally, in simulated Actions events and on the implementation PR.
 
 ### Fault controls
 
 | Change one input per run | Required failure |
 | --- | --- |
-| Duplicate ID, unexpected key, unsupported profile, missing suite, empty discovery, omitted data row or a filtered run offered as complete | Selection or reconciliation rejects the exact ID |
-| Replace the commit, Design pin, package, fixture or case roster after planning, including a valid report from a prior run | Input verification names the stale producer |
-| Exit zero with missing TRX, empty coverage, failed, skipped or inconclusive row, duplicate shard, or pass report for another host | Reporter rejects the artifact and preserves the original selection |
-| One failed, cancelled, missing or timed-out job surrounded by successful jobs, or an unexpected skip | Final check fails independently of job completion order |
-| Replace a private candidate by a public release entry or route a tool through Hello's verifier | Discovery rejects the classification before build |
-| Restore the original inputs and reverse shard completion order | Same successful case set and summary counts |
+| Unknown option, repeated `--suite`, two input roots, malformed shard, `--help` in place of a run or no result bundle | Reject the arguments or fail verification despite a zero process exit |
+| Unknown or duplicate registration, unscheduled shard, missing suite, empty discovery, omitted data row or a filtered run offered as complete | Selection or reconciliation identifies the fault |
+| Replace the revision, Design pin, package, fixture or case roster after planning, including a valid report from an older run | Input verification identifies the stale producer |
+| Successful exit with missing TRX, empty coverage, failed, skipped or inconclusive row, duplicate shard or pass report for another host | Reject the artifact and preserve the original selection |
+| One cancelled, timed-out, missing or failed job surrounded by successful jobs, or a planned job skipped | Final check fails independently of completion order |
+| Commit a broken index with a repaired working copy in a throwaway hook test, then try a broken outgoing revision | Each isolated snapshot fails. No new success receipt is accepted. |
+| Resolve a candidate for publication, feed a tool to the ordinary library verifier or remove an enabled adapter | Fail discovery or routing before giving credit |
+| Restore the original inputs and reverse completion order | Same successful case set and summary counts |
 
 ## Exit
 
 ```sh
-python3 eng/sqlite/verify.py --suite ci
+dotnet run --project eng/Kx.Build -- VerifySqlite --suite ci
 ```
 
-Keep a passing real BUILD report, the selected job list and each injected failure's expected and actual gate. An initial CI pass establishes runner behavior only. All unimplemented product suites remain pending.
+Retain the real BUILD report, the selected job plan, a verified hook snapshot and each injected fault's gate. Passing the runner controls leaves every unimplemented product suite pending.

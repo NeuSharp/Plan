@@ -5,19 +5,40 @@ owner supplies bindings and fixtures for its assigned rows. `SQ-ACCEPT`
 runs closure on a clean product build. The commands below specify **future
 Kx checks**. Document CI validates the plan and its pinned inputs separately.
 
-```sh
-python3 eng/sqlite/verify.py --suite surface --mode inventory
-python3 eng/sqlite/verify.py --suite surface --mode closure
+```text
+dotnet run --project eng/Kx.Build -- VerifySqlite --suite surface --mode inventory
+dotnet run --project eng/Kx.Build -- VerifySqlite --suite surface --mode closure
 ```
+
+Register both modes in the C# adapter at
+`eng/Kx.Build/Sqlite/Suites/surface/`. Keep adapter tests under
+`eng/Kx.Build.Tests/Sqlite/surface/` and the compiler and product witnesses
+under the assigned test paths. The [NUKE project](https://github.com/NeuSharp/Kx/blob/cc7271ba1f76bded94879bd1c0ef5a6f3ae78ac8/eng/Kx.Build/Kx.Build.csproj)
+uses the shared runner in `eng/Kx.Build/Sqlite/Runner/` for both local and
+CI checks once implemented. Preserve [Kx selection rules](https://github.com/NeuSharp/Kx/blob/cc7271ba1f76bded94879bd1c0ef5a6f3ae78ac8/eng/Kx.Build/Selection.cs)
+for affected projects, shared changes and Markdown-only edits.
 
 ## 1. Freeze the denominator
 
-From [the Design input pin](../design-inputs.json), verify the exact commit
-and content digests before loading `docs/sqlite/surface/api.tsv`, the
-accompanying README, `eng/surface/inventory.py` and the feature matrix.
-Follow the README to obtain the binary and source artifacts for all three modules plus the manual. Run the unmodified extractor
-once in comparison mode and again with `--details` into a disposable JSONL
-file. Compare `entry` to the full TSV row by ID with bijective cardinality.
+**Prepare or update the baseline in Plan and Design.** Verify the exact
+[Design input pin](../design-inputs.json) and content digests. Follow the
+verified `docs/sqlite/surface/README.md` to obtain the binary and source
+artifacts for all three modules plus the manual. Use the unmodified
+`eng/surface/inventory.py` in comparison mode and emit `--details` into
+disposable JSONL files. Compare each runtime `entry` to the full TSV row
+by ID with bijective cardinality. Use the tooling and manual comparisons
+below for the other catalogs. Record the extractor, source, catalog,
+details and queue digests in the reviewed import.
+
+**Check the frozen baseline in Kx.** Import the pinned machine-readable
+catalogs, feature matrix, initial routing rows and checksums into
+`tests/sqlite/surface/inventory/`. Have C# verify them against the review
+manifest. Use the JDK fixture in `tests/sqlite/surface/resolver/` to
+reproduce descriptors, signatures, inheritance and annotations from the
+verified artifacts. Match normalized detail fingerprints to the reviewed
+extractor output and compare the exact key set. Keep downloads and transient
+details in isolated storage. Ordinary NUKE checks consume the frozen
+inputs without a sibling checkout, live manual lookup or Python runner.
 Production projects never reference these JARs.
 
 Reject any unexpected value in these fixtures for jOOQ OSS 3.21.10.
@@ -41,9 +62,20 @@ no trailing line break. Keep the full key and the separate generic signature
 as change detectors. A return-type-preserving change in generic bounds may
 leave the short ID unchanged.
 
+Use the same C# normalization for the reviewed import and the JDK output.
+Key each detail by module and full declaration. Store a per-key SHA-256
+of a compact UTF-8 JSON array containing the access mask, raw signature,
+ordered parents, ordinal-sorted annotation types and declared dialects
+in source order. Preserve null for an absent signature or omitted dialect
+list. Use the pinned SDK's default System.Text.Json encoding without a
+trailing newline. Compare all TSV columns separately, including the
+tooling catalog's own `shape_sha256`. Fail duplicate input keys before
+building a dictionary. A verified baseline change is the only operation
+that replaces these fingerprints.
+
 ### Tooling and manual controls
 
-Use the [pinned review directory](../README.md#1-verify-the-starting-point). Its SCOPE chapter lists the reproduction commands and exact hashes. Run `baselines.py` in comparison mode. If the publisher has changed the page, keep the checked-in keys, record the difference and obtain the matching snapshot or review a new pin. Fail affected comparisons until reconciled. A changing upstream page is never a reason to remove a task.
+During baseline preparation use the [pinned review directory](../README.md#1-verify-the-starting-point). Its SCOPE chapter lists the reproduction commands and exact hashes. Run Design's `baselines.py` in comparison mode. If the publisher has changed the page, keep the checked-in keys, record the difference and obtain the matching snapshot or review a new pin. Fail affected comparisons until reconciled. A changing upstream page is never a reason to remove a task.
 
 | Key set | Required evidence |
 | --- | --- |
@@ -61,7 +93,7 @@ overlaps, dangling rules, unknown feature IDs, unknown task IDs and accidental
 empty groups. Each declaration has one accountable owner. A consuming chain
 can cross any number of ownership boundaries.
 
-1. Import `queue_index.py --all` from the verified Design archive. Recompute per-owner row counts and the `catalog TAB key TAB marker LF` digest in source order against `design-inputs.json`. Persist the initial list unchanged. Review all routing exceptions in the SQ-SURFACE map before splitting work. An exception carries original key, initial owner, final owner, rationale, evidence and the transferred case IDs. Expand once, reject reassignment loops and duplicates and ensure the new packet owns its binding file. Partition runtime rows by the extractor's 19 `family` values. Keep the original family
+1. Import the TSV output of Design's `queue_index.py --all` produced during baseline preparation. In the C# adapter recompute per-owner row counts and the `catalog TAB key TAB marker LF` digest in source order against the pinned values from `design-inputs.json`. Persist the initial list unchanged. Review all routing exceptions in the SQ-SURFACE map before splitting work. An exception carries original key, initial owner, final owner, rationale, evidence and the transferred case IDs. Expand once, reject reassignment loops and duplicates and ensure the new packet owns its binding file. Partition runtime rows by the extractor's 19 `family` values. Keep the original family
    in reports. For `dsl` and `context`, route by method and result type into
    the same feature as the corresponding continuation. For example,
    `Dsl.RowNumber` routes to windows and `ctx.WithRecursive` to CTEs.
@@ -122,10 +154,13 @@ Keep method type parameters distinct from enclosing type parameters.
 ### Reproduce the method-resolution control
 
 Using the classpath from the [Java probe](../research/jooq-probe.md), put this
-class in `Consumer.java` beside the jars. Run `javac -cp '*' Consumer.java`
-and `javap -c -s Consumer`. Run the compiler-tree pass just described over
-the same source. The table records the result observed with JDK 25.0.5.1.
-This control requires no database.
+class in a staged `Consumer.java`. From C# invoke `javac` with `-cp`,
+the explicit verified binary classpath, `-d`, a private class directory
+and the source path as separate arguments. Invoke `javap` with that
+directory on its classpath and arguments `-c`, `-s`, `Consumer`. Run the
+compiler-tree pass described above over the same source. Keep JVM tools
+as independent consumer controls. The table records the result observed
+with JDK 25.0.5.1. This control requires no database.
 
 ```java
 import org.jooq.*;
@@ -177,6 +212,14 @@ only for a pure rendering operation. An exception stub cannot close an
 executable SQLite query. A provider limitation never removes an upstream ID.
 
 ## 5. Compile, run and enforce
+
+Use [product evidence](../product-ci.md) to keep inventory and closure
+results distinct. Inventory may finish before any product assembly exists.
+Closure requires the final candidate assemblies, verified source and package
+digests and complete dependent evidence. Supply a single `--inputs` bundle
+root when using staged producers and a private `--output-dir` for results.
+Compare the roster from `--list-cases` to the disjoint union of planned
+`--shard` outputs. A filtered `--case-id` run cannot certify closure.
 
 Build independent positive and negative consumers against the candidate
 packages. Use the framework and language matrix in the pinned C# contract.

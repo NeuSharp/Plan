@@ -1,6 +1,6 @@
 # SQ-SERVICES · Implement loader, formats, metadata and migration operations
 
-Design commit `f86d7d44d802ed1d065c278e46ec28f15628ce0d`
+Design commit `7bf0635d69f874d2d14e07ab4a8568dd630b81da`
 
 Start dependencies `SQ-MODEL`
 
@@ -8,10 +8,11 @@ Additional acceptance dependencies `SQ-PARSER, SQ-TX, SQ-GEN, SQ-DDL`
 
 ## Inputs
 
-- [SERV revision 2](https://github.com/NeuSharp/Design/blob/f86d7d44d802ed1d065c278e46ec28f15628ce0d/docs/sqlite/contracts/services.md)
-- [MAP revision 2](https://github.com/NeuSharp/Design/blob/f86d7d44d802ed1d065c278e46ec28f15628ce0d/docs/sqlite/api/mapping.md)
-- [GEN revision 2](https://github.com/NeuSharp/Design/blob/f86d7d44d802ed1d065c278e46ec28f15628ce0d/docs/sqlite/api/codegen.md)
-- [DDL revision 2](https://github.com/NeuSharp/Design/blob/f86d7d44d802ed1d065c278e46ec28f15628ce0d/docs/sqlite/sql/ddl.md)
+- [SERV revision 2](https://github.com/NeuSharp/Design/blob/7bf0635d69f874d2d14e07ab4a8568dd630b81da/docs/sqlite/contracts/services.md)
+- [MAP revision 2](https://github.com/NeuSharp/Design/blob/7bf0635d69f874d2d14e07ab4a8568dd630b81da/docs/sqlite/api/mapping.md)
+- [GEN revision 3](https://github.com/NeuSharp/Design/blob/7bf0635d69f874d2d14e07ab4a8568dd630b81da/docs/sqlite/api/codegen.md)
+- [DDL revision 2](https://github.com/NeuSharp/Design/blob/7bf0635d69f874d2d14e07ab4a8568dd630b81da/docs/sqlite/sql/ddl.md)
+- [NUKE revision 1](https://github.com/NeuSharp/Design/blob/7bf0635d69f874d2d14e07ab4a8568dd630b81da/docs/sqlite/contracts/nuke.md)
 
 Read the [execution rules](../README.md) and [product CI contract](../product-ci.md). Apply [oracle](../acceptance/oracle.md) and [consumer](../acceptance/consumer.md).
 
@@ -19,9 +20,10 @@ Read the [execution rules](../README.md) and [product CI contract](../product-ci
 
 - `src/Kx.Sqlite/Services/`
 - `tests/Kx.Sqlite.Tests/Services/`
-- `eng/sqlite/suites/services/`
 - `tests/sqlite/surface/bindings/SQ-SERVICES.json`
 - `tests/sqlite/corpus/SQ-SERVICES/`
+- `eng/Kx.Build/Sqlite/Suites/services/`
+- `eng/Kx.Build.Tests/Sqlite/services/`
 
 ## Implementation sequence
 
@@ -53,7 +55,7 @@ python3 "$review/eng/surface/queue_index.py" --packet SQ-SERVICES
 ## Exit
 
 ```sh
-python3 eng/sqlite/verify.py --suite services
+dotnet run --project eng/Kx.Build -- VerifySqlite --suite services
 ```
 
 No loader can claim atomic success after a partial commit. Reapplied metadata matches the expected fingerprint and all format decisions are covered.

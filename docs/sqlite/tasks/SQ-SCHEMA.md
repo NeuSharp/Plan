@@ -1,6 +1,6 @@
 # SQ-SCHEMA · Capture canonical SQLite schemas and migration history
 
-Design commit `f86d7d44d802ed1d065c278e46ec28f15628ce0d`
+Design commit `7bf0635d69f874d2d14e07ab4a8568dd630b81da`
 
 Start dependencies `SQ-BUILD`
 
@@ -8,9 +8,10 @@ Additional acceptance dependencies `SQ-CI`
 
 ## Inputs
 
-- [GEN revision 2](https://github.com/NeuSharp/Design/blob/f86d7d44d802ed1d065c278e46ec28f15628ce0d/docs/sqlite/api/codegen.md)
-- [DDL revision 2](https://github.com/NeuSharp/Design/blob/f86d7d44d802ed1d065c278e46ec28f15628ce0d/docs/sqlite/sql/ddl.md)
-- [LOCAL revision 2](https://github.com/NeuSharp/Design/blob/f86d7d44d802ed1d065c278e46ec28f15628ce0d/docs/sqlite/runtime/local.md)
+- [GEN revision 3](https://github.com/NeuSharp/Design/blob/7bf0635d69f874d2d14e07ab4a8568dd630b81da/docs/sqlite/api/codegen.md)
+- [DDL revision 2](https://github.com/NeuSharp/Design/blob/7bf0635d69f874d2d14e07ab4a8568dd630b81da/docs/sqlite/sql/ddl.md)
+- [LOCAL revision 2](https://github.com/NeuSharp/Design/blob/7bf0635d69f874d2d14e07ab4a8568dd630b81da/docs/sqlite/runtime/local.md)
+- [NUKE revision 1](https://github.com/NeuSharp/Design/blob/7bf0635d69f874d2d14e07ab4a8568dd630b81da/docs/sqlite/contracts/nuke.md)
 
 Read the [execution rules](../README.md) and [product CI contract](../product-ci.md). Apply [consumer](../acceptance/consumer.md).
 
@@ -21,16 +22,18 @@ Read the [execution rules](../README.md) and [product CI contract](../product-ci
 - `src/Kx.Sqlite.Tool/Snapshot/`
 - `tests/sqlite/schema/`
 - `tests/Kx.Sqlite.Tests/Schema/`
-- `eng/sqlite/suites/schema/`
 - `tests/sqlite/surface/bindings/SQ-SCHEMA.json`
 - `tests/sqlite/corpus/SQ-SCHEMA/`
+- `eng/Kx.Build/Sqlite/Suites/schema/`
+- `eng/Kx.Build.Tests/Sqlite/schema/`
 
 ## Implementation sequence
 
-1. Implement dotnet kx-sqlite snapshot with ordered migration discovery, fresh offline SQLite replay and deterministic schema serialization. Capture SQLite version, table_list, table_xinfo, index_list, index_xinfo, foreign keys and sqlite_schema entries. Reconcile declarations with parsed source per GEN. Use SQLite native statement preparation and remaining-input offsets for trusted migration files. The later public parser is independent.
+1. Implement `dotnet kx-sqlite snapshot` with ordered migration discovery, fresh offline SQLite replay and deterministic schema serialization. Capture SQLite version, table_list, table_xinfo, index_list, index_xinfo, foreign keys and sqlite_schema entries. Reconcile declarations with parsed source per GEN. Use SQLite native statement preparation and remaining-input offsets for trusted migration files. The later public parser is independent.
 2. Record composite and descending keys, strictness, generated and hidden columns, triggers, virtual tables, exclusion of attached and temp names and partial expression indexes. Detect inconsistent input and exclude Cloudflare internal tables. Bind overrides and explicit type decisions to schema identity.
-3. Write the reviewed fixture, replay in a second directory and compare exact bytes. Change one migration, assert --check fails without rewriting input, restore the expected digest and verify the clean path. Own schema/expected/ and freeze the expected symbol names, nullability and diagnostic inputs from GEN by hand. This exit is independent of the later SQ-GEN output. At SQ-GEN integration compare its candidate hashes with a second clean generation and the frozen expectations. Add the independently verified per-file hashes as a separate reviewed artifact without changing the schema input.
+3. Write the reviewed fixture, replay in a second directory and compare exact bytes. Change one migration in a disposable copy, assert `--check` exits 2 without rewriting input, restore the expected digest and verify the clean path. Own `tests/sqlite/schema/expected/` and freeze the expected symbol names, nullability and diagnostic inputs from GEN by hand. This exit is independent of the later SQ-GEN output. At SQ-GEN integration compare its candidate hashes with a second clean generation and the frozen expectations. Add the independently verified per-file hashes as a separate reviewed artifact without changing the schema input.
 4. For every SQLite metadata source in the tooling queue, compare a fresh replay and inspected schema against the same canonical snapshot. Force two different foreign keys to the same table, generated fields and nullable composite keys. Verify full key identity before handing off to SQ-GEN.
+5. Use `eng/Kx.Build/Sqlite/Suites/schema/` to obtain the Release tool assembly from MSBuild, launch it directly with `dotnet` and verify each exit code, digest and file effect. Test malformed migrations, missing output and drift in `eng/Kx.Build.Tests/Sqlite/schema/`. Keep the source-build check independent of package creation. SQ-CONSUMER repeats the same operations with the locally installed candidate tool.
 
 ## Required behavior
 
@@ -51,7 +54,7 @@ python3 "$review/eng/surface/queue_index.py" --packet SQ-SCHEMA
 ## Exit
 
 ```sh
-python3 eng/sqlite/verify.py --suite schema
+dotnet run --project eng/Kx.Build -- VerifySqlite --suite schema
 ```
 
 Two clean builds agree, stale inputs fail before compilation and fixtures preserve key order, expressions and nullability.

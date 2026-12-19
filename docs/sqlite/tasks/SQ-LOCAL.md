@@ -1,6 +1,6 @@
 # SQ-LOCAL · Implement the Microsoft.Data.Sqlite executor
 
-Design commit `f86d7d44d802ed1d065c278e46ec28f15628ce0d`
+Design commit `7bf0635d69f874d2d14e07ab4a8568dd630b81da`
 
 Start dependencies `SQ-CORE`
 
@@ -8,9 +8,10 @@ Additional acceptance dependencies `SQ-CI`
 
 ## Inputs
 
-- [LOCAL revision 2](https://github.com/NeuSharp/Design/blob/f86d7d44d802ed1d065c278e46ec28f15628ce0d/docs/sqlite/runtime/local.md)
-- [ARCH revision 2](https://github.com/NeuSharp/Design/blob/f86d7d44d802ed1d065c278e46ec28f15628ce0d/docs/sqlite/contracts/architecture.md)
-- [TX revision 2](https://github.com/NeuSharp/Design/blob/f86d7d44d802ed1d065c278e46ec28f15628ce0d/docs/sqlite/runtime/transactions.md)
+- [LOCAL revision 2](https://github.com/NeuSharp/Design/blob/7bf0635d69f874d2d14e07ab4a8568dd630b81da/docs/sqlite/runtime/local.md)
+- [ARCH revision 3](https://github.com/NeuSharp/Design/blob/7bf0635d69f874d2d14e07ab4a8568dd630b81da/docs/sqlite/contracts/architecture.md)
+- [TX revision 2](https://github.com/NeuSharp/Design/blob/7bf0635d69f874d2d14e07ab4a8568dd630b81da/docs/sqlite/runtime/transactions.md)
+- [NUKE revision 1](https://github.com/NeuSharp/Design/blob/7bf0635d69f874d2d14e07ab4a8568dd630b81da/docs/sqlite/contracts/nuke.md)
 
 Read the [execution rules](../README.md) and [product CI contract](../product-ci.md). Apply [oracle](../acceptance/oracle.md).
 
@@ -20,9 +21,10 @@ Read the [execution rules](../README.md) and [product CI contract](../product-ci
 - `src/Kx.Sqlite.Local/SqliteContexts.cs`
 - `tests/sqlite/local/`
 - `tests/Kx.Sqlite.Tests/Local/`
-- `eng/sqlite/suites/local/`
 - `tests/sqlite/surface/bindings/SQ-LOCAL.json`
 - `tests/sqlite/corpus/SQ-LOCAL/`
+- `eng/Kx.Build/Sqlite/Suites/local/`
+- `eng/Kx.Build.Tests/Sqlite/local/`
 
 ## Implementation sequence
 
@@ -52,7 +54,7 @@ Replay [state and error controls](../acceptance/edge-cases.md) `E-STRICT-LOSS, E
 ## Exit
 
 ```sh
-python3 eng/sqlite/verify.py --suite local
+dotnet run --project eng/Kx.Build -- VerifySqlite --suite local
 ```
 
 Every reader and lease closes exactly once. External connections and transactions survive child completion and an interrupted write has a recorded outcome.

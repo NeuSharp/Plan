@@ -18,12 +18,29 @@ reason to separate these checks.
 
 ## Future product runner
 
-These are **Kx implementation requirements**. Plan's Python documentation CI
-does not download JARs, execute product code or publish artifacts.
+These are **Kx implementation requirements**. Implement both suites in the
+existing NUKE project using the shared C# runner at
+`eng/Kx.Build/Sqlite/Runner/`. Use the same targets in local checks and CI.
+Plan's Python documentation CI does not download JARs, execute product code
+or publish artifacts. The product commands below run from the Kx root once
+[SQ-CI](../tasks/SQ-CI.md) has registered the adapters.
+
+```text
+dotnet run --project eng/Kx.Build -- VerifySqlite --suite oracle
+dotnet run --project eng/Kx.Build -- VerifySqlite --suite differential
+```
+
+| NUKE suite | C# adapter under `eng/Kx.Build/Sqlite/Suites/` | Adapter tests under `eng/Kx.Build.Tests/Sqlite/` | Independent input |
+| --- | --- | --- | --- |
+| `oracle` | `oracle/` | `oracle/` | Java fixtures, handwritten SQLite, expected traces |
+| `differential` | `diff/` | `diff/` | Frozen reference bundle, generated cases and candidate package feed |
 
 1. Under `tests/sqlite/oracle/` pin JDK 25 and the five Maven coordinates
-   and hashes in the [JVM probe](../research/jooq-probe.md). Resolve into
-   an isolated test cache. Compile Java sources with the exact classpath.
+   and hashes in the [JVM probe](../research/jooq-probe.md). Add the two
+   pinned generation JARs for codegen cases. Resolve into an isolated test
+   cache. Launch the JDK tools from C# with separate argument tokens.
+   Compile Java sources with the exact classpath. Keep source archives off
+   that classpath and exclude machine-wide Java dependencies.
    Use default jOOQ OSS 3.21.10 settings for profile `default`. Profile
    `native-returning` changes only
    `FetchTriggerValuesAfterReturning.NEVER`. Record all settings overrides,
@@ -35,23 +52,38 @@ does not download JARs, execute product code or publish artifacts.
    test projects. Both construct queries through their public APIs. Never
    feed the Java output SQL back into the C# system under test as a substitute
    for invoking the corresponding C# API.
-3. Implement `python3 eng/sqlite/verify.py --suite oracle` to validate
-   references and unique case IDs, run the JVM driver, run independently
-   authored SQL on a second database, compare to the checked-in expectations
-   and report a diff. Record exception stage even on render failure. Run the
-   driver twice and fail unstable output after stripping only timestamps,
+3. In `oracle`, validate references and unique case IDs, run the JVM driver,
+   run independently authored SQL on a second database, compare against
+   checked-in expectations and report a diff. Preserve the Java and direct
+   SQLite executors as separate controls. Neither calls the product renderer
+   or mapper. Record exception stage even on render failure. Run both
+   controls twice and fail unstable output after stripping only timestamps,
    temp paths and elapsed times. Do not modify expected files in this mode.
-4. Implement `python3 eng/sqlite/verify.py --suite differential` to validate
-   the oracle inputs, compile consumers, run Kx on clean SQLite and compare
-   the traces below. Run the same data and expected outcomes through the
-   [Worker test protocol](wrangler.md). Reconcile the exact expected
-   set of case/host/profile keys with the reports. Every missing, duplicated,
-   unexpected, skipped or inconclusive required result fails qualification.
-   A capability refusal passes only as its own explicitly negative case.
+4. In `differential`, verify the oracle inputs and candidate package hashes.
+   Freeze portable case descriptors for [SQ-WORKER](wrangler.md) before
+   executing local comparisons. Compile independent package consumers in
+   disposable directories, run Kx on clean SQLite and compare the traces
+   below. This suite closes on its local keys. SQ-ACCEPT joins those reports
+   with distinct D1 and Durable Object observations against the same inputs.
+   Every missing, duplicated, unexpected, skipped or inconclusive required
+   result fails its gate. A capability refusal passes only as its own
+   explicitly negative case.
 5. For a changed pin, diff old and new traces side by side. Investigate
    differences before committing a new expectation. Include the reason,
    reference source, affected case and member IDs, and a permanent regression
    case. A run that produced an updated golden cannot approve it.
+
+Use the [product evidence contract](../product-ci.md) for all comparisons.
+The shared runner owns case selection, producer verification and verdicts.
+`--inputs` accepts one read-only bundle root containing all needed producers.
+Give each writer a private empty `--output-dir`. Enumerate expected keys
+with `--list-cases` and run the planned `--shard` assignments. A
+`--case-id lookup.user.eq-long` replay is diagnostic only. Capture driver
+exit, diagnostics and exact trace bytes separately. The existing
+[Command helper](https://github.com/NeuSharp/Kx/blob/cc7271ba1f76bded94879bd1c0ef5a6f3ae78ac8/eng/Kx.Build/Command.cs)
+trims terminal newlines on captured stdout. Use a dedicated evidence file
+for byte comparisons and reject missing, malformed or incomplete traces
+even on a successful child exit.
 
 ## Test isolation and comparison
 
@@ -116,7 +148,7 @@ table instances. On the Java side, pin a jOOQ generator forced type of
 `BIGINT` for this fixture's `user.id` and assert the resulting field
 type is `Long` before compiling the call. SQLite's declared `INTEGER`
 can otherwise produce a 32-bit Java field, as measured in the
-[pinned generator experiment](https://github.com/NeuSharp/Design/blob/f86d7d44d802ed1d065c278e46ec28f15628ce0d/docs/sqlite/api/codegen.md).
+[pinned generator experiment](https://github.com/NeuSharp/Design/blob/7bf0635d69f874d2d14e07ab4a8568dd630b81da/docs/sqlite/api/codegen.md).
 Keep the default generator as a separate regression control. Here is
 the complete input for this case.
 
@@ -212,12 +244,17 @@ corpus values are deterministic test inputs.
 
 ## Compiler, AOT and release evidence
 
-Use the [pinned Kx toolchain](https://github.com/NeuSharp/Kx/tree/d047eb8404c27e295b2c7e400b0ce8f1f969757d)
-with MSTest and Microsoft.Testing.Platform. The existing solution commands
-remain the baseline. Check the exact discovered case set in addition to
-the runner's minimum test count. Compile shared consumer sources under
-C# 14 and 15 on net10.0 and net11.0. Use a separate net11.0 local consumer
-and the SharpFlare guest target in the [Worker protocol](wrangler.md).
+Use the [Kx sqlite baseline](https://github.com/NeuSharp/Kx/tree/cc7271ba1f76bded94879bd1c0ef5a6f3ae78ac8)
+with SDK 11.0.101, NUKE 10.1.0, MSTest 4.5.3 and Microsoft.Testing.Platform.
+Preserve the existing [project selection and verification](https://github.com/NeuSharp/Kx/blob/cc7271ba1f76bded94879bd1c0ef5a6f3ae78ac8/eng/Kx.Build/Pipeline.cs)
+steps. CheckTooling covers build-adapter tests. Run product assertions in
+`tests/Kx.Sqlite.Tests` and compare the exact discovered case set with
+results in addition to the runner's minimum test count. Keep the build
+tool independent of product assemblies. Compile the [shared consumer](consumer.md)
+under C# 14 and 15 on net10.0 and net11.0. Materialize the external
+`*.csproj.in` fixture templates as `*.csproj` only in disposable staging.
+Use a separate net11.0 local consumer and the SharpFlare guest target in
+the [Worker protocol](wrangler.md).
 
 * Generate twice from a single schema, compare bytes with a clean build
   in another checkout, change one input, then regenerate and inspect

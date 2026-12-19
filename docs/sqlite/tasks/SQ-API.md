@@ -1,6 +1,6 @@
 # SQ-API · Generate C# signatures, overloads and step transitions
 
-Design commit `f86d7d44d802ed1d065c278e46ec28f15628ce0d`
+Design commit `7bf0635d69f874d2d14e07ab4a8568dd630b81da`
 
 Start dependencies `SQ-CORE, SQ-SURFACE`
 
@@ -8,27 +8,29 @@ Additional acceptance dependencies `SQ-CI`
 
 ## Inputs
 
-- [API revision 2](https://github.com/NeuSharp/Design/blob/f86d7d44d802ed1d065c278e46ec28f15628ce0d/docs/sqlite/api/csharp.md)
-- [SCOPE revision 2](https://github.com/NeuSharp/Design/blob/f86d7d44d802ed1d065c278e46ec28f15628ce0d/docs/sqlite/surface/README.md)
-- [ARCH revision 2](https://github.com/NeuSharp/Design/blob/f86d7d44d802ed1d065c278e46ec28f15628ce0d/docs/sqlite/contracts/architecture.md)
-- [MAP revision 2](https://github.com/NeuSharp/Design/blob/f86d7d44d802ed1d065c278e46ec28f15628ce0d/docs/sqlite/api/mapping.md)
+- [API revision 2](https://github.com/NeuSharp/Design/blob/7bf0635d69f874d2d14e07ab4a8568dd630b81da/docs/sqlite/api/csharp.md)
+- [SCOPE revision 2](https://github.com/NeuSharp/Design/blob/7bf0635d69f874d2d14e07ab4a8568dd630b81da/docs/sqlite/surface/README.md)
+- [ARCH revision 3](https://github.com/NeuSharp/Design/blob/7bf0635d69f874d2d14e07ab4a8568dd630b81da/docs/sqlite/contracts/architecture.md)
+- [MAP revision 2](https://github.com/NeuSharp/Design/blob/7bf0635d69f874d2d14e07ab4a8568dd630b81da/docs/sqlite/api/mapping.md)
+- [NUKE revision 1](https://github.com/NeuSharp/Design/blob/7bf0635d69f874d2d14e07ab4a8568dd630b81da/docs/sqlite/contracts/nuke.md)
 
 Read the [execution rules](../README.md) and [product CI contract](../product-ci.md). Apply [surface](../acceptance/surface.md) and [consumer](../acceptance/consumer.md).
 
 ## Exclusive writes in Kx
 
 - `src/Kx.Sqlite/Api/`
-- `eng/sqlite/degrees/`
 - `tests/Kx.Sqlite.Tests/Api/`
-- `eng/sqlite/suites/api/`
 - `tests/sqlite/surface/bindings/SQ-API.json`
 - `tests/sqlite/corpus/SQ-API/`
+- `eng/Kx.Build/Sqlite/Degrees/`
+- `eng/Kx.Build/Sqlite/Suites/api/`
+- `eng/Kx.Build.Tests/Sqlite/api/`
 
 ## Implementation sequence
 
-1. From the reviewed member map emit deterministic partial Dsl and DslContext declarations, field/table abstractions, record and row degrees 1–22, custom delegates and the checked dynamic fallback. Keep family-specific implementations in their owners' partial files. Emit references to actual factory symbols, never exception-only stubs in an accepted surface. Compile incomplete family signatures in test-only contracts until their implementations are available. Never leave an unresolved production partial method.
+1. Implement the C# degree emitter under `eng/Kx.Build/Sqlite/Degrees/`. From the reviewed member map emit deterministic partial Dsl and DslContext declarations, field/table abstractions, record and row degrees 1–22, custom delegates and the checked dynamic fallback. Keep family-specific implementations in their owners' partial files. Emit references to actual factory symbols, never exception-only stubs in an accepted surface. Compile incomplete family signatures in test-only contracts until their implementations are available. Never leave an unresolved production partial method.
 2. Encode legal next steps from the resolved graph. Apply priority to competing scalar overloads, nullable lifts, cancellation-token suffixes and typed null forms. Route mutable query calls through the freeze seam. Keep the builder for a detached query separate from its execution owner.
-3. Compile representative fixtures at both language versions, inspect bound CLR symbols and negative diagnostic spans. Generate twice and diff bytes. Give each downstream owner its degree templates, constraints and assembly identity.
+3. Wire `eng/Kx.Build/Sqlite/Suites/api/` to the shared runner. Verify generated output in two private directories and compare bytes with the tracked API files. Verification must leave sources untouched. Exercise missing declarations, wrong degree and stale output in `eng/Kx.Build.Tests/Sqlite/api/`. Compile representative fixtures in the shared SQLite tests at both language versions, inspect bound CLR symbols and negative diagnostic spans. Give each downstream owner its degree templates, constraints and assembly identity.
 4. Use the [consumer matrix](../acceptance/consumer.md) to compile a witness for each resolved signature and legal next step. Use test-only type contracts for later families in this early check. Repeat against the actual packages in SQ-CONSUMER and SQ-ACCEPT. Exercise covariant operands, ambiguous fetchValue and anonymous NULL. Assert the precise symbol or diagnostic before adding an overload.
 
 ## Required behavior
@@ -55,7 +57,7 @@ python3 "$review/eng/surface/queue_index.py" --packet SQ-API
 ## Exit
 
 ```sh
-python3 eng/sqlite/verify.py --suite api
+dotnet run --project eng/Kx.Build -- VerifySqlite --suite api
 ```
 
 The user lookup compiles against a contract fixture. Invalid Join-to-Fetch, wrong arity and a query part inferred as a literal are rejected. Actual dispatch is verified again at integrated acceptance.

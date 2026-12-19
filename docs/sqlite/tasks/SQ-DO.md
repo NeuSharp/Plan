@@ -1,6 +1,6 @@
 # SQ-DO · Execute object-local commands and callback transactions
 
-Design commit `f86d7d44d802ed1d065c278e46ec28f15628ce0d`
+Design commit `7bf0635d69f874d2d14e07ab4a8568dd630b81da`
 
 Start dependencies `SQ-CORE, SQ-BRIDGE`
 
@@ -8,9 +8,10 @@ Additional acceptance dependencies `SQ-CI`
 
 ## Inputs
 
-- [CF revision 2](https://github.com/NeuSharp/Design/blob/f86d7d44d802ed1d065c278e46ec28f15628ce0d/docs/sqlite/runtime/cloudflare.md)
-- [TX revision 2](https://github.com/NeuSharp/Design/blob/f86d7d44d802ed1d065c278e46ec28f15628ce0d/docs/sqlite/runtime/transactions.md)
-- [MAP revision 2](https://github.com/NeuSharp/Design/blob/f86d7d44d802ed1d065c278e46ec28f15628ce0d/docs/sqlite/api/mapping.md)
+- [CF revision 3](https://github.com/NeuSharp/Design/blob/7bf0635d69f874d2d14e07ab4a8568dd630b81da/docs/sqlite/runtime/cloudflare.md)
+- [TX revision 2](https://github.com/NeuSharp/Design/blob/7bf0635d69f874d2d14e07ab4a8568dd630b81da/docs/sqlite/runtime/transactions.md)
+- [MAP revision 2](https://github.com/NeuSharp/Design/blob/7bf0635d69f874d2d14e07ab4a8568dd630b81da/docs/sqlite/api/mapping.md)
+- [NUKE revision 1](https://github.com/NeuSharp/Design/blob/7bf0635d69f874d2d14e07ab4a8568dd630b81da/docs/sqlite/contracts/nuke.md)
 
 Read the [execution rules](../README.md) and [product CI contract](../product-ci.md). Apply [wrangler](../acceptance/wrangler.md).
 
@@ -19,9 +20,10 @@ Read the [execution rules](../README.md) and [product CI contract](../product-ci
 - `src/Kx.Sqlite.Cloudflare/Durable/`
 - `tests/sqlite/durable/`
 - `tests/Kx.Sqlite.Tests/Do/`
-- `eng/sqlite/suites/do/`
 - `tests/sqlite/surface/bindings/SQ-DO.json`
 - `tests/sqlite/corpus/SQ-DO/`
+- `eng/Kx.Build/Sqlite/Suites/do/`
+- `eng/Kx.Build.Tests/Sqlite/do/`
 
 ## Implementation sequence
 
@@ -40,7 +42,7 @@ Read the [execution rules](../README.md) and [product CI contract](../product-ci
 ## Exit
 
 ```sh
-python3 eng/sqlite/verify.py --suite do
+dotnet run --project eng/Kx.Build -- VerifySqlite --suite do
 ```
 
 The correct object alone changes. Both supported callback mechanisms commit and roll back exactly as declared. Direct SQL BEGIN and SAVEPOINT never reach storage.

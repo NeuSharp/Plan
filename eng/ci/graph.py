@@ -8,9 +8,22 @@ import json
 from pathlib import Path, PurePosixPath
 import re
 import subprocess
+import xml.etree.ElementTree as ET
 
 from checks import check_links, distinct, keys, load, require
 
+PRODUCT = {
+    "repository": "NeuSharp/Kx",
+    "branch": "sqlite",
+    "reviewed_commit": "cc7271ba1f76bded94879bd1c0ef5a6f3ae78ac8",
+    "sdk": "11.0.101",
+    "nuke": "10.1.0",
+    "minimum_git": "2.54",
+    "project": "eng/Kx.Build",
+    "suite_target": "VerifySqlite"
+}
+HOST = PRODUCT["project"]
+CLI = f"dotnet run --project {HOST} -- {PRODUCT['suite_target']} --suite"
 ROOT = Path("docs/sqlite")
 GRAPH = ROOT / "implementation-graph.json"
 INPUTS = ROOT / "design-inputs.json"
@@ -24,13 +37,14 @@ def digest(path):
 
 
 def bindings(data):
-    keys(data, "schema_version repository branch state commit contracts catalogs files features review")
+    keys(data, "schema_version repository branch state commit contracts catalogs files features review product")
     require(data["schema_version"] == 1 and data["repository"] == "NeuSharp/Design"
             and data["branch"] == "sqlite" and data["state"] in {"candidate", "integrated"}
             and re.fullmatch("[a-f0-9]{40}", data["commit"]), "Design binding")
     contracts = data["contracts"]
     ids = distinct([s["id"] for s in contracts], "contract IDs")
-    require(len(ids) == 13, "Contract count")
+    require(len(ids) == 14 and "NUKE" in ids, "Contract count or NUKE contract")
+    require(data["product"] == PRODUCT, "Kx baseline drift")
     for s in contracts:
         keys(s, "id revision path sha256")
         require(type(s["revision"]) is int and s["revision"] > 0, s)
@@ -77,6 +91,7 @@ def cross_check(directory, inputs):
     index = json.loads(read("docs/sqlite/contracts/index.json"))
     require(index["contracts"] == [{k: v for k, v in s.items() if k != "sha256"}
                                    for s in inputs["contracts"]], "Contract revisions or paths")
+    require(index["product"] == inputs["product"], "Kx and Design disagree")
     require(index["catalogs"] == inputs["catalogs"], "Catalog drift")
     require(index["review"] == inputs["review"], "Review owner or digest drift")
     rows = list(csv.DictReader(io.StringIO(read("docs/sqlite/contracts/features.tsv").decode()), delimiter="\t"))
@@ -93,6 +108,33 @@ def cross_check(directory, inputs):
     print(f"Verified {inputs['state']} Design objects at {pin}")
 
 
+def check_product(directory):
+    """Read a clean baseline and the current integration tip without touching the user's checkout."""
+    pin = PRODUCT["reviewed_commit"]
+    remote = "origin/" + PRODUCT["branch"]
+    tip = subprocess.check_output(["git", "-C", directory, "rev-parse", "--verify", remote], text=True).strip()
+    subprocess.run(["git", "-C", directory, "merge-base", "--is-ancestor", pin, tip], check=True)
+
+    def read(ref, path):
+        return subprocess.check_output(["git", "-C", directory, "show", f"{ref}:{path}"]).decode()
+
+    for ref in dict.fromkeys([pin, tip]):
+        sdk = json.loads(read(ref, "global.json"))["sdk"]
+        require(sdk["version"] == PRODUCT["sdk"] and sdk["rollForward"] == "disable", "Kx SDK drift")
+        versions = ET.fromstring(read(ref, "Directory.Packages.props"))
+        require([n.get("Version") for n in versions.iter("PackageVersion") if n.get("Include") == "Nuke.Build"]
+                == [PRODUCT["nuke"]], "NUKE version drift")
+        project = ET.fromstring(read(ref, f"{HOST}/Kx.Build.csproj"))
+        require(any(n.get("Include") == "Nuke.Build" for n in project.iter("PackageReference")),
+                "Kx.Build missing NUKE")
+        require("NUKE" in read(ref, "AGENTS.md"), "Read the updated repository guidelines")
+        targets = read(ref, f"{HOST}/Build.cs")
+        for name in ("Verify", "InstallHooks", "CheckTooling", "SelectProjects", "CheckProject", "Consume"):
+            require(re.search(rf"\bTarget\s+{name}\b", targets), f"Missing Kx target {name}")
+        require("CI / Verification" in read(ref, ".github/workflows/ci.yml"), "Missing Kx verdict")
+    print(f"Verified Kx base {pin} and {remote} at {tip}")
+
+
 def check_scopes(nodes):
     owners = {}
     for task, node in nodes.items():
@@ -100,6 +142,8 @@ def check_scopes(nodes):
         require(scopes, f"{task} empty write set")
         for path in scopes:
             key = path.rstrip("/").casefold()
+            require(not key.endswith((".py", ".sh", ".ps1", ".mjs", ".js", ".cmd", ".bat")) and
+                    not key.startswith(("eng/sqlite/", ".github/ci/")), f"Obsolete product scope {path}")
             require(re.fullmatch("[a-z0-9_.-]+(/[a-z0-9_.-]+)*", key)
                     and not {"..", "."}.intersection(key.split("/")), f"Bad scope {path}")
             require(key not in owners, f"Duplicate owner for {key}")
@@ -153,14 +197,18 @@ def check_packet(n, inputs, contracts, vectors, edges):
     require(distinct(n["edges"], uid) == {v["id"] for v in edges if v["feature"] in expected},
             f"{uid} state control coverage")
     require(n["validation"] and distinct(n["validation"], uid) <= SUITES, f"{uid} acceptance")
-    require(re.fullmatch(r"python3 eng/sqlite/verify.py --suite [a-z0-9]+( --mode inventory)?", n["command"]),
-            uid)
+    suffix = uid[3:].lower()
     suite = {"SQ-DIFF": "differential", "SQ-WORKER": "wrangler",
-             "SQ-SURFACE": "surface --mode inventory"}.get(uid, uid[3:].lower())
-    require(n["command"] == f"python3 eng/sqlite/verify.py --suite {suite}", f"{uid} suite")
+             "SQ-SURFACE": "surface --mode inventory"}.get(uid, suffix)
+    require(n["command"] == f"{CLI} {suite}", f"{uid} NUKE suite")
+    require("NUKE" in refs and {f"{HOST}/Sqlite/Suites/{suffix}/",
+            f"{HOST}.Tests/Sqlite/{suffix}/"} <= set(n["write_scopes"]), f"{uid} NUKE ownership")
+    if uid == "SQ-CI":
+        require({f"{HOST}/{name}.cs" for name in ("Build", "Projects", "Selection", "Pipeline", "GitHooks")}
+                <= set(n["write_scopes"]), "SQ-CI build host ownership")
     doc = Path(n["packet"]).read_text()
     lines = doc.splitlines()
-    require(lines[0] == f"# {uid} · {n['title']}" and n["command"] in lines, uid)
+    require(lines[0] == f"# {uid} · {n['title']}" and n["command"] in section(doc, "Exit").splitlines(), uid)
     for heading, field in [("Start dependencies", "start_dependencies"),
                            ("Additional acceptance dependencies", "acceptance_dependencies")]:
         require(f"{heading} `{', '.join(n[field]) or 'none'}`" in lines, f"{uid} {heading}")
@@ -208,8 +256,7 @@ def behavior_digest(nodes):
 def validate(graph, inputs):
     keys(graph, "schema_version implementation_authorized product design_commit inputs_sha256 behavior_sha256 nodes")
     require(graph["schema_version"] == 1 and graph["implementation_authorized"] is False and
-            graph["product"] == {"repository": "NeuSharp/Kx",
-                                 "reviewed_commit": "d047eb8404c27e295b2c7e400b0ce8f1f969757d"}, "Phase drift")
+            graph["product"] == PRODUCT, "Phase drift")
     require(graph["inputs_sha256"] == digest(INPUTS) and graph["design_commit"] == inputs["commit"],
             "Input pin drift")
     contracts = bindings(inputs)
@@ -251,6 +298,7 @@ def ready(nodes, parents, done):
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--design", type=Path, help="Verify the exact pinned objects in a Design clone")
+    parser.add_argument("--kx", type=Path, help="Verify Kx NUKE pins against the fetched origin/sqlite")
     parser.add_argument("--ready", nargs="*", metavar="ACCEPTED", help="List dependency-ready packets")
     args = parser.parse_args()
     inputs = load(INPUTS)
@@ -258,6 +306,8 @@ if __name__ == "__main__":
     check_links()
     if args.design:
         cross_check(args.design, inputs)
+    if args.kx:
+        check_product(args.kx)
     if args.ready is not None:
         start, complete = ready(nodes, parents, set(args.ready))
         print("Can start:", *start)

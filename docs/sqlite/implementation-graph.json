@@ -3,10 +3,16 @@
   "implementation_authorized": false,
   "product": {
     "repository": "NeuSharp/Kx",
-    "reviewed_commit": "d047eb8404c27e295b2c7e400b0ce8f1f969757d"
+    "branch": "sqlite",
+    "reviewed_commit": "cc7271ba1f76bded94879bd1c0ef5a6f3ae78ac8",
+    "sdk": "11.0.101",
+    "nuke": "10.1.0",
+    "minimum_git": "2.54",
+    "project": "eng/Kx.Build",
+    "suite_target": "VerifySqlite"
   },
-  "design_commit": "f86d7d44d802ed1d065c278e46ec28f15628ce0d",
-  "inputs_sha256": "ad894f85b863cf10029d9c565c21635225541047c239dc394e7e8bf75beb9f51",
+  "design_commit": "7bf0635d69f874d2d14e07ab4a8568dd630b81da",
+  "inputs_sha256": "f1ead0ff8666ea37eaa25697f168a64f9f4d698877b3555eea56a19957779fde",
   "nodes": [
     {
       "id": "SQ-BUILD",
@@ -18,7 +24,8 @@
         "ARCH",
         "API",
         "CF",
-        "GEN"
+        "GEN",
+        "NUKE"
       ],
       "features": [],
       "vectors": [],
@@ -40,15 +47,17 @@
         "src/Kx.Sqlite.Tool/packages.lock.json",
         "tests/Kx.Sqlite.Tests/packages.lock.json",
         "tests/Kx.Sqlite.Tests/Build/",
-        "eng/sqlite/suites/build/",
         "tests/sqlite/surface/bindings/SQ-BUILD.json",
         "tests/sqlite/corpus/SQ-BUILD/",
-        "src/Kx.Sqlite.Cloudflare/packages.lock.json"
+        "src/Kx.Sqlite.Cloudflare/packages.lock.json",
+        "Directory.Build.targets",
+        "eng/Kx.Build/Sqlite/Suites/build/",
+        "eng/Kx.Build.Tests/Sqlite/build/"
       ],
       "validation": [
         "consumer"
       ],
-      "command": "python3 eng/sqlite/verify.py --suite build",
+      "command": "dotnet run --project eng/Kx.Build -- VerifySqlite --suite build",
       "edges": []
     },
     {
@@ -61,26 +70,37 @@
       ],
       "contracts": [
         "ARCH",
-        "SCOPE"
+        "SCOPE",
+        "NUKE"
       ],
       "features": [],
       "vectors": [],
       "write_scopes": [
-        "eng/sqlite/verify.py",
-        "eng/sqlite/runner/",
-        ".github/workflows/ci.yml",
-        ".github/ci/sqlite/",
         "tests/Kx.Sqlite.Tests/Ci/",
-        "eng/sqlite/suites/ci/",
         "tests/sqlite/surface/bindings/SQ-CI.json",
         "tests/sqlite/corpus/SQ-CI/",
-        ".github/ci/projects.mjs",
-        ".github/ci/projects.test.mjs"
+        ".github/workflows/ci.yml",
+        ".github/workflows/package.yml",
+        "eng/Kx.Build/Build.cs",
+        "eng/Kx.Build/Projects.cs",
+        "eng/Kx.Build/Selection.cs",
+        "eng/Kx.Build/Pipeline.cs",
+        "eng/Kx.Build/GitHooks.cs",
+        "eng/Kx.Build/Packages.cs",
+        "eng/Kx.Build/PackageVerifier.cs",
+        "eng/Kx.Build.Tests/ProjectsTests.cs",
+        "eng/Kx.Build.Tests/SelectionTests.cs",
+        "eng/Kx.Build.Tests/GitHooksTests.cs",
+        "eng/Kx.Build.Tests/PackageVerifierTests.cs",
+        "eng/Kx.Build/Sqlite/Runner/",
+        "eng/Kx.Build.Tests/Sqlite/Runner/",
+        "eng/Kx.Build/Sqlite/Suites/ci/",
+        "eng/Kx.Build.Tests/Sqlite/ci/"
       ],
       "validation": [
         "oracle"
       ],
-      "command": "python3 eng/sqlite/verify.py --suite ci",
+      "command": "dotnet run --project eng/Kx.Build -- VerifySqlite --suite ci",
       "edges": []
     },
     {
@@ -94,7 +114,8 @@
       "contracts": [
         "SCOPE",
         "API",
-        "SERV"
+        "SERV",
+        "NUKE"
       ],
       "features": [],
       "vectors": [],
@@ -103,14 +124,15 @@
         "tests/sqlite/surface/owners.json",
         "tests/sqlite/surface/resolver/",
         "tests/Kx.Sqlite.Tests/Surface/",
-        "eng/sqlite/suites/surface/",
         "tests/sqlite/surface/bindings/SQ-SURFACE.json",
-        "tests/sqlite/corpus/SQ-SURFACE/"
+        "tests/sqlite/corpus/SQ-SURFACE/",
+        "eng/Kx.Build/Sqlite/Suites/surface/",
+        "eng/Kx.Build.Tests/Sqlite/surface/"
       ],
       "validation": [
         "surface"
       ],
-      "command": "python3 eng/sqlite/verify.py --suite surface --mode inventory",
+      "command": "dotnet run --project eng/Kx.Build -- VerifySqlite --suite surface --mode inventory",
       "edges": []
     },
     {
@@ -127,7 +149,8 @@
         "QUERY",
         "EXPR",
         "DML",
-        "TX"
+        "TX",
+        "NUKE"
       ],
       "features": [],
       "vectors": [],
@@ -135,14 +158,15 @@
         "tests/sqlite/oracle/",
         "tests/sqlite/corpus/reference/",
         "tests/Kx.Sqlite.Tests/Oracle/",
-        "eng/sqlite/suites/oracle/",
         "tests/sqlite/surface/bindings/SQ-ORACLE.json",
-        "tests/sqlite/corpus/SQ-ORACLE/"
+        "tests/sqlite/corpus/SQ-ORACLE/",
+        "eng/Kx.Build/Sqlite/Suites/oracle/",
+        "eng/Kx.Build.Tests/Sqlite/oracle/"
       ],
       "validation": [
         "oracle"
       ],
-      "command": "python3 eng/sqlite/verify.py --suite oracle",
+      "command": "dotnet run --project eng/Kx.Build -- VerifySqlite --suite oracle",
       "edges": []
     },
     {
@@ -158,7 +182,8 @@
       "contracts": [
         "GEN",
         "DDL",
-        "LOCAL"
+        "LOCAL",
+        "NUKE"
       ],
       "features": [
         "snapshot"
@@ -170,14 +195,15 @@
         "src/Kx.Sqlite.Tool/Snapshot/",
         "tests/sqlite/schema/",
         "tests/Kx.Sqlite.Tests/Schema/",
-        "eng/sqlite/suites/schema/",
         "tests/sqlite/surface/bindings/SQ-SCHEMA.json",
-        "tests/sqlite/corpus/SQ-SCHEMA/"
+        "tests/sqlite/corpus/SQ-SCHEMA/",
+        "eng/Kx.Build/Sqlite/Suites/schema/",
+        "eng/Kx.Build.Tests/Sqlite/schema/"
       ],
       "validation": [
         "consumer"
       ],
-      "command": "python3 eng/sqlite/verify.py --suite schema",
+      "command": "dotnet run --project eng/Kx.Build -- VerifySqlite --suite schema",
       "edges": []
     },
     {
@@ -195,7 +221,8 @@
         "ARCH",
         "API",
         "LOCAL",
-        "CF"
+        "CF",
+        "NUKE"
       ],
       "features": [
         "tree",
@@ -214,14 +241,15 @@
         "src/Kx.Sqlite/Core/",
         "src/Kx.Sqlite/Rendering/",
         "tests/Kx.Sqlite.Tests/Core/",
-        "eng/sqlite/suites/core/",
         "tests/sqlite/surface/bindings/SQ-CORE.json",
-        "tests/sqlite/corpus/SQ-CORE/"
+        "tests/sqlite/corpus/SQ-CORE/",
+        "eng/Kx.Build/Sqlite/Suites/core/",
+        "eng/Kx.Build.Tests/Sqlite/core/"
       ],
       "validation": [
         "oracle"
       ],
-      "command": "python3 eng/sqlite/verify.py --suite core",
+      "command": "dotnet run --project eng/Kx.Build -- VerifySqlite --suite core",
       "edges": [
         "E-REPEAT-SLOTS"
       ]
@@ -239,7 +267,8 @@
       "contracts": [
         "CF",
         "TX",
-        "ARCH"
+        "ARCH",
+        "NUKE"
       ],
       "features": [
         "transport",
@@ -253,14 +282,15 @@
         "src/Kx.Sqlite.Cloudflare/buildTransitive/",
         "tests/sqlite/bridge/",
         "tests/Kx.Sqlite.Tests/Bridge/",
-        "eng/sqlite/suites/bridge/",
         "tests/sqlite/surface/bindings/SQ-BRIDGE.json",
-        "tests/sqlite/corpus/SQ-BRIDGE/"
+        "tests/sqlite/corpus/SQ-BRIDGE/",
+        "eng/Kx.Build/Sqlite/Suites/bridge/",
+        "eng/Kx.Build.Tests/Sqlite/bridge/"
       ],
       "validation": [
         "wrangler"
       ],
-      "command": "python3 eng/sqlite/verify.py --suite bridge",
+      "command": "dotnet run --project eng/Kx.Build -- VerifySqlite --suite bridge",
       "edges": []
     },
     {
@@ -278,7 +308,8 @@
         "API",
         "SCOPE",
         "ARCH",
-        "MAP"
+        "MAP",
+        "NUKE"
       ],
       "features": [
         "dsl",
@@ -291,17 +322,18 @@
       "vectors": [],
       "write_scopes": [
         "src/Kx.Sqlite/Api/",
-        "eng/sqlite/degrees/",
         "tests/Kx.Sqlite.Tests/Api/",
-        "eng/sqlite/suites/api/",
         "tests/sqlite/surface/bindings/SQ-API.json",
-        "tests/sqlite/corpus/SQ-API/"
+        "tests/sqlite/corpus/SQ-API/",
+        "eng/Kx.Build/Sqlite/Degrees/",
+        "eng/Kx.Build/Sqlite/Suites/api/",
+        "eng/Kx.Build.Tests/Sqlite/api/"
       ],
       "validation": [
         "surface",
         "consumer"
       ],
-      "command": "python3 eng/sqlite/verify.py --suite api",
+      "command": "dotnet run --project eng/Kx.Build -- VerifySqlite --suite api",
       "edges": []
     },
     {
@@ -317,7 +349,8 @@
       "contracts": [
         "SERV",
         "ARCH",
-        "API"
+        "API",
+        "NUKE"
       ],
       "features": [
         "qom",
@@ -331,14 +364,15 @@
         "src/Kx.Sqlite/Model/",
         "src/Kx.Sqlite/Diagnostics/",
         "tests/Kx.Sqlite.Tests/Model/",
-        "eng/sqlite/suites/model/",
         "tests/sqlite/surface/bindings/SQ-MODEL.json",
-        "tests/sqlite/corpus/SQ-MODEL/"
+        "tests/sqlite/corpus/SQ-MODEL/",
+        "eng/Kx.Build/Sqlite/Suites/model/",
+        "eng/Kx.Build.Tests/Sqlite/model/"
       ],
       "validation": [
         "oracle"
       ],
-      "command": "python3 eng/sqlite/verify.py --suite model",
+      "command": "dotnet run --project eng/Kx.Build -- VerifySqlite --suite model",
       "edges": []
     },
     {
@@ -354,7 +388,8 @@
       "contracts": [
         "LOCAL",
         "ARCH",
-        "TX"
+        "TX",
+        "NUKE"
       ],
       "features": [
         "provider",
@@ -366,14 +401,15 @@
         "src/Kx.Sqlite.Local/SqliteContexts.cs",
         "tests/sqlite/local/",
         "tests/Kx.Sqlite.Tests/Local/",
-        "eng/sqlite/suites/local/",
         "tests/sqlite/surface/bindings/SQ-LOCAL.json",
-        "tests/sqlite/corpus/SQ-LOCAL/"
+        "tests/sqlite/corpus/SQ-LOCAL/",
+        "eng/Kx.Build/Sqlite/Suites/local/",
+        "eng/Kx.Build.Tests/Sqlite/local/"
       ],
       "validation": [
         "oracle"
       ],
-      "command": "python3 eng/sqlite/verify.py --suite local",
+      "command": "dotnet run --project eng/Kx.Build -- VerifySqlite --suite local",
       "edges": [
         "E-STRICT-LOSS",
         "E-STRICT-ANY"
@@ -393,7 +429,8 @@
       "contracts": [
         "CF",
         "TX",
-        "MAP"
+        "MAP",
+        "NUKE"
       ],
       "features": [
         "d1",
@@ -404,14 +441,15 @@
         "src/Kx.Sqlite.Cloudflare/D1/",
         "tests/sqlite/d1/",
         "tests/Kx.Sqlite.Tests/D1/",
-        "eng/sqlite/suites/d1/",
         "tests/sqlite/surface/bindings/SQ-D1.json",
-        "tests/sqlite/corpus/SQ-D1/"
+        "tests/sqlite/corpus/SQ-D1/",
+        "eng/Kx.Build/Sqlite/Suites/d1/",
+        "eng/Kx.Build.Tests/Sqlite/d1/"
       ],
       "validation": [
         "wrangler"
       ],
-      "command": "python3 eng/sqlite/verify.py --suite d1",
+      "command": "dotnet run --project eng/Kx.Build -- VerifySqlite --suite d1",
       "edges": []
     },
     {
@@ -428,7 +466,8 @@
       "contracts": [
         "CF",
         "TX",
-        "MAP"
+        "MAP",
+        "NUKE"
       ],
       "features": [
         "durable",
@@ -439,14 +478,15 @@
         "src/Kx.Sqlite.Cloudflare/Durable/",
         "tests/sqlite/durable/",
         "tests/Kx.Sqlite.Tests/Do/",
-        "eng/sqlite/suites/do/",
         "tests/sqlite/surface/bindings/SQ-DO.json",
-        "tests/sqlite/corpus/SQ-DO/"
+        "tests/sqlite/corpus/SQ-DO/",
+        "eng/Kx.Build/Sqlite/Suites/do/",
+        "eng/Kx.Build.Tests/Sqlite/do/"
       ],
       "validation": [
         "wrangler"
       ],
-      "command": "python3 eng/sqlite/verify.py --suite do",
+      "command": "dotnet run --project eng/Kx.Build -- VerifySqlite --suite do",
       "edges": []
     },
     {
@@ -463,7 +503,8 @@
       "contracts": [
         "EXPR",
         "API",
-        "ARCH"
+        "ARCH",
+        "NUKE"
       ],
       "features": [
         "boolean",
@@ -509,14 +550,15 @@
         "src/Kx.Sqlite/Functions/",
         "src/Kx.Sqlite/Windows/",
         "tests/Kx.Sqlite.Tests/Expr/",
-        "eng/sqlite/suites/expr/",
         "tests/sqlite/surface/bindings/SQ-EXPR.json",
-        "tests/sqlite/corpus/SQ-EXPR/"
+        "tests/sqlite/corpus/SQ-EXPR/",
+        "eng/Kx.Build/Sqlite/Suites/expr/",
+        "eng/Kx.Build.Tests/Sqlite/expr/"
       ],
       "validation": [
         "oracle"
       ],
-      "command": "python3 eng/sqlite/verify.py --suite expr",
+      "command": "dotnet run --project eng/Kx.Build -- VerifySqlite --suite expr",
       "edges": [
         "E-EMPTY-FILTER",
         "E-WINDOW-PEERS"
@@ -538,7 +580,8 @@
         "QUERY",
         "EXPR",
         "ARCH",
-        "API"
+        "API",
+        "NUKE"
       ],
       "features": [
         "select",
@@ -580,14 +623,15 @@
         "src/Kx.Sqlite/Select/",
         "src/Kx.Sqlite/Relations/",
         "tests/Kx.Sqlite.Tests/Select/",
-        "eng/sqlite/suites/select/",
         "tests/sqlite/surface/bindings/SQ-SELECT.json",
-        "tests/sqlite/corpus/SQ-SELECT/"
+        "tests/sqlite/corpus/SQ-SELECT/",
+        "eng/Kx.Build/Sqlite/Suites/select/",
+        "eng/Kx.Build.Tests/Sqlite/select/"
       ],
       "validation": [
         "oracle"
       ],
-      "command": "python3 eng/sqlite/verify.py --suite select",
+      "command": "dotnet run --project eng/Kx.Build -- VerifySqlite --suite select",
       "edges": [
         "E-GROUPING-NULL",
         "E-SEEK-NULL-LAST",
@@ -613,7 +657,8 @@
         "DML",
         "QUERY",
         "MAP",
-        "TX"
+        "TX",
+        "NUKE"
       ],
       "features": [
         "insert",
@@ -639,14 +684,15 @@
       "write_scopes": [
         "src/Kx.Sqlite/Mutations/",
         "tests/Kx.Sqlite.Tests/Dml/",
-        "eng/sqlite/suites/dml/",
         "tests/sqlite/surface/bindings/SQ-DML.json",
-        "tests/sqlite/corpus/SQ-DML/"
+        "tests/sqlite/corpus/SQ-DML/",
+        "eng/Kx.Build/Sqlite/Suites/dml/",
+        "eng/Kx.Build.Tests/Sqlite/dml/"
       ],
       "validation": [
         "oracle"
       ],
-      "command": "python3 eng/sqlite/verify.py --suite dml",
+      "command": "dotnet run --project eng/Kx.Build -- VerifySqlite --suite dml",
       "edges": [
         "E-OR-FAIL",
         "E-OR-ABORT",
@@ -679,7 +725,8 @@
       "contracts": [
         "DDL",
         "GEN",
-        "QUERY"
+        "QUERY",
+        "NUKE"
       ],
       "features": [
         "create",
@@ -701,14 +748,15 @@
       "write_scopes": [
         "src/Kx.Sqlite/Schema/",
         "tests/Kx.Sqlite.Tests/Ddl/",
-        "eng/sqlite/suites/ddl/",
         "tests/sqlite/surface/bindings/SQ-DDL.json",
-        "tests/sqlite/corpus/SQ-DDL/"
+        "tests/sqlite/corpus/SQ-DDL/",
+        "eng/Kx.Build/Sqlite/Suites/ddl/",
+        "eng/Kx.Build.Tests/Sqlite/ddl/"
       ],
       "validation": [
         "oracle"
       ],
-      "command": "python3 eng/sqlite/verify.py --suite ddl",
+      "command": "dotnet run --project eng/Kx.Build -- VerifySqlite --suite ddl",
       "edges": [
         "E-DDL-ROLLBACK"
       ]
@@ -731,7 +779,8 @@
         "SERV",
         "ARCH",
         "EXPR",
-        "DDL"
+        "DDL",
+        "NUKE"
       ],
       "features": [
         "parser",
@@ -746,14 +795,15 @@
         "src/Kx.Sqlite/Parsing/",
         "src/Kx.Sqlite/Templates/",
         "tests/Kx.Sqlite.Tests/Parser/",
-        "eng/sqlite/suites/parser/",
         "tests/sqlite/surface/bindings/SQ-PARSER.json",
-        "tests/sqlite/corpus/SQ-PARSER/"
+        "tests/sqlite/corpus/SQ-PARSER/",
+        "eng/Kx.Build/Sqlite/Suites/parser/",
+        "eng/Kx.Build.Tests/Sqlite/parser/"
       ],
       "validation": [
         "oracle"
       ],
-      "command": "python3 eng/sqlite/verify.py --suite parser",
+      "command": "dotnet run --project eng/Kx.Build -- VerifySqlite --suite parser",
       "edges": []
     },
     {
@@ -771,7 +821,8 @@
       "contracts": [
         "MAP",
         "API",
-        "TX"
+        "TX",
+        "NUKE"
       ],
       "features": [
         "fetch",
@@ -786,15 +837,16 @@
         "src/Kx.Sqlite/Mapping/",
         "src/Kx.Sqlite/Records/",
         "tests/Kx.Sqlite.Tests/Mapping/",
-        "eng/sqlite/suites/mapping/",
         "tests/sqlite/surface/bindings/SQ-MAPPING.json",
-        "tests/sqlite/corpus/SQ-MAPPING/"
+        "tests/sqlite/corpus/SQ-MAPPING/",
+        "eng/Kx.Build/Sqlite/Suites/mapping/",
+        "eng/Kx.Build.Tests/Sqlite/mapping/"
       ],
       "validation": [
         "consumer",
         "oracle"
       ],
-      "command": "python3 eng/sqlite/verify.py --suite mapping",
+      "command": "dotnet run --project eng/Kx.Build -- VerifySqlite --suite mapping",
       "edges": [
         "E-DUPLICATE-ALIASES",
         "E-EMPTY-ALIASES"
@@ -814,7 +866,8 @@
       "contracts": [
         "GEN",
         "MAP",
-        "API"
+        "API",
+        "NUKE"
       ],
       "features": [
         "generator",
@@ -827,14 +880,15 @@
         "src/Kx.Sqlite.Generator/Analysis/",
         "tests/sqlite/generator/",
         "tests/Kx.Sqlite.Tests/Gen/",
-        "eng/sqlite/suites/gen/",
         "tests/sqlite/surface/bindings/SQ-GEN.json",
-        "tests/sqlite/corpus/SQ-GEN/"
+        "tests/sqlite/corpus/SQ-GEN/",
+        "eng/Kx.Build/Sqlite/Suites/gen/",
+        "eng/Kx.Build.Tests/Sqlite/gen/"
       ],
       "validation": [
         "consumer"
       ],
-      "command": "python3 eng/sqlite/verify.py --suite gen",
+      "command": "dotnet run --project eng/Kx.Build -- VerifySqlite --suite gen",
       "edges": []
     },
     {
@@ -854,7 +908,8 @@
       "contracts": [
         "TX",
         "LOCAL",
-        "CF"
+        "CF",
+        "NUKE"
       ],
       "features": [
         "transaction",
@@ -872,15 +927,16 @@
         "src/Kx.Sqlite/Transactions/",
         "tests/sqlite/transactions/",
         "tests/Kx.Sqlite.Tests/Tx/",
-        "eng/sqlite/suites/tx/",
         "tests/sqlite/surface/bindings/SQ-TX.json",
-        "tests/sqlite/corpus/SQ-TX/"
+        "tests/sqlite/corpus/SQ-TX/",
+        "eng/Kx.Build/Sqlite/Suites/tx/",
+        "eng/Kx.Build.Tests/Sqlite/tx/"
       ],
       "validation": [
         "wrangler",
         "oracle"
       ],
-      "command": "python3 eng/sqlite/verify.py --suite tx",
+      "command": "dotnet run --project eng/Kx.Build -- VerifySqlite --suite tx",
       "edges": [
         "E-FK-ROLLBACK",
         "E-FK-REPAIR",
@@ -907,7 +963,8 @@
         "SERV",
         "MAP",
         "GEN",
-        "DDL"
+        "DDL",
+        "NUKE"
       ],
       "features": [
         "loader",
@@ -920,15 +977,16 @@
       "write_scopes": [
         "src/Kx.Sqlite/Services/",
         "tests/Kx.Sqlite.Tests/Services/",
-        "eng/sqlite/suites/services/",
         "tests/sqlite/surface/bindings/SQ-SERVICES.json",
-        "tests/sqlite/corpus/SQ-SERVICES/"
+        "tests/sqlite/corpus/SQ-SERVICES/",
+        "eng/Kx.Build/Sqlite/Suites/services/",
+        "eng/Kx.Build.Tests/Sqlite/services/"
       ],
       "validation": [
         "oracle",
         "consumer"
       ],
-      "command": "python3 eng/sqlite/verify.py --suite services",
+      "command": "dotnet run --project eng/Kx.Build -- VerifySqlite --suite services",
       "edges": []
     },
     {
@@ -949,7 +1007,8 @@
         "API",
         "GEN",
         "MAP",
-        "LOCAL"
+        "LOCAL",
+        "NUKE"
       ],
       "features": [],
       "vectors": [],
@@ -957,14 +1016,15 @@
         "tests/sqlite/consumer/",
         "tests/sqlite/native/",
         "tests/Kx.Sqlite.Tests/Consumer/",
-        "eng/sqlite/suites/consumer/",
         "tests/sqlite/surface/bindings/SQ-CONSUMER.json",
-        "tests/sqlite/corpus/SQ-CONSUMER/"
+        "tests/sqlite/corpus/SQ-CONSUMER/",
+        "eng/Kx.Build/Sqlite/Suites/consumer/",
+        "eng/Kx.Build.Tests/Sqlite/consumer/"
       ],
       "validation": [
         "consumer"
       ],
-      "command": "python3 eng/sqlite/verify.py --suite consumer",
+      "command": "dotnet run --project eng/Kx.Build -- VerifySqlite --suite consumer",
       "edges": []
     },
     {
@@ -989,7 +1049,8 @@
         "CF",
         "TX",
         "GEN",
-        "MAP"
+        "MAP",
+        "NUKE"
       ],
       "features": [],
       "vectors": [],
@@ -997,14 +1058,15 @@
         "tests/sqlite/worker/",
         "tests/sqlite/wrangler/",
         "tests/Kx.Sqlite.Tests/Worker/",
-        "eng/sqlite/suites/worker/",
         "tests/sqlite/surface/bindings/SQ-WORKER.json",
-        "tests/sqlite/corpus/SQ-WORKER/"
+        "tests/sqlite/corpus/SQ-WORKER/",
+        "eng/Kx.Build/Sqlite/Suites/worker/",
+        "eng/Kx.Build.Tests/Sqlite/worker/"
       ],
       "validation": [
         "wrangler"
       ],
-      "command": "python3 eng/sqlite/verify.py --suite wrangler",
+      "command": "dotnet run --project eng/Kx.Build -- VerifySqlite --suite wrangler",
       "edges": []
     },
     {
@@ -1023,28 +1085,29 @@
         "ARCH",
         "GEN",
         "CF",
-        "LOCAL"
+        "LOCAL",
+        "NUKE"
       ],
       "features": [],
       "vectors": [],
       "write_scopes": [
         ".github/workflows/sqlite-pack.yml",
-        ".github/ci/sqlite-pack/",
         "tests/consumers/Kx.Sqlite.cs",
         "tests/consumers/Kx.Sqlite.Local.cs",
         "tests/consumers/Kx.Sqlite.Cloudflare.cs",
         "tests/consumers/Kx.Sqlite.Tool.cs",
-        "eng/sqlite/package/",
         "tests/Kx.Sqlite.Tests/Package/",
-        "eng/sqlite/suites/package/",
         "tests/sqlite/surface/bindings/SQ-PACKAGE.json",
-        "tests/sqlite/corpus/SQ-PACKAGE/"
+        "tests/sqlite/corpus/SQ-PACKAGE/",
+        "eng/Kx.Build/Sqlite/Packaging/",
+        "eng/Kx.Build/Sqlite/Suites/package/",
+        "eng/Kx.Build.Tests/Sqlite/package/"
       ],
       "validation": [
         "consumer",
         "wrangler"
       ],
-      "command": "python3 eng/sqlite/verify.py --suite package",
+      "command": "dotnet run --project eng/Kx.Build -- VerifySqlite --suite package",
       "edges": []
     },
     {
@@ -1066,7 +1129,8 @@
         "EXPR",
         "DML",
         "DDL",
-        "MAP"
+        "MAP",
+        "NUKE"
       ],
       "features": [],
       "vectors": [],
@@ -1074,14 +1138,15 @@
         "tests/sqlite/differential/",
         "tests/sqlite/corpus/compositions/",
         "tests/Kx.Sqlite.Tests/Diff/",
-        "eng/sqlite/suites/diff/",
         "tests/sqlite/surface/bindings/SQ-DIFF.json",
-        "tests/sqlite/corpus/SQ-DIFF/"
+        "tests/sqlite/corpus/SQ-DIFF/",
+        "eng/Kx.Build/Sqlite/Suites/diff/",
+        "eng/Kx.Build.Tests/Sqlite/diff/"
       ],
       "validation": [
         "oracle"
       ],
-      "command": "python3 eng/sqlite/verify.py --suite differential",
+      "command": "dotnet run --project eng/Kx.Build -- VerifySqlite --suite differential",
       "edges": []
     },
     {
@@ -1110,17 +1175,19 @@
         "LOCAL",
         "CF",
         "TX",
-        "SERV"
+        "SERV",
+        "NUKE"
       ],
       "features": [],
       "vectors": [],
       "write_scopes": [
-        "eng/sqlite/accept/",
         "tests/sqlite/accept/",
         "tests/Kx.Sqlite.Tests/Accept/",
-        "eng/sqlite/suites/accept/",
         "tests/sqlite/surface/bindings/SQ-ACCEPT.json",
-        "tests/sqlite/corpus/SQ-ACCEPT/"
+        "tests/sqlite/corpus/SQ-ACCEPT/",
+        "eng/Kx.Build/Sqlite/Acceptance/",
+        "eng/Kx.Build/Sqlite/Suites/accept/",
+        "eng/Kx.Build.Tests/Sqlite/accept/"
       ],
       "validation": [
         "surface",
@@ -1128,7 +1195,7 @@
         "consumer",
         "wrangler"
       ],
-      "command": "python3 eng/sqlite/verify.py --suite accept",
+      "command": "dotnet run --project eng/Kx.Build -- VerifySqlite --suite accept",
       "edges": []
     }
   ],

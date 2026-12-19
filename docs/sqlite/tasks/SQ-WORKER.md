@@ -1,6 +1,6 @@
 # SQ-WORKER · Exercise both Cloudflare bindings through the packaged AOT Worker
 
-Design commit `f86d7d44d802ed1d065c278e46ec28f15628ce0d`
+Design commit `7bf0635d69f874d2d14e07ab4a8568dd630b81da`
 
 Start dependencies `SQ-BRIDGE, SQ-ORACLE`
 
@@ -8,10 +8,11 @@ Additional acceptance dependencies `SQ-D1, SQ-DO, SQ-TX, SQ-GEN, SQ-SELECT, SQ-P
 
 ## Inputs
 
-- [CF revision 2](https://github.com/NeuSharp/Design/blob/f86d7d44d802ed1d065c278e46ec28f15628ce0d/docs/sqlite/runtime/cloudflare.md)
-- [TX revision 2](https://github.com/NeuSharp/Design/blob/f86d7d44d802ed1d065c278e46ec28f15628ce0d/docs/sqlite/runtime/transactions.md)
-- [GEN revision 2](https://github.com/NeuSharp/Design/blob/f86d7d44d802ed1d065c278e46ec28f15628ce0d/docs/sqlite/api/codegen.md)
-- [MAP revision 2](https://github.com/NeuSharp/Design/blob/f86d7d44d802ed1d065c278e46ec28f15628ce0d/docs/sqlite/api/mapping.md)
+- [CF revision 3](https://github.com/NeuSharp/Design/blob/7bf0635d69f874d2d14e07ab4a8568dd630b81da/docs/sqlite/runtime/cloudflare.md)
+- [TX revision 2](https://github.com/NeuSharp/Design/blob/7bf0635d69f874d2d14e07ab4a8568dd630b81da/docs/sqlite/runtime/transactions.md)
+- [GEN revision 3](https://github.com/NeuSharp/Design/blob/7bf0635d69f874d2d14e07ab4a8568dd630b81da/docs/sqlite/api/codegen.md)
+- [MAP revision 2](https://github.com/NeuSharp/Design/blob/7bf0635d69f874d2d14e07ab4a8568dd630b81da/docs/sqlite/api/mapping.md)
+- [NUKE revision 1](https://github.com/NeuSharp/Design/blob/7bf0635d69f874d2d14e07ab4a8568dd630b81da/docs/sqlite/contracts/nuke.md)
 
 Read the [execution rules](../README.md) and [product CI contract](../product-ci.md). Apply [wrangler](../acceptance/wrangler.md).
 
@@ -20,20 +21,21 @@ Read the [execution rules](../README.md) and [product CI contract](../product-ci
 - `tests/sqlite/worker/`
 - `tests/sqlite/wrangler/`
 - `tests/Kx.Sqlite.Tests/Worker/`
-- `eng/sqlite/suites/worker/`
 - `tests/sqlite/surface/bindings/SQ-WORKER.json`
 - `tests/sqlite/corpus/SQ-WORKER/`
+- `eng/Kx.Build/Sqlite/Suites/worker/`
+- `eng/Kx.Build.Tests/Sqlite/worker/`
 
 ## Implementation sequence
 
-1. Set up the locked Worker, isolated local D1 binding, SQLite class migration and HTTP driver from the Wrangler protocol. Build via SharpFlare in Release using the actual candidate packages. Preserve a manifest mapping each route to a compiled C# delegate and corpus case.
-2. Execute the shared corpus through C# query construction, both host matrices and all applicable transaction, session, cursor and precision cases. Use fresh state per shard, stable object IDs within cases and independent reads for persistence. Keep JS-only controls separate.
-3. Run the negative controls for a broken route, skipped database, stale build, missing WASM, incorrect compatibility date and failed SQL. Ensure every server and child process stops and temporary state is removed on any outcome.
+1. Register the `wrangler` suite in the C# adapter at `eng/Kx.Build/Sqlite/Suites/worker/`. Reuse SQ-BRIDGE's Wrangler supervisor and HTTP helpers. Stage `tests/sqlite/worker/Worker.csproj.in` as `Worker.csproj` outside Kx. Restore the reviewed host lock and isolated candidate packages. Build once in Release with SharpFlare. Map each route to a compiled C# delegate and corpus case.
+2. Use the pinned Node runtime for the installed Wrangler CLI. Start local D1 and the SQLite-backed object class with its migration. Verify readiness against the build, schema and launch identity. Execute the shared corpus through C# query construction, both host matrices and all applicable transaction, session, cursor and precision cases. Use fresh state per shard, stable object IDs within cases and independent reads across restart. Keep JS-only controls separate.
+3. Test the adapter under `eng/Kx.Build.Tests/Sqlite/worker/` and product behavior under `tests/Kx.Sqlite.Tests/Worker/`. Run negative controls for a broken route, skipped database, stale build, missing Wasm, incorrect compatibility date and failed SQL. Exercise cancellation and timeout. Stop every owned server and child process and remove disposable state on any outcome. Return the full case and evidence set to the NUKE runner.
 
 ## Exit
 
 ```sh
-python3 eng/sqlite/verify.py --suite wrangler
+dotnet run --project eng/Kx.Build -- VerifySqlite --suite wrangler
 ```
 
 Both host reports have the same expected case keys as the ledger, actual HTTP outcomes and a matching AOT hash. No deployed credentials or remote mutations are needed.

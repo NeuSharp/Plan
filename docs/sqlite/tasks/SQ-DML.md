@@ -1,6 +1,6 @@
 # SQ-DML · Implement mutations, conflict behavior and returned records
 
-Design commit `f86d7d44d802ed1d065c278e46ec28f15628ce0d`
+Design commit `7bf0635d69f874d2d14e07ab4a8568dd630b81da`
 
 Start dependencies `SQ-API`
 
@@ -8,10 +8,11 @@ Additional acceptance dependencies `SQ-EXPR, SQ-SELECT, SQ-LOCAL, SQ-ORACLE`
 
 ## Inputs
 
-- [DML revision 2](https://github.com/NeuSharp/Design/blob/f86d7d44d802ed1d065c278e46ec28f15628ce0d/docs/sqlite/sql/mutations.md)
-- [QUERY revision 2](https://github.com/NeuSharp/Design/blob/f86d7d44d802ed1d065c278e46ec28f15628ce0d/docs/sqlite/sql/queries.md)
-- [MAP revision 2](https://github.com/NeuSharp/Design/blob/f86d7d44d802ed1d065c278e46ec28f15628ce0d/docs/sqlite/api/mapping.md)
-- [TX revision 2](https://github.com/NeuSharp/Design/blob/f86d7d44d802ed1d065c278e46ec28f15628ce0d/docs/sqlite/runtime/transactions.md)
+- [DML revision 2](https://github.com/NeuSharp/Design/blob/7bf0635d69f874d2d14e07ab4a8568dd630b81da/docs/sqlite/sql/mutations.md)
+- [QUERY revision 2](https://github.com/NeuSharp/Design/blob/7bf0635d69f874d2d14e07ab4a8568dd630b81da/docs/sqlite/sql/queries.md)
+- [MAP revision 2](https://github.com/NeuSharp/Design/blob/7bf0635d69f874d2d14e07ab4a8568dd630b81da/docs/sqlite/api/mapping.md)
+- [TX revision 2](https://github.com/NeuSharp/Design/blob/7bf0635d69f874d2d14e07ab4a8568dd630b81da/docs/sqlite/runtime/transactions.md)
+- [NUKE revision 1](https://github.com/NeuSharp/Design/blob/7bf0635d69f874d2d14e07ab4a8568dd630b81da/docs/sqlite/contracts/nuke.md)
 
 Read the [execution rules](../README.md) and [product CI contract](../product-ci.md). Apply [oracle](../acceptance/oracle.md).
 
@@ -19,9 +20,10 @@ Read the [execution rules](../README.md) and [product CI contract](../product-ci
 
 - `src/Kx.Sqlite/Mutations/`
 - `tests/Kx.Sqlite.Tests/Dml/`
-- `eng/sqlite/suites/dml/`
 - `tests/sqlite/surface/bindings/SQ-DML.json`
 - `tests/sqlite/corpus/SQ-DML/`
+- `eng/Kx.Build/Sqlite/Suites/dml/`
+- `eng/Kx.Build.Tests/Sqlite/dml/`
 
 ## Implementation sequence
 
@@ -75,7 +77,7 @@ Replay [state and error controls](../acceptance/edge-cases.md) `E-OR-FAIL, E-OR-
 ## Exit
 
 ```sh
-python3 eng/sqlite/verify.py --suite dml
+dotnet run --project eng/Kx.Build -- VerifySqlite --suite dml
 ```
 
 All affected rows and side effects match direct SQL. The default Java stale-ID counterexample returns the SQLite row in Kx.

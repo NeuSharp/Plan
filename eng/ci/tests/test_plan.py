@@ -89,3 +89,25 @@ class PlanChecks(unittest.TestCase):
             graph.validate(self.plan, self.inputs)
         with self.assertRaisesRegex(ValueError, "duplicate section"):
             graph.section("\n## Inputs\n\n## Inputs\n", "Inputs")
+
+    def test_nuke_entry_and_scope(self):
+        self.nodes["SQ-DIFF"]["command"] = graph.CLI + " diff"
+        with self.assertRaisesRegex(ValueError, "NUKE suite"):
+            graph.validate(self.plan, self.inputs)
+        self.nodes["SQ-DIFF"]["command"] = graph.CLI + " differential"
+        self.nodes["SQ-DIFF"]["write_scopes"].remove("eng/Kx.Build/Sqlite/Suites/diff/")
+        with self.assertRaisesRegex(ValueError, "NUKE ownership"):
+            graph.validate(self.plan, self.inputs)
+
+    def test_no_alternate_product_runner(self):
+        for bad in ("eng/legacy/runner.py", "eng/legacy/task.sh", ".github/ci/projects.mjs"):
+            with self.assertRaisesRegex(ValueError, "Obsolete product scope"):
+                graph.check_scopes({"SQ-CI": {"write_scopes": [bad]}})
+
+    def test_product_branch_locked_to_sqlite(self):
+        self.plan["product"]["branch"] = "main"
+        with self.assertRaisesRegex(ValueError, "Phase drift"):
+            graph.validate(self.plan, self.inputs)
+        self.inputs["product"]["nuke"] = "floating"
+        with self.assertRaisesRegex(ValueError, "Kx baseline"):
+            graph.bindings(self.inputs)

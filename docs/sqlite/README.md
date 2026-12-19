@@ -1,15 +1,16 @@
 # Kx.Sqlite implementation runbook
 
-Start with the [evidence ledger](../../ledger/evidence/sqlite/handoff.md), the [pinned Design chapters](https://github.com/NeuSharp/Design/tree/f86d7d44d802ed1d065c278e46ec28f15628ce0d/docs/sqlite) and [product CI](product-ci.md). This batch plans the product. Commands inside packets describe the Kx code and test runner to build. Commands below against Plan already run.
+Start with the [evidence ledger](../../ledger/evidence/sqlite/handoff.md), the [pinned Design chapters](https://github.com/NeuSharp/Design/tree/7bf0635d69f874d2d14e07ab4a8568dd630b81da/docs/sqlite) and [product CI](product-ci.md). This batch plans the product. Commands inside packets describe the Kx code and test runner to build. Commands below against Plan already run.
 
 ## 1. Verify the starting point
 
-Use Git, Python 3.11+ linked to SQLite 3.45.0+ with JSON, and full Git checkouts of Plan and Design. From Plan, fetch the proposed Design commit via its PR while the review is open. The verifier reads Git objects directly and ignores dirty working files in the sibling checkout.
+Use Git, Python 3.11+ linked to SQLite 3.45.0+ with JSON, and adjacent full Git checkouts of Plan, Design and Kx for the cross-check. Ordinary document CI runs in Plan alone with Python. From Plan, fetch the proposed Design commit via its PR while the review is open. The verifier reads Git objects directly and ignores dirty working files in the sibling checkout.
 
 ```sh
-git -C ../Design fetch origin refs/pull/1/head
+git -C ../Design fetch origin sqlite refs/pull/1/head
+git -C ../Kx fetch origin sqlite
 python3 eng/ci/run.py --all
-python3 eng/ci/graph.py --design ../Design --ready
+python3 eng/ci/graph.py --design ../Design --kx ../Kx --ready
 pin="$(python3 -c 'import json; print(json.load(open("docs/sqlite/design-inputs.json"))["commit"])')"
 review="$(mktemp -d)"
 git -C ../Design archive "$pin" eng/surface docs/sqlite/surface docs/sqlite/contracts/index.json | tar -xf - -C "$review"
@@ -18,7 +19,20 @@ python3 "$review/eng/surface/queue_index.py"
 
 Keep `$review` for this shell. The archive reads the exact verified Git tree. Each assigned packet prints its initial rows with the command under **Review inputs**. The three sources contain 25,679 runtime, 4,719 tooling and 1,334 manual keys. They belong to 14 initial review queues. The other packets own infrastructure, provider integration and independent verification. Use the [assignment protocol](acceptance/surface.md) to resolve actual owners and account for extensions. No design task is accepted by merely routing the keys.
 
-Check [design-inputs.json](design-inputs.json) for the complete pin, revision, SHA-256 of each document, extractor and inventory, and the 117 feature → contract and packet assignments. The pin is a candidate. On integration, fetch `origin/sqlite`, compare all input hashes and use a full integrated commit. After a squash, choose the integrated object and verify it again. Update the pin, status, graph digest, links, packet inputs and handoff together. An integrated binding must be an ancestor of `origin/sqlite`. Requalify changed semantics before accepting dependent work. Kx is the proposed implementation location at [this baseline](https://github.com/NeuSharp/Kx/tree/d047eb8404c27e295b2c7e400b0ce8f1f969757d). Inspect its current instructions and diff before implementation. This review creates only documentation PRs.
+Check [design-inputs.json](design-inputs.json) for the complete pin, revision, SHA-256 of each document, extractor and inventory, and the 117 feature → contract and packet assignments. The pin is a candidate. On integration, fetch `origin/sqlite`, compare all input hashes and use a full integrated commit. After a squash, choose the integrated object and verify it again. Update the pin, status, graph digest, links, packet inputs and handoff together. An integrated binding must be an ancestor of `origin/sqlite`. Requalify changed semantics before accepting dependent work. The product branch is [Kx sqlite](https://github.com/NeuSharp/Kx/tree/sqlite), created at [this baseline](https://github.com/NeuSharp/Kx/tree/cc7271ba1f76bded94879bd1c0ef5a6f3ae78ac8). Inspect its current instructions and diff before implementation. This review creates only documentation PRs.
+
+### Read the build contract before the first code change
+
+Read [Kx AGENTS.md](https://github.com/NeuSharp/Kx/blob/cc7271ba1f76bded94879bd1c0ef5a6f3ae78ac8/AGENTS.md), the [Design NUKE contract](https://github.com/NeuSharp/Design/blob/7bf0635d69f874d2d14e07ab4a8568dd630b81da/docs/sqlite/contracts/nuke.md) and [product CI](product-ci.md). Use the current `origin/sqlite` instructions and compare them to the reviewed revision. The optional `--kx` check verifies baseline ancestry, SDK, NUKE package, existing targets and the required check name by reading Git objects. It never executes Kx.
+
+| Where to run | Existing command | What it verifies |
+| --- | --- | --- |
+| Plan or Design | `python3 eng/ci/run.py --all` | Document checks only. No .NET, Java or Worker required. |
+| Plan | `python3 eng/ci/graph.py --design ../Design --kx ../Kx --ready` | Immutable Design inputs, Kx build baseline and ready tasks. |
+| Kx | `dotnet run --project eng/Kx.Build -- InstallHooks` | Install and verify the three Git hook registrations once per clone with Git 2.54+. |
+| Kx | `dotnet run --project eng/Kx.Build -- Verify` | Existing C# build host, tests and applicable package rehearsals. |
+
+**Every packet's Exit command refers to future work in Kx.** SQ-CI adds `VerifySqlite` to that same host. Keep the C# adapters, self-tests and expected artifacts under the owner's write scopes. Do not add an alternative product runner. Use the configured SDK and central package management. Preserve the default `Verify`, project discovery through MSBuild, PR title scopes, downstream checks, Markdown-only behavior and isolated Git snapshots. Shared integration goes through a task branch and an English `[all]` PR to `sqlite`. Do not route a candidate to the release workflow.
 
 ## 2. Start independent work
 
@@ -53,7 +67,7 @@ The [graph](implementation-graph.json) is the schedule. Each row links to the co
 | [SQ-WORKER](tasks/SQ-WORKER.md) | Exercise both Cloudflare bindings through the packaged AOT Worker | SQ-BRIDGE, SQ-ORACLE | SQ-D1, SQ-DO, SQ-TX, SQ-GEN, SQ-SELECT, SQ-PACKAGE, SQ-CONSUMER, SQ-DIFF |
 | [SQ-ACCEPT](tasks/SQ-ACCEPT.md) | Reconcile all evidence and close the SQLite parity ledger | SQ-CI, SQ-SURFACE | SQ-CONSUMER, SQ-WORKER, SQ-DIFF |
 
-Dispatch SQ-BUILD, SQ-CI, SQ-SURFACE and SQ-ORACLE immediately when product work begins. SQ-BUILD and SQ-CI collaborate on the first compiling integration. The CI owner delivers a minimal router first. BUILD can run the baseline commands independently. Send the frozen core model, provider interface and sink to the local, D1, DO, parsing, transaction, API and model owners as soon as their start inputs are available. In parallel the schema owner produces the schema fixture and the bridge owner qualifies the two hosts. Publish shared test sources and case manifests before the native and Worker runners begin their final comparisons. A dependency on final signed results does not require serializing those builds.
+Dispatch SQ-BUILD, SQ-CI, SQ-SURFACE and SQ-ORACLE immediately when product work begins. SQ-BUILD and SQ-CI collaborate on the first compiling integration. The CI owner delivers the NUKE target and build adapter interface first. BUILD can run the baseline commands independently. Send the frozen core model, provider interface and sink to the local, D1, DO, parsing, transaction, API and model owners as soon as their start inputs are available. In parallel the schema owner produces the schema fixture and the bridge owner qualifies the two hosts. Publish shared test sources and case manifests before the native and Worker runners begin their final comparisons. A dependency on final signed results does not require serializing those builds.
 
 ```sh
 # Example only, after these tasks have passed their own exit criteria
@@ -68,14 +82,14 @@ A packet exit accepts only its own deliverables. Use these boundaries wherever a
 
 | Earlier owner | Deliver now | Downstream proof |
 | --- | --- | --- |
-| SQ-BUILD and SQ-CI | Land the compiling project graph, discovery rules and the minimal build adapter together. Until the router exists, BUILD runs the exact commands in [bootstrap](product-ci.md#bootstrap-and-test-discovery). Re-run via the router before closing CI. | Later edits to projects, targets or locks go through BUILD. Rerun affected gates including final solution and package checks. |
+| SQ-BUILD and SQ-CI | Land the compiling project graph, discovery rules and the minimal build adapter together. Until the NUKE suite exists, BUILD runs the exact commands in [bootstrap](product-ci.md#bootstrap-and-test-discovery). Re-run via VerifySqlite before closing CI. | Later edits to projects, targets or locks go through BUILD. Rerun affected gates including final solution and package checks. |
 | SQ-SURFACE and SQ-ORACLE | Publish the reviewed assignment map and independent inputs, including required failures. Neither gate consumes Kx results. SQ-SCHEMA can prepare metadata from its initial queue while final transfers are reviewed. | Feature packets prove actual symbols and effects. SQ-ACCEPT joins their complete manifests, transfers and late discoveries. |
 | SQ-SCHEMA | Hand off migrations, normalized snapshot, options, expected symbols and diagnostics. These are sufficient to start SQ-GEN. | Review per-file hashes during SQ-GEN integration with a second clean build. A mismatch reopens the affected owner. |
 | SQ-CORE and SQ-API | Provide the execution port and compiler model, then compile interface signatures against test-only consumers. The core owns lease and transaction primitive interfaces. SQ-TX owns callback orchestration. | SQ-EXPR, SQ-SELECT, SQ-DML and SQ-DDL exercise their real compiler plus local rows before record mapping exists. SQ-MAPPING and SQ-GEN prove the corresponding typed objects. Repeat every positive signature on a package. |
 | SQ-BRIDGE, SQ-D1, SQ-DO and SQ-LOCAL | Qualify actual raw provider operations and errors with prepared plans and a disposable source-referenced host. Reuse the bridge fixture for early hosted tests. | SQ-TX tests the integrated callback API. SQ-CONSUMER and SQ-WORKER qualify the packaged AOT binaries. A source fixture cannot satisfy these jobs. |
 | SQ-DIFF and SQ-CONSUMER | Publish descriptors and shared sources before local/native runs. The Worker can consume the same immutable inputs concurrently. | SQ-WORKER joins both completed comparisons with the two actual HTTP reports. SQ-ACCEPT starts early only to build the checker. It signs off last. |
 
-On the first implementation checkpoint run `python3 eng/ci/graph.py --ready SQ-BUILD SQ-CI SQ-SURFACE SQ-ORACLE` from Plan. Expect SQ-SCHEMA, SQ-CORE and SQ-BRIDGE to have all inputs. SQ-PACKAGE and SQ-ACCEPT can prepare harnesses only. Point every packet's `eng/sqlite/verify.py` command at the Kx root. Record the accepting command, required upstream report hashes and newly unblocked tasks before moving on.
+On the first implementation checkpoint run `python3 eng/ci/graph.py --ready SQ-BUILD SQ-CI SQ-SURFACE SQ-ORACLE` from Plan. Expect SQ-SCHEMA, SQ-CORE and SQ-BRIDGE to have all inputs. SQ-PACKAGE and SQ-ACCEPT can prepare harnesses only. Run the exact `dotnet run --project eng/Kx.Build -- VerifySqlite` invocation in each packet from the Kx root after SQ-CI implements the target. Record the accepting command, required upstream report hashes and newly unblocked tasks before moving on.
 
 ## 3. Work one packet
 

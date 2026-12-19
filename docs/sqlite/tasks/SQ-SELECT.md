@@ -1,6 +1,6 @@
 # SQ-SELECT · Compose nested SELECT, CTE, grouping, set and pagination queries
 
-Design commit `f86d7d44d802ed1d065c278e46ec28f15628ce0d`
+Design commit `7bf0635d69f874d2d14e07ab4a8568dd630b81da`
 
 Start dependencies `SQ-API`
 
@@ -8,10 +8,11 @@ Additional acceptance dependencies `SQ-EXPR, SQ-LOCAL, SQ-ORACLE`
 
 ## Inputs
 
-- [QUERY revision 2](https://github.com/NeuSharp/Design/blob/f86d7d44d802ed1d065c278e46ec28f15628ce0d/docs/sqlite/sql/queries.md)
-- [EXPR revision 2](https://github.com/NeuSharp/Design/blob/f86d7d44d802ed1d065c278e46ec28f15628ce0d/docs/sqlite/sql/expressions.md)
-- [ARCH revision 2](https://github.com/NeuSharp/Design/blob/f86d7d44d802ed1d065c278e46ec28f15628ce0d/docs/sqlite/contracts/architecture.md)
-- [API revision 2](https://github.com/NeuSharp/Design/blob/f86d7d44d802ed1d065c278e46ec28f15628ce0d/docs/sqlite/api/csharp.md)
+- [QUERY revision 2](https://github.com/NeuSharp/Design/blob/7bf0635d69f874d2d14e07ab4a8568dd630b81da/docs/sqlite/sql/queries.md)
+- [EXPR revision 2](https://github.com/NeuSharp/Design/blob/7bf0635d69f874d2d14e07ab4a8568dd630b81da/docs/sqlite/sql/expressions.md)
+- [ARCH revision 3](https://github.com/NeuSharp/Design/blob/7bf0635d69f874d2d14e07ab4a8568dd630b81da/docs/sqlite/contracts/architecture.md)
+- [API revision 2](https://github.com/NeuSharp/Design/blob/7bf0635d69f874d2d14e07ab4a8568dd630b81da/docs/sqlite/api/csharp.md)
+- [NUKE revision 1](https://github.com/NeuSharp/Design/blob/7bf0635d69f874d2d14e07ab4a8568dd630b81da/docs/sqlite/contracts/nuke.md)
 
 Read the [execution rules](../README.md) and [product CI contract](../product-ci.md). Apply [oracle](../acceptance/oracle.md).
 
@@ -20,9 +21,10 @@ Read the [execution rules](../README.md) and [product CI contract](../product-ci
 - `src/Kx.Sqlite/Select/`
 - `src/Kx.Sqlite/Relations/`
 - `tests/Kx.Sqlite.Tests/Select/`
-- `eng/sqlite/suites/select/`
 - `tests/sqlite/surface/bindings/SQ-SELECT.json`
 - `tests/sqlite/corpus/SQ-SELECT/`
+- `eng/Kx.Build/Sqlite/Suites/select/`
+- `eng/Kx.Build.Tests/Sqlite/select/`
 
 ## Implementation sequence
 
@@ -84,7 +86,7 @@ Replay [state and error controls](../acceptance/edge-cases.md) `E-GROUPING-NULL,
 ## Exit
 
 ```sh
-python3 eng/sqlite/verify.py --suite select
+dotnet run --project eng/Kx.Build -- VerifySqlite --suite select
 ```
 
 Matches independently ordered rows and counted bags. Unsupported locking and unprovable correlated rewrites fail before I/O without silently changing semantics.

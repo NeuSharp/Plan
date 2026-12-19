@@ -1,6 +1,6 @@
 # SQ-CORE · Implement the immutable query model and SQLite compiler
 
-Design commit `f86d7d44d802ed1d065c278e46ec28f15628ce0d`
+Design commit `7bf0635d69f874d2d14e07ab4a8568dd630b81da`
 
 Start dependencies `SQ-BUILD`
 
@@ -8,10 +8,11 @@ Additional acceptance dependencies `SQ-CI, SQ-SURFACE`
 
 ## Inputs
 
-- [ARCH revision 2](https://github.com/NeuSharp/Design/blob/f86d7d44d802ed1d065c278e46ec28f15628ce0d/docs/sqlite/contracts/architecture.md)
-- [API revision 2](https://github.com/NeuSharp/Design/blob/f86d7d44d802ed1d065c278e46ec28f15628ce0d/docs/sqlite/api/csharp.md)
-- [LOCAL revision 2](https://github.com/NeuSharp/Design/blob/f86d7d44d802ed1d065c278e46ec28f15628ce0d/docs/sqlite/runtime/local.md)
-- [CF revision 2](https://github.com/NeuSharp/Design/blob/f86d7d44d802ed1d065c278e46ec28f15628ce0d/docs/sqlite/runtime/cloudflare.md)
+- [ARCH revision 3](https://github.com/NeuSharp/Design/blob/7bf0635d69f874d2d14e07ab4a8568dd630b81da/docs/sqlite/contracts/architecture.md)
+- [API revision 2](https://github.com/NeuSharp/Design/blob/7bf0635d69f874d2d14e07ab4a8568dd630b81da/docs/sqlite/api/csharp.md)
+- [LOCAL revision 2](https://github.com/NeuSharp/Design/blob/7bf0635d69f874d2d14e07ab4a8568dd630b81da/docs/sqlite/runtime/local.md)
+- [CF revision 3](https://github.com/NeuSharp/Design/blob/7bf0635d69f874d2d14e07ab4a8568dd630b81da/docs/sqlite/runtime/cloudflare.md)
+- [NUKE revision 1](https://github.com/NeuSharp/Design/blob/7bf0635d69f874d2d14e07ab4a8568dd630b81da/docs/sqlite/contracts/nuke.md)
 
 Read the [execution rules](../README.md) and [product CI contract](../product-ci.md). Apply [oracle](../acceptance/oracle.md).
 
@@ -20,9 +21,10 @@ Read the [execution rules](../README.md) and [product CI contract](../product-ci
 - `src/Kx.Sqlite/Core/`
 - `src/Kx.Sqlite/Rendering/`
 - `tests/Kx.Sqlite.Tests/Core/`
-- `eng/sqlite/suites/core/`
 - `tests/sqlite/surface/bindings/SQ-CORE.json`
 - `tests/sqlite/corpus/SQ-CORE/`
+- `eng/Kx.Build/Sqlite/Suites/core/`
+- `eng/Kx.Build.Tests/Sqlite/core/`
 
 ## Implementation sequence
 
@@ -60,7 +62,7 @@ Replay [state and error controls](../acceptance/edge-cases.md) `E-REPEAT-SLOTS`.
 ## Exit
 
 ```sh
-python3 eng/sqlite/verify.py --suite core
+dotnet run --project eng/Kx.Build -- VerifySqlite --suite core
 ```
 
 All compiler vectors preserve logical binding order. Failed compilation produces no executor calls and a later render starts with clean state.

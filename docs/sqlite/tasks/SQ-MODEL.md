@@ -1,6 +1,6 @@
 # SQ-MODEL · Provide model editing, settings, diagnostics and mocks
 
-Design commit `f86d7d44d802ed1d065c278e46ec28f15628ce0d`
+Design commit `7bf0635d69f874d2d14e07ab4a8568dd630b81da`
 
 Start dependencies `SQ-CORE`
 
@@ -8,9 +8,10 @@ Additional acceptance dependencies `SQ-API`
 
 ## Inputs
 
-- [SERV revision 2](https://github.com/NeuSharp/Design/blob/f86d7d44d802ed1d065c278e46ec28f15628ce0d/docs/sqlite/contracts/services.md)
-- [ARCH revision 2](https://github.com/NeuSharp/Design/blob/f86d7d44d802ed1d065c278e46ec28f15628ce0d/docs/sqlite/contracts/architecture.md)
-- [API revision 2](https://github.com/NeuSharp/Design/blob/f86d7d44d802ed1d065c278e46ec28f15628ce0d/docs/sqlite/api/csharp.md)
+- [SERV revision 2](https://github.com/NeuSharp/Design/blob/7bf0635d69f874d2d14e07ab4a8568dd630b81da/docs/sqlite/contracts/services.md)
+- [ARCH revision 3](https://github.com/NeuSharp/Design/blob/7bf0635d69f874d2d14e07ab4a8568dd630b81da/docs/sqlite/contracts/architecture.md)
+- [API revision 2](https://github.com/NeuSharp/Design/blob/7bf0635d69f874d2d14e07ab4a8568dd630b81da/docs/sqlite/api/csharp.md)
+- [NUKE revision 1](https://github.com/NeuSharp/Design/blob/7bf0635d69f874d2d14e07ab4a8568dd630b81da/docs/sqlite/contracts/nuke.md)
 
 Read the [execution rules](../README.md) and [product CI contract](../product-ci.md). Apply [oracle](../acceptance/oracle.md).
 
@@ -19,9 +20,10 @@ Read the [execution rules](../README.md) and [product CI contract](../product-ci
 - `src/Kx.Sqlite/Model/`
 - `src/Kx.Sqlite/Diagnostics/`
 - `tests/Kx.Sqlite.Tests/Model/`
-- `eng/sqlite/suites/model/`
 - `tests/sqlite/surface/bindings/SQ-MODEL.json`
 - `tests/sqlite/corpus/SQ-MODEL/`
+- `eng/Kx.Build/Sqlite/Suites/model/`
+- `eng/Kx.Build.Tests/Sqlite/model/`
 
 ## Implementation sequence
 
@@ -53,7 +55,7 @@ python3 "$review/eng/surface/queue_index.py" --packet SQ-MODEL
 ## Exit
 
 ```sh
-python3 eng/sqlite/verify.py --suite model
+dotnet run --project eng/Kx.Build -- VerifySqlite --suite model
 ```
 
 No-op edits preserve identity, shared subtrees keep their independent occurrences, and mock observations detect missing binds and unwanted dispatch.
