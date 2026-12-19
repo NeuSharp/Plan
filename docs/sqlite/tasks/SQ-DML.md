@@ -1,6 +1,6 @@
 # SQ-DML · Implement mutations, conflict behavior and returned records
 
-Design commit `d25ed734fc328f1e8df027eba347c15dc57ca8f6`
+Design commit `7fd14c982aa2fb998a07da0b0d7a527cd7cbd0dc`
 
 Start dependencies `SQ-API`
 
@@ -8,10 +8,10 @@ Additional acceptance dependencies `SQ-EXPR, SQ-SELECT, SQ-LOCAL, SQ-ORACLE`
 
 ## Inputs
 
-- [DML revision 1](https://github.com/NeuSharp/Design/blob/d25ed734fc328f1e8df027eba347c15dc57ca8f6/docs/sqlite/sql/mutations.md)
-- [QUERY revision 1](https://github.com/NeuSharp/Design/blob/d25ed734fc328f1e8df027eba347c15dc57ca8f6/docs/sqlite/sql/queries.md)
-- [MAP revision 1](https://github.com/NeuSharp/Design/blob/d25ed734fc328f1e8df027eba347c15dc57ca8f6/docs/sqlite/api/mapping.md)
-- [TX revision 1](https://github.com/NeuSharp/Design/blob/d25ed734fc328f1e8df027eba347c15dc57ca8f6/docs/sqlite/runtime/transactions.md)
+- [DML revision 2](https://github.com/NeuSharp/Design/blob/7fd14c982aa2fb998a07da0b0d7a527cd7cbd0dc/docs/sqlite/sql/mutations.md)
+- [QUERY revision 2](https://github.com/NeuSharp/Design/blob/7fd14c982aa2fb998a07da0b0d7a527cd7cbd0dc/docs/sqlite/sql/queries.md)
+- [MAP revision 2](https://github.com/NeuSharp/Design/blob/7fd14c982aa2fb998a07da0b0d7a527cd7cbd0dc/docs/sqlite/api/mapping.md)
+- [TX revision 2](https://github.com/NeuSharp/Design/blob/7fd14c982aa2fb998a07da0b0d7a527cd7cbd0dc/docs/sqlite/runtime/transactions.md)
 
 Read the [execution rules](../README.md) and [product CI contract](../product-ci.md). Apply [oracle](../acceptance/oracle.md).
 
@@ -42,8 +42,35 @@ Read the [execution rules](../README.md) and [product CI contract](../product-ci
 | `delete` | Match logical key once, preserve triggers, reject MERGE branches without equivalent conflict behavior |
 | `limited` | Use declared composite key on WITHOUT ROWID and a table shadowing rowid, zero limit changes no rows |
 | `returning` | UPSERT id 2 with id 5 last, verify returned id 2, trigger timing and direct changed count |
+| `delta` | Check preimage, RETURNING and post-trigger state independently and reject a non-equivalent nested capture |
+| `joinwrite` | Join two sources to one target and prove target cardinality, trigger count and which source values are deterministic |
 
 Replay [independent controls](../acceptance/vectors.json) `V-INSERTSELECT, V-UPSERT, V-RETURNING, V-UPDATE, V-DELETE, V-LIMITED`.
+
+## Regression cases to add to the dml suite
+
+Build the following case groups in the owned corpus. Use the DML chapter's a/b and u fixtures, resetting before each independent operation. Retain the Java caller, annotation, rendered SQL and binds, or the construction/render error. Independently capture the direct SQLite result, affected count, trigger log, remaining rows and transaction state. Exercise the equivalent C# caller against that control. Capture parameterized and inlined behavior separately. Do not adopt a divergent Java result as the expected SQLite outcome.
+
+1. In `dml-source`, compile attached, detached, WITH and mutable entry points on their legal receivers. Compare degree 1 through 22 and a dynamic 23-column source. Cover rows, positional records, dirty records, maps, record collections, repeated NewRecord, explicit null and default expressions. On u the second omitted note must yield 'memo'. SetNull must yield NULL. Test known versus unavailable default metadata, generated targets, arity errors and stale data after reusing a query. Execute a compound ordered and limited INSERT SELECT followed by UPSERT.
+2. In `dml-conflict`, assert all four excluded assignment lists from DML on u. Include the uk name, Constraint and UniqueKey forms plus an unresolved key. Check assignment effects via UPDATE OF mail. Replay the partial-index control with binds `[4,'aa',1]` and `[4,'bb',1]`, expecting zero changes and one change respectively. Run both ordered conflict actions, a repeated proposed key and the failing DO UPDATE under OR IGNORE. Verify the first candidate also rolled back in the last case.
+3. In `dml-algorithm`, run the five local conflict algorithms in DML on fresh transactions and compare the prior insert, affected ids, direct counts and open transaction status before cleanup. Toggle recursive_triggers, verify a replacement delete and cascade, and fail a deferred commit. Supply the same cases for Worker qualification with legal host scopes. Record fresh-request state for FAIL and ROLLBACK independently on each binding. Do not infer a partial write or rollback from exception text.
+4. In `dml-target`, update one row with `SET (p,x)=(SELECT 7,9 WHERE tick(1))` using a local non-deterministic counted function that returns its argument. Require one call, a tuple swap preserving duplicates and a zero-row source assigning NULLs in separate cases. Compile-fail a second Set after a row Set. Compare repeated scalar setters, row maps, context execute helpers, fluent and mutable conditions, join and FROM assignments, DELETE USING and aliases. On b's three matches for id 1, LIMIT 2 must still select ids 1 and 2. Test empty USING, outer joins, key changes, shadowed rowid names, tuple membership, nullable keys and ORDER BY without LIMIT.
+5. In `dml-merge`, exercise both truncate aliases with one and multiple targets. A single AUTOINCREMENT row 7 must fire a delete trigger and the next default id must be 8. Do not ignore an unsupported modifier. Record standard and deprecated MERGE routes separately from record and batch merge. Prove the restricted key rewrite returns ids 1 and 4. Reject duplicate sources, incompatible BEFORE INSERT effects and BY SOURCE deletion for this rewrite before any dispatch.
+6. In `dml-results`, compare default OSS and native RETURNING settings. Test zero, one and many rows, qualified stars, identity and duplicate labels, alias scope, inaccessible FROM fields, generated values, repeated keys and the difference between first and single result. Capture the view control returning 'x' with zero direct changes and stored 'X'. Record FTS5 rowid separately from actual stored identity. Exercise all nine delta-table factories as projections and nested consumers. Require the OLD, NEW and FINAL distinctions from DML or a tested unsupported decision before writing.
+
+Run the suite with a provider spy for every refused case. Require zero mutation dispatches and unchanged content. Include deliberate faulty renderers that inline the update predicate's value into the wrong WHERE, apply LIMIT to duplicate joined rows or replace a returned id by the previous insert id. Each must fail its case.
+
+## Review inputs
+
+Review keys · runtime 1386 · tooling 0 · manual 35 · SHA-256 `553845801d11f72ade34f6d21eeb1a632006e2ae19c51f5cd65ba6d798b7725a`
+
+Use the [pinned review directory](../README.md#1-verify-the-starting-point) and reconcile this initial list with [surface closure](../acceptance/surface.md).
+
+```sh
+python3 "$review/eng/surface/queue_index.py" --packet SQ-DML
+```
+
+Replay [state and error controls](../acceptance/edge-cases.md) `E-OR-FAIL, E-OR-ABORT, E-OR-ROLLBACK, E-OR-IGNORE, E-REPLACE, E-UPSERT-ABORT, E-AFTER-INSERT, E-AFTER-UPDATE, E-UPSERT-ID, E-FK-FAIL, E-NOT-NULL-CHECK, E-SKIPPED-RETURNING, E-DELETE-CASCADE`.
 
 ## Exit
 

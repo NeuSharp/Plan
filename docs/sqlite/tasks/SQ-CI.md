@@ -1,6 +1,6 @@
 # SQ-CI · Build the parallel verification runner and result gate
 
-Design commit `d25ed734fc328f1e8df027eba347c15dc57ca8f6`
+Design commit `7fd14c982aa2fb998a07da0b0d7a527cd7cbd0dc`
 
 Start dependencies `none`
 
@@ -8,8 +8,8 @@ Additional acceptance dependencies `SQ-BUILD`
 
 ## Inputs
 
-- [ARCH revision 1](https://github.com/NeuSharp/Design/blob/d25ed734fc328f1e8df027eba347c15dc57ca8f6/docs/sqlite/contracts/architecture.md)
-- [SCOPE revision 1](https://github.com/NeuSharp/Design/blob/d25ed734fc328f1e8df027eba347c15dc57ca8f6/docs/sqlite/surface/README.md)
+- [ARCH revision 2](https://github.com/NeuSharp/Design/blob/7fd14c982aa2fb998a07da0b0d7a527cd7cbd0dc/docs/sqlite/contracts/architecture.md)
+- [SCOPE revision 2](https://github.com/NeuSharp/Design/blob/7fd14c982aa2fb998a07da0b0d7a527cd7cbd0dc/docs/sqlite/surface/README.md)
 
 Read the [execution rules](../README.md) and [product CI contract](../product-ci.md). Apply [oracle](../acceptance/oracle.md).
 
@@ -23,12 +23,27 @@ Read the [execution rules](../README.md) and [product CI contract](../product-ci
 - `eng/sqlite/suites/ci/`
 - `tests/sqlite/surface/bindings/SQ-CI.json`
 - `tests/sqlite/corpus/SQ-CI/`
+- `.github/ci/projects.mjs`
+- `.github/ci/projects.test.mjs`
 
 ## Implementation sequence
 
-1. Implement the product runner specified in product-ci.md. Parse suites, cases and required profiles, reject unknown values, use isolated temporary paths and emit the declared manifest. Discover per-packet test definitions through the directory convention. Keep the runner and workflow free of query-specific expected data. Add the pending library, tool and analyzer classifications in .github/ci/sqlite/projects.json with SQ-BUILD. Refuse unclassified projects. Do not add unreleased packages to the publication selector.
-2. Add independent jobs for reference, managed, native and guest inputs with explicit artifact digests. Preserve the existing Kx final job and dependencies. Allow a consumer to start when its exact inputs are present. Never require Java on a deployed Worker.
-3. Test zero discovery, missing artifacts, stale SHAs, duplicate results, failed and cancelled jobs, one successful suite masking one failure, and an unregistered suite. Add a passing clean-control job. Integrate the wrapper's build route with SQ-BUILD.
+1. Freeze the [integration path](../product-ci.md#choose-the-integration-path), project classification and suite IDs with SQ-BUILD. Deliver `eng/sqlite/verify.py`, the schema, list route, test discovery and a working `build` adapter interface first. Exercise them with a temporary corpus and dummy reports. This unblocks BUILD before the CI packet needs its result. Do not include dummy reports in an integrated verdict.
+2. Implement [runner and evidence handling](../product-ci.md#runner-and-evidence) once in `eng/sqlite/runner/`. Keep adapters in their owning suite directories. Validate packet and mode, pinned inputs, expected keys, producer digests and target before starting a process. Forward only declared inputs. Compare actual exits, reports and evidence against the original selection even on cancellation. Keep SQL expectations in the corpus.
+3. Implement exactly the base-specific discovery changes. For the registry base use `.github/ci/sqlite/` and `ci.yml`. On a base with MSBuild discovery extend `projects.mjs` and its tests for the shared MSTest project and exact application fixture paths. Preserve every existing module's own tests and installation checks. Exercise deleted and renamed paths, title edits, shared imports, new projects, test-only changes and the Markdown-only path when present.
+4. Wire the [job graph](../product-ci.md#jobs-and-acceptance) into `ci.yml`. Keep existing permissions, SHA-pinned Actions, source checks, security and platform jobs. Exchange immutable artifacts with explicit IDs, hashes and declared producers. Introduce the reusable call to `sqlite-pack.yml` only when SQ-PACKAGE supplies the file. Add all new jobs to `CI / Verification` and check expected success or an explicitly unselected job. Do not make any SQLite task a publish path.
+5. Run paired pass and failure controls below through the same planner and verdict code used by Actions. Integrate SQ-BUILD's real smoke suite, compare the selected keys between the CLI and simulated event, then validate the real workflow results on the implementation PR.
+
+### Fault controls
+
+| Change one input per run | Required failure |
+| --- | --- |
+| Duplicate ID, unexpected key, unsupported profile, missing suite, empty discovery, omitted data row or a filtered run offered as complete | Selection or reconciliation rejects the exact ID |
+| Replace the commit, Design pin, package, fixture or case roster after planning, including a valid report from a prior run | Input verification names the stale producer |
+| Exit zero with missing TRX, empty coverage, failed, skipped or inconclusive row, duplicate shard, or pass report for another host | Reporter rejects the artifact and preserves the original selection |
+| One failed, cancelled, missing or timed-out job surrounded by successful jobs, or an unexpected skip | Final check fails independently of job completion order |
+| Replace a private candidate by a public release entry or route a tool through Hello's verifier | Discovery rejects the classification before build |
+| Restore the original inputs and reverse shard completion order | Same successful case set and summary counts |
 
 ## Exit
 
@@ -36,4 +51,4 @@ Read the [execution rules](../README.md) and [product CI contract](../product-ci
 python3 eng/sqlite/verify.py --suite ci
 ```
 
-Each injected failure blocks the final verdict. The same local command and Actions path produce equal required case sets.
+Keep a passing real BUILD report, the selected job list and each injected failure's expected and actual gate. An initial CI pass establishes runner behavior only. All unimplemented product suites remain pending.

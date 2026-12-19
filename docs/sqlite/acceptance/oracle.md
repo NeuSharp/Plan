@@ -116,7 +116,7 @@ table instances. On the Java side, pin a jOOQ generator forced type of
 `BIGINT` for this fixture's `user.id` and assert the resulting field
 type is `Long` before compiling the call. SQLite's declared `INTEGER`
 can otherwise produce a 32-bit Java field, as measured in the
-[pinned generator experiment](https://github.com/NeuSharp/Design/blob/d25ed734fc328f1e8df027eba347c15dc57ca8f6/docs/sqlite/api/codegen.md).
+[pinned generator experiment](https://github.com/NeuSharp/Design/blob/7fd14c982aa2fb998a07da0b0d7a527cd7cbd0dc/docs/sqlite/api/codegen.md).
 Keep the default generator as a separate regression control. Here is
 the complete input for this case.
 
@@ -125,6 +125,7 @@ the complete input for this case.
   "id": "lookup.user.eq-long",
   "featureIds": ["dsl", "select", "comparison", "fetch"],
   "surfaceIds": ["101080ad328e48e3", "8c53af6192cc83d0", "85d5e18f7e6509df", "b425f2595f0321ad", "6a3ca30b1349e148"],
+  "reviewKeys": ["api:101080ad328e48e3", "api:8c53af6192cc83d0", "api:85d5e18f7e6509df", "api:b425f2595f0321ad", "api:6a3ca30b1349e148"],
   "profiles": {"local": "execute", "d1": "execute", "do": "execute"},
   "java": "default",
   "setup": [
@@ -144,7 +145,7 @@ the complete input for this case.
 
 The case ID resolves the independent builders in both registries. Verify
 `surfaceIds` from the Java compiler in invocation order, including argument
-calls and repeats. Verify `featureIds` against the pinned Design rows.
+calls and repeats. Resolve `reviewKeys` through the [three catalogs and additions](surface.md), preserving all distinct covered keys in first-visit order. Verify `featureIds` against the pinned Design rows.
 Reject unknown fields, duplicate JSON keys, unresolvable references, empty
 registries and undeclared profiles. For an existing [SQL control](vectors.json)
 add `vectorId`, check its feature is present and verify the shared fixture
@@ -241,3 +242,13 @@ and the SharpFlare guest target in the [Worker protocol](wrangler.md).
   missing required positives, stale pins and unexplained exclusions. A
   baseline change must preserve the original counterexample and document
   the new observation.
+
+## Deterministic composition and mutation gates
+
+Use the following initial regression budget in addition to the full receiver, manual and feature obligations. These numbers define a reproducible first corpus. They do not estimate the fraction of possible SQL programs covered.
+
+1. Freeze a manifest of all legal adjacent receiver edges and of applicable axis pairs within each family. Axes are construction route (attached, detached, mutable, parsed), argument role (value, field, row, subquery), degree (1, 2, 22, 23), data shape (empty, singleton, all NULL, duplicate, mixed), order (none, total, ties, NULL first or last) and host. Derive legality from compiled signatures, SQL grammar and host capabilities. Each excluded pair needs a cited reason. Require a witness for every legal pair and a witnessed refusal for a prohibited next step in each restricted state. A pair count without the actual set fails.
+2. Start with eight templates. Use correlated aggregate under an outer join, recursive CTE with a cycle guard, nested set operands with independent limits, GROUP BY plus a window then QUALIFY, DISTINCT ON with mixed-direction seek, nested MULTISET over zero or repeated children, UPSERT with RETURNING and an AFTER trigger, and limited joined DELETE with a duplicate source. Give each a separate relational or post-state control. Vary nesting at legal depths 1, 2, 4 and 8 using transparent derived tables or nested predicates. Keep explicit aliases and a total order where the control requires one.
+3. Produce **32 distinct descriptors per template** before comparing any result. For template numbers 0–7, depth indices 0–3 and samples 0–7 use seed `(template * 4 + depthIndex) * 8 + sample`. For draw i take the big-endian first 8 bytes of SHA-256 over UTF-8 `kx-sqlite/v1/<seed>/<i>` with decimal integers starting at 0. Reduce modulo the length of a fixed ordered choice list recorded in the fixture. Include the sample ordinal as a unique sentinel in the seed data. Require identical descriptor bytes on repeat generation and a nonempty assertion on each. Keep all 256 descriptors, then add witnesses until every required pair is covered. If a host limit is hit, retain the exact negative and add an in-budget positive for the same operation when possible.
+4. Exercise each configured limit at one below, exactly at and one above the measured bound. For failures check the error stage, dispatch count and unmodified sentinel. Do this after lowering as well as on the input tree. In a separate fault lane change one observable at a time. All nine mutations in expansion step 6 and every mutation in [surface closure](surface.md) must be detected for the correct reason. A setup or toolchain failure cannot count as a detection. Restore the input and require a clean pass.
+5. Start with [37 local vectors](vectors.json), [32 state controls](edge-cases.md), the [service observations](../research/services-probe.md), all previously minimized failures and the manual queues. Keep control IDs stable. Map `edgeId` and one-based `step` to the exact setup, SQL, binds, columns, expected rows or extended error and post-step transaction state. Do not flatten multi-step scenarios into independent requests. Generate an equivalent typed call sequence and the host-specific observations in [Wrangler acceptance](wrangler.md). Reproduce default and native-returning settings separately whenever they change the result. Reconcile the full roster including legitimate failures, with zero unexpected skips, missing keys or unreviewed differences.

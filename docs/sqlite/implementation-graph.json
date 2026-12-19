@@ -5,8 +5,8 @@
     "repository": "NeuSharp/Kx",
     "reviewed_commit": "d047eb8404c27e295b2c7e400b0ce8f1f969757d"
   },
-  "design_commit": "d25ed734fc328f1e8df027eba347c15dc57ca8f6",
-  "inputs_sha256": "a678821bd0aa73b1cd4fdb1f765e1dbbf0f56af09c84b3b9554e00516b66f5e4",
+  "design_commit": "7fd14c982aa2fb998a07da0b0d7a527cd7cbd0dc",
+  "inputs_sha256": "3931fb81391f6b9ff54fae0c077b5f15e292e40b44201625a205333d1da53001",
   "nodes": [
     {
       "id": "SQ-BUILD",
@@ -37,20 +37,19 @@
         "src/Kx.Sqlite/packages.lock.json",
         "src/Kx.Sqlite.Generator/packages.lock.json",
         "src/Kx.Sqlite.Local/packages.lock.json",
-        "src/Kx.Sqlite.Cloudflare/packages.lock.json",
         "src/Kx.Sqlite.Tool/packages.lock.json",
         "tests/Kx.Sqlite.Tests/packages.lock.json",
-        "src/Kx.Sqlite.Cloudflare/packages.linux-x64.lock.json",
-        "src/Kx.Sqlite.Cloudflare/packages.osx-arm64.lock.json",
         "tests/Kx.Sqlite.Tests/Build/",
         "eng/sqlite/suites/build/",
         "tests/sqlite/surface/bindings/SQ-BUILD.json",
-        "tests/sqlite/corpus/SQ-BUILD/"
+        "tests/sqlite/corpus/SQ-BUILD/",
+        "src/Kx.Sqlite.Cloudflare/packages.lock.json"
       ],
       "validation": [
         "consumer"
       ],
-      "command": "python3 eng/sqlite/verify.py --suite build"
+      "command": "python3 eng/sqlite/verify.py --suite build",
+      "edges": []
     },
     {
       "id": "SQ-CI",
@@ -74,12 +73,15 @@
         "tests/Kx.Sqlite.Tests/Ci/",
         "eng/sqlite/suites/ci/",
         "tests/sqlite/surface/bindings/SQ-CI.json",
-        "tests/sqlite/corpus/SQ-CI/"
+        "tests/sqlite/corpus/SQ-CI/",
+        ".github/ci/projects.mjs",
+        ".github/ci/projects.test.mjs"
       ],
       "validation": [
         "oracle"
       ],
-      "command": "python3 eng/sqlite/verify.py --suite ci"
+      "command": "python3 eng/sqlite/verify.py --suite ci",
+      "edges": []
     },
     {
       "id": "SQ-SURFACE",
@@ -108,7 +110,8 @@
       "validation": [
         "surface"
       ],
-      "command": "python3 eng/sqlite/verify.py --suite surface --mode inventory"
+      "command": "python3 eng/sqlite/verify.py --suite surface --mode inventory",
+      "edges": []
     },
     {
       "id": "SQ-ORACLE",
@@ -139,7 +142,8 @@
       "validation": [
         "oracle"
       ],
-      "command": "python3 eng/sqlite/verify.py --suite oracle"
+      "command": "python3 eng/sqlite/verify.py --suite oracle",
+      "edges": []
     },
     {
       "id": "SQ-SCHEMA",
@@ -173,7 +177,8 @@
       "validation": [
         "consumer"
       ],
-      "command": "python3 eng/sqlite/verify.py --suite schema"
+      "command": "python3 eng/sqlite/verify.py --suite schema",
+      "edges": []
     },
     {
       "id": "SQ-CORE",
@@ -197,7 +202,9 @@
         "scope",
         "render",
         "bind",
-        "profile"
+        "profile",
+        "rebinding",
+        "statement"
       ],
       "vectors": [
         "V-SCOPE",
@@ -214,7 +221,10 @@
       "validation": [
         "oracle"
       ],
-      "command": "python3 eng/sqlite/verify.py --suite core"
+      "command": "python3 eng/sqlite/verify.py --suite core",
+      "edges": [
+        "E-REPEAT-SLOTS"
+      ]
     },
     {
       "id": "SQ-BRIDGE",
@@ -232,7 +242,8 @@
         "ARCH"
       ],
       "features": [
-        "transport"
+        "transport",
+        "numeric"
       ],
       "vectors": [
         "V-TRANSPORT"
@@ -249,7 +260,8 @@
       "validation": [
         "wrangler"
       ],
-      "command": "python3 eng/sqlite/verify.py --suite bridge"
+      "command": "python3 eng/sqlite/verify.py --suite bridge",
+      "edges": []
     },
     {
       "id": "SQ-API",
@@ -273,7 +285,8 @@
         "steps",
         "degree",
         "overloads",
-        "dynamic"
+        "dynamic",
+        "continuation"
       ],
       "vectors": [],
       "write_scopes": [
@@ -288,7 +301,8 @@
         "surface",
         "consumer"
       ],
-      "command": "python3 eng/sqlite/verify.py --suite api"
+      "command": "python3 eng/sqlite/verify.py --suite api",
+      "edges": []
     },
     {
       "id": "SQ-MODEL",
@@ -308,7 +322,9 @@
       "features": [
         "qom",
         "settings",
-        "mock"
+        "mock",
+        "guards",
+        "events"
       ],
       "vectors": [],
       "write_scopes": [
@@ -322,7 +338,8 @@
       "validation": [
         "oracle"
       ],
-      "command": "python3 eng/sqlite/verify.py --suite model"
+      "command": "python3 eng/sqlite/verify.py --suite model",
+      "edges": []
     },
     {
       "id": "SQ-LOCAL",
@@ -340,7 +357,8 @@
         "TX"
       ],
       "features": [
-        "provider"
+        "provider",
+        "completion"
       ],
       "vectors": [],
       "write_scopes": [
@@ -355,7 +373,11 @@
       "validation": [
         "oracle"
       ],
-      "command": "python3 eng/sqlite/verify.py --suite local"
+      "command": "python3 eng/sqlite/verify.py --suite local",
+      "edges": [
+        "E-STRICT-LOSS",
+        "E-STRICT-ANY"
+      ]
     },
     {
       "id": "SQ-D1",
@@ -374,7 +396,8 @@
         "MAP"
       ],
       "features": [
-        "d1"
+        "d1",
+        "session"
       ],
       "vectors": [],
       "write_scopes": [
@@ -388,7 +411,8 @@
       "validation": [
         "wrangler"
       ],
-      "command": "python3 eng/sqlite/verify.py --suite d1"
+      "command": "python3 eng/sqlite/verify.py --suite d1",
+      "edges": []
     },
     {
       "id": "SQ-DO",
@@ -407,7 +431,8 @@
         "MAP"
       ],
       "features": [
-        "durable"
+        "durable",
+        "objectscope"
       ],
       "vectors": [],
       "write_scopes": [
@@ -421,7 +446,8 @@
       "validation": [
         "wrangler"
       ],
-      "command": "python3 eng/sqlite/verify.py --suite do"
+      "command": "python3 eng/sqlite/verify.py --suite do",
+      "edges": []
     },
     {
       "id": "SQ-EXPR",
@@ -459,7 +485,10 @@
         "aggregate",
         "synthetic",
         "percentile",
-        "window"
+        "window",
+        "xor",
+        "jsonedge",
+        "volatile"
       ],
       "vectors": [
         "V-BOOLEAN",
@@ -487,7 +516,11 @@
       "validation": [
         "oracle"
       ],
-      "command": "python3 eng/sqlite/verify.py --suite expr"
+      "command": "python3 eng/sqlite/verify.py --suite expr",
+      "edges": [
+        "E-EMPTY-FILTER",
+        "E-WINDOW-PEERS"
+      ]
     },
     {
       "id": "SQ-SELECT",
@@ -525,7 +558,10 @@
         "ties",
         "nested",
         "apply",
-        "locking"
+        "locking",
+        "readonly",
+        "into",
+        "recursive"
       ],
       "vectors": [
         "V-JOIN",
@@ -551,7 +587,14 @@
       "validation": [
         "oracle"
       ],
-      "command": "python3 eng/sqlite/verify.py --suite select"
+      "command": "python3 eng/sqlite/verify.py --suite select",
+      "edges": [
+        "E-GROUPING-NULL",
+        "E-SEEK-NULL-LAST",
+        "E-SEEK-BEFORE",
+        "E-TIES-BOUNDARY",
+        "E-BAG-NULL"
+      ]
     },
     {
       "id": "SQ-DML",
@@ -581,7 +624,9 @@
         "update",
         "delete",
         "limited",
-        "returning"
+        "returning",
+        "delta",
+        "joinwrite"
       ],
       "vectors": [
         "V-INSERTSELECT",
@@ -601,7 +646,22 @@
       "validation": [
         "oracle"
       ],
-      "command": "python3 eng/sqlite/verify.py --suite dml"
+      "command": "python3 eng/sqlite/verify.py --suite dml",
+      "edges": [
+        "E-OR-FAIL",
+        "E-OR-ABORT",
+        "E-OR-ROLLBACK",
+        "E-OR-IGNORE",
+        "E-REPLACE",
+        "E-UPSERT-ABORT",
+        "E-AFTER-INSERT",
+        "E-AFTER-UPDATE",
+        "E-UPSERT-ID",
+        "E-FK-FAIL",
+        "E-NOT-NULL-CHECK",
+        "E-SKIPPED-RETURNING",
+        "E-DELETE-CASCADE"
+      ]
     },
     {
       "id": "SQ-DDL",
@@ -631,7 +691,8 @@
         "attach",
         "maintenance",
         "pragma",
-        "extension"
+        "extension",
+        "rebuild"
       ],
       "vectors": [
         "V-CREATE",
@@ -647,7 +708,10 @@
       "validation": [
         "oracle"
       ],
-      "command": "python3 eng/sqlite/verify.py --suite ddl"
+      "command": "python3 eng/sqlite/verify.py --suite ddl",
+      "edges": [
+        "E-DDL-ROLLBACK"
+      ]
     },
     {
       "id": "SQ-PARSER",
@@ -671,7 +735,9 @@
       ],
       "features": [
         "parser",
-        "templates"
+        "templates",
+        "parseparams",
+        "multicommand"
       ],
       "vectors": [
         "V-TEMPLATES"
@@ -687,7 +753,8 @@
       "validation": [
         "oracle"
       ],
-      "command": "python3 eng/sqlite/verify.py --suite parser"
+      "command": "python3 eng/sqlite/verify.py --suite parser",
+      "edges": []
     },
     {
       "id": "SQ-MAPPING",
@@ -710,7 +777,9 @@
         "fetch",
         "project",
         "stream",
-        "active"
+        "active",
+        "cardinality",
+        "changes"
       ],
       "vectors": [],
       "write_scopes": [
@@ -725,7 +794,11 @@
         "consumer",
         "oracle"
       ],
-      "command": "python3 eng/sqlite/verify.py --suite mapping"
+      "command": "python3 eng/sqlite/verify.py --suite mapping",
+      "edges": [
+        "E-DUPLICATE-ALIASES",
+        "E-EMPTY-ALIASES"
+      ]
     },
     {
       "id": "SQ-GEN",
@@ -745,7 +818,8 @@
       ],
       "features": [
         "generator",
-        "aot"
+        "aot",
+        "generatednames"
       ],
       "vectors": [],
       "write_scopes": [
@@ -760,7 +834,8 @@
       "validation": [
         "consumer"
       ],
-      "command": "python3 eng/sqlite/verify.py --suite gen"
+      "command": "python3 eng/sqlite/verify.py --suite gen",
+      "edges": []
     },
     {
       "id": "SQ-TX",
@@ -786,7 +861,8 @@
         "savepoint",
         "control",
         "batch",
-        "isolation"
+        "isolation",
+        "partial"
       ],
       "vectors": [
         "V-SAVEPOINT",
@@ -804,7 +880,15 @@
         "wrangler",
         "oracle"
       ],
-      "command": "python3 eng/sqlite/verify.py --suite tx"
+      "command": "python3 eng/sqlite/verify.py --suite tx",
+      "edges": [
+        "E-FK-ROLLBACK",
+        "E-FK-REPAIR",
+        "E-FK-RELEASE",
+        "E-SAVEPOINT-SHADOW",
+        "E-CHILD-COMMIT",
+        "E-TRIGGER-ABORT"
+      ]
     },
     {
       "id": "SQ-SERVICES",
@@ -828,7 +912,9 @@
       "features": [
         "loader",
         "formats",
-        "meta"
+        "meta",
+        "loadererrors",
+        "introspection"
       ],
       "vectors": [],
       "write_scopes": [
@@ -842,7 +928,8 @@
         "oracle",
         "consumer"
       ],
-      "command": "python3 eng/sqlite/verify.py --suite services"
+      "command": "python3 eng/sqlite/verify.py --suite services",
+      "edges": []
     },
     {
       "id": "SQ-CONSUMER",
@@ -877,7 +964,8 @@
       "validation": [
         "consumer"
       ],
-      "command": "python3 eng/sqlite/verify.py --suite consumer"
+      "command": "python3 eng/sqlite/verify.py --suite consumer",
+      "edges": []
     },
     {
       "id": "SQ-WORKER",
@@ -916,7 +1004,8 @@
       "validation": [
         "wrangler"
       ],
-      "command": "python3 eng/sqlite/verify.py --suite wrangler"
+      "command": "python3 eng/sqlite/verify.py --suite wrangler",
+      "edges": []
     },
     {
       "id": "SQ-PACKAGE",
@@ -941,16 +1030,11 @@
       "write_scopes": [
         ".github/workflows/sqlite-pack.yml",
         ".github/ci/sqlite-pack/",
-        "README.md",
         "tests/consumers/Kx.Sqlite.cs",
         "tests/consumers/Kx.Sqlite.Local.cs",
         "tests/consumers/Kx.Sqlite.Cloudflare.cs",
         "tests/consumers/Kx.Sqlite.Tool.cs",
         "eng/sqlite/package/",
-        "src/Kx.Sqlite/README.md",
-        "src/Kx.Sqlite.Local/README.md",
-        "src/Kx.Sqlite.Cloudflare/README.md",
-        "src/Kx.Sqlite.Tool/README.md",
         "tests/Kx.Sqlite.Tests/Package/",
         "eng/sqlite/suites/package/",
         "tests/sqlite/surface/bindings/SQ-PACKAGE.json",
@@ -960,7 +1044,8 @@
         "consumer",
         "wrangler"
       ],
-      "command": "python3 eng/sqlite/verify.py --suite package"
+      "command": "python3 eng/sqlite/verify.py --suite package",
+      "edges": []
     },
     {
       "id": "SQ-DIFF",
@@ -996,7 +1081,8 @@
       "validation": [
         "oracle"
       ],
-      "command": "python3 eng/sqlite/verify.py --suite differential"
+      "command": "python3 eng/sqlite/verify.py --suite differential",
+      "edges": []
     },
     {
       "id": "SQ-ACCEPT",
@@ -1042,7 +1128,9 @@
         "consumer",
         "wrangler"
       ],
-      "command": "python3 eng/sqlite/verify.py --suite accept"
+      "command": "python3 eng/sqlite/verify.py --suite accept",
+      "edges": []
     }
-  ]
+  ],
+  "behavior_sha256": "86e9e480b5b29af4a984e9c96f10e27186a0cdd14dfbff26461f4b7f91cd0ccc"
 }

@@ -1,6 +1,6 @@
 # SQ-ORACLE · Establish independent Java and SQLite expected outcomes
 
-Design commit `d25ed734fc328f1e8df027eba347c15dc57ca8f6`
+Design commit `7fd14c982aa2fb998a07da0b0d7a527cd7cbd0dc`
 
 Start dependencies `none`
 
@@ -8,11 +8,11 @@ Additional acceptance dependencies `SQ-CI, SQ-SURFACE`
 
 ## Inputs
 
-- [SCOPE revision 1](https://github.com/NeuSharp/Design/blob/d25ed734fc328f1e8df027eba347c15dc57ca8f6/docs/sqlite/surface/README.md)
-- [QUERY revision 1](https://github.com/NeuSharp/Design/blob/d25ed734fc328f1e8df027eba347c15dc57ca8f6/docs/sqlite/sql/queries.md)
-- [EXPR revision 1](https://github.com/NeuSharp/Design/blob/d25ed734fc328f1e8df027eba347c15dc57ca8f6/docs/sqlite/sql/expressions.md)
-- [DML revision 1](https://github.com/NeuSharp/Design/blob/d25ed734fc328f1e8df027eba347c15dc57ca8f6/docs/sqlite/sql/mutations.md)
-- [TX revision 1](https://github.com/NeuSharp/Design/blob/d25ed734fc328f1e8df027eba347c15dc57ca8f6/docs/sqlite/runtime/transactions.md)
+- [SCOPE revision 2](https://github.com/NeuSharp/Design/blob/7fd14c982aa2fb998a07da0b0d7a527cd7cbd0dc/docs/sqlite/surface/README.md)
+- [QUERY revision 2](https://github.com/NeuSharp/Design/blob/7fd14c982aa2fb998a07da0b0d7a527cd7cbd0dc/docs/sqlite/sql/queries.md)
+- [EXPR revision 2](https://github.com/NeuSharp/Design/blob/7fd14c982aa2fb998a07da0b0d7a527cd7cbd0dc/docs/sqlite/sql/expressions.md)
+- [DML revision 2](https://github.com/NeuSharp/Design/blob/7fd14c982aa2fb998a07da0b0d7a527cd7cbd0dc/docs/sqlite/sql/mutations.md)
+- [TX revision 2](https://github.com/NeuSharp/Design/blob/7fd14c982aa2fb998a07da0b0d7a527cd7cbd0dc/docs/sqlite/runtime/transactions.md)
 
 Read the [execution rules](../README.md) and [product CI contract](../product-ci.md). Apply [oracle](../acceptance/oracle.md).
 
@@ -28,7 +28,7 @@ Read the [execution rules](../README.md) and [product CI contract](../product-ci
 ## Implementation sequence
 
 1. Reproduce the JVM probe with both returning settings. Convert every observed positive, negative and divergence into a stable case. Seed two fresh databases. Record indexed SQL, values and type metadata before executing the public Java chain and independent SQL separately.
-2. Import the Plan controls by ID and retain their independent expected rows. Add explicit assertions for the wrong last row, unsupported locks, commercial transform error and both nullable seek directions. Freeze profiles and outcomes before comparing product output.
+2. Import the 37 single-result and [32 multi-step controls](../acceptance/edge-cases.md) by ID. Preserve errors, transaction state, labels, storage classes and post-state per step. Replay the [services fixture](../research/services-probe.md) and create independent witnesses for every manual translation including missing or rejected Java forms. Add explicit assertions for the wrong last row, unsupported locks, commercial transform error and both nullable seek directions. Freeze profiles and outcomes before comparing product output.
 3. Add result and exception normalization, seed reset, catalog inspection and a deterministic checksum. Shake the comparator with swapped binds, one missing duplicate and a wrong committed row. Require both replay runs to agree.
 
 ## Exit

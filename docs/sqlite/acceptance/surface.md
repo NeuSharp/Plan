@@ -15,10 +15,10 @@ python3 eng/sqlite/verify.py --suite surface --mode closure
 From [the Design input pin](../design-inputs.json), verify the exact commit
 and content digests before loading `docs/sqlite/surface/api.tsv`, the
 accompanying README, `eng/surface/inventory.py` and the feature matrix.
-Follow the README to obtain both Maven artifacts. Run the unmodified extractor
+Follow the README to obtain the binary and source artifacts for all three modules plus the manual. Run the unmodified extractor
 once in comparison mode and again with `--details` into a disposable JSONL
 file. Compare `entry` to the full TSV row by ID with bijective cardinality.
-Production projects never reference either JAR.
+Production projects never reference these JARs.
 
 Reject any unexpected value in these fixtures for jOOQ OSS 3.21.10.
 
@@ -41,6 +41,18 @@ no trailing line break. Keep the full key and the separate generic signature
 as change detectors. A return-type-preserving change in generic bounds may
 leave the short ID unchanged.
 
+### Tooling and manual controls
+
+Use the [pinned review directory](../README.md#1-verify-the-starting-point). Its SCOPE chapter lists the reproduction commands and exact hashes. Run `baselines.py` in comparison mode. If the publisher has changed the page, keep the checked-in keys, record the difference and obtain the matching snapshot or review a new pin. Fail affected comparisons until reconciled. A changing upstream page is never a reason to remove a task.
+
+| Key set | Required evidence |
+| --- | --- |
+| `tooling` | Recompute 3,739 meta and 980 codegen entries. Compare the detail stream from `inventory.py --module … --details`, including access, generic bounds, parents and the generator's hidden base. Check changed inputs, configuration resolution, generated artifacts, compiler and consumer observations. Inspect documented subclass extension hooks too. |
+| `manual` with positive ordinal | Recompute 695 Java/SQLite pairs from the guide. Keep OSS and other-edition badges separate. Require 385 + 5 SQL examples and 227 + 78 unsupported labels. Record the correct version group, hashes, resolved Java symbol IDs, settings and the first failing stage. Compile and execute the original shape where available. Reconstruct independent cases without copying unavailable code. Check independent controls for working alternatives, unsupported behavior and any edition discrepancy. |
+| `manual` with zero ordinal | Inspect all 639 headings without dialect tables. Extract controls from the prose, settings, non-tabulated examples and API links. Check the surrounding text in the other 642 headings too. A topic may map to several operations. Require linked cases or a reviewed exclusion specific to that topic. |
+
+For each manual key store `catalog`, `anchor`, `example`, `edition`, `sourceHashes`, `javaStage`, `runtimeIds`, `toolingIds`, `featureIds`, `caseIds` and `decision`. For example, `ln-function:1` selects the SQLite 3.40+ group at the floor. Run a known positive input and a domain error and probe optional math support on each host. For `drop-trigger-statement:1` the page badge is insufficient grounds for exclusion. Execute independently against a real trigger, verify later inserts have no trigger effect and include a missing-object failure. A positive working SQLite shape anywhere reopens a contradictory exclusion. Cross-check the introduction, examples outside chapters 3–5, release changes, protected extension points, generated API and host extensions for extra spellings. Assign each additional observation a stable `extra:<source>:<path>` key, a source pin and the same proof requirements. Keep additions separate from the baseline total.
+
 ## 2. Divide the work without dropping APIs
 
 In `tests/sqlite/surface/` maintain a reviewed ownership map and separate
@@ -49,7 +61,7 @@ overlaps, dangling rules, unknown feature IDs, unknown task IDs and accidental
 empty groups. Each declaration has one accountable owner. A consuming chain
 can cross any number of ownership boundaries.
 
-1. Partition by the extractor's 19 `family` values. Keep the original family
+1. Import `queue_index.py --all` from the verified Design archive. Recompute per-owner row counts and the `catalog TAB key TAB marker LF` digest in source order against `design-inputs.json`. Persist the initial list unchanged. Review all routing exceptions in the SQ-SURFACE map before splitting work. An exception carries original key, initial owner, final owner, rationale, evidence and the transferred case IDs. Expand once, reject reassignment loops and duplicates and ensure the new packet owns its binding file. Partition runtime rows by the extractor's 19 `family` values. Keep the original family
    in reports. For `dsl` and `context`, route by method and result type into
    the same feature as the corresponding continuation. For example,
    `Dsl.RowNumber` routes to windows and `ctx.WithRecursive` to CTEs.
@@ -59,7 +71,7 @@ can cross any number of ownership boundaries.
    `conf`, `exception`, `qom` and `migrations` to their corresponding
    service, model or host owners. Review `api`, `impl`, `tools` and `util`
    against the SQLite use case. Explicitly inspect `util.sqlite`.
-3. Initialize a record with `id`, `family`, `ownerTask`, `featureIds`,
+3. Initialize a record with `catalog`, `id`, `family`, `ownerTask`, `featureIds`,
    `disposition`, `basis`, `csSymbols`, `caseIds`, `aliasOf` and
    `profiles`. Keep source and probe references in `basis`. Record source
    name, parameter types and order, generic arity, null contract, return type,
@@ -194,7 +206,9 @@ ID and source span for a negative. A failure in fixture setup fails the suite.
   a passing assertion by a skip. Each mutation must fail the corresponding
   gate. Positive controls must still pass.
 
-Closure requires **25,679 unique final dispositions**, a matching reverse
+Mutate the tooling signature while preserving erasure, remove one positive manual example, misroute the SQLite version, change the edition, delete a topic, assign a second owner and drop a supported path behind an unsupported marker. Require every injected error to fail. Join `surfaceIds` for runtime declarations and `reviewKeys` for all catalogs in the result manifest. Use `api:<id>`, `tooling:<id>`, `manual:<anchor>:<ordinal>` or the registered extra key. Keep each ordered JVM call trace separately.
+
+Closure requires **31,732 unique baseline dispositions** (25,679 runtime, 4,719 tooling and 1,334 manual), all additional keys, a matching reverse
 index from cases to decisions and zero unowned rows, open decisions, invalid
 exclusions, missing symbols, uncovered eligible transitions, skipped required
 cases or unexplained semantic differences. Report counts by disposition,

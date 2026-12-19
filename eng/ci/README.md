@@ -1,6 +1,6 @@
 # Document CI
 
-Run from the repository root with Python 3.10+ and Git. All checks use the standard library. The optional compatibility flag `--install-dependencies` currently installs nothing.
+Run from the repository root with Python 3.11+ and Git. All checks use the standard library. The optional compatibility flag `--install-dependencies` currently installs nothing.
 
 ```sh
 python3 eng/ci/run.py --all
@@ -10,7 +10,7 @@ python3 eng/ci/run.py --event push --base HEAD^ --head HEAD
 
 [registry.py](registry.py) associates paths with types and affected checks. [run.py](run.py) follows those dependencies and runs each selected command once in parallel. Unreferenced prose can select no content checks. Active documents select their consumers. Unknown added paths fail. Changes to the workflow or Python CI run the whole set including temporary Git, damage, concurrency and final-verdict tests. Stage new paths before `--all` to include them in the registration audit.
 
-The graph check validates the schema, dual dependencies, task ownership, contract and feature bindings, acceptance links, handoff and case references. The vectors check executes the independent SQL controls in fresh in-memory databases with SQLite 3.45+ and JSON. It also selects graph validation. To verify immutable Design objects from an existing checkout use `python3 eng/ci/graph.py --design ../Design`. No live sibling repository is needed for ordinary CI.
+The graph check validates the schema, dual dependencies, task ownership, contract and feature bindings, acceptance links, handoff and case references. The vectors check executes the independent SQL controls in fresh in-memory databases with SQLite 3.45+ and JSON. The edges check verifies 32 multi-step scenarios with extended errors, column identities, read-back and transaction state. Both select graph validation. The graph binds each case and review queue to a packet. Its behavior digest hashes lexically sorted UTF-8 records `packet TAB full behavior-table row LF`. The cross-repository check also matches the text to the pinned feature catalog and queue digests. To verify immutable Design objects from an existing checkout use `python3 eng/ci/graph.py --design ../Design`. No live sibling repository is needed for ordinary CI.
 
 The [workflow](../../.github/workflows/ci.yml) checks out the actual event head. PRs use the merge base. Pushes use the complete before/after range, including an empty tree on branch creation. NUL-separated Git paths with rename detection disabled preserve deleted and added names. Missing endpoints and shallow merge bases use bounded fetches. A final job always evaluates [verification.py](verification.py). Only one successful documents result passes. `CI / Verification` identifies PRs and `Branch verification` identifies pushes. The workflow publishes checks. No repository ruleset change is implied.
 

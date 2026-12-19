@@ -68,3 +68,24 @@ class PlanChecks(unittest.TestCase):
         case["rows"] = []
         with self.assertRaisesRegex(ValueError, "V-ARITHMETIC"):
             vectors.run(case, data["fixture"])
+
+    def test_review_keys_are_not_a_percentage(self):
+        self.inputs["review"]["SQ-GEN"]["tooling"] -= 1
+        with self.assertRaisesRegex(ValueError, "tooling review count"):
+            graph.bindings(self.inputs)
+        self.inputs["review"]["SQ-GEN"]["tooling"] += 1
+        self.inputs["review"]["SQ-GEN"]["sha256"] = "0" * 64
+        with self.assertRaisesRegex(ValueError, "review assignment"):
+            graph.validate(self.plan, self.inputs)
+
+    def test_state_scenarios_follow_their_feature(self):
+        self.nodes["SQ-DML"]["edges"].pop()
+        with self.assertRaisesRegex(ValueError, "state control coverage"):
+            graph.validate(self.plan, self.inputs)
+
+    def test_check_text_and_heading_boundaries(self):
+        self.plan["behavior_sha256"] = "0" * 64
+        with self.assertRaisesRegex(ValueError, "Behavior check text"):
+            graph.validate(self.plan, self.inputs)
+        with self.assertRaisesRegex(ValueError, "duplicate section"):
+            graph.section("\n## Inputs\n\n## Inputs\n", "Inputs")

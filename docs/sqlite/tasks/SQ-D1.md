@@ -1,6 +1,6 @@
 # SQ-D1 · Execute prepared commands, atomic batches and sessions on D1
 
-Design commit `d25ed734fc328f1e8df027eba347c15dc57ca8f6`
+Design commit `7fd14c982aa2fb998a07da0b0d7a527cd7cbd0dc`
 
 Start dependencies `SQ-CORE, SQ-BRIDGE`
 
@@ -8,9 +8,9 @@ Additional acceptance dependencies `SQ-CI`
 
 ## Inputs
 
-- [CF revision 1](https://github.com/NeuSharp/Design/blob/d25ed734fc328f1e8df027eba347c15dc57ca8f6/docs/sqlite/runtime/cloudflare.md)
-- [TX revision 1](https://github.com/NeuSharp/Design/blob/d25ed734fc328f1e8df027eba347c15dc57ca8f6/docs/sqlite/runtime/transactions.md)
-- [MAP revision 1](https://github.com/NeuSharp/Design/blob/d25ed734fc328f1e8df027eba347c15dc57ca8f6/docs/sqlite/api/mapping.md)
+- [CF revision 2](https://github.com/NeuSharp/Design/blob/7fd14c982aa2fb998a07da0b0d7a527cd7cbd0dc/docs/sqlite/runtime/cloudflare.md)
+- [TX revision 2](https://github.com/NeuSharp/Design/blob/7fd14c982aa2fb998a07da0b0d7a527cd7cbd0dc/docs/sqlite/runtime/transactions.md)
+- [MAP revision 2](https://github.com/NeuSharp/Design/blob/7fd14c982aa2fb998a07da0b0d7a527cd7cbd0dc/docs/sqlite/api/mapping.md)
 
 Read the [execution rules](../README.md) and [product CI contract](../product-ci.md). Apply [wrangler](../acceptance/wrangler.md).
 
@@ -28,12 +28,14 @@ Read the [execution rules](../README.md) and [product CI contract](../product-ci
 1. Implement CloudflareContexts.D1 through bound prepared statements. Use the bridge for raw ordinal results and session affinity. Adapt integer, REAL, NULL and BLOB slots, bound SQL size and physical counts before dispatch. Keep reading and writing metadata distinct.
 2. Implement ordered session and database batches. Retain bookmarks only in the caller's session. Use direct changed counts for optimistic checks. Keep RETURNING results separate from changes and billing. Reject interactive callbacks and direct transaction statements before invoking the user.
 3. Run real Worker cases for duplicate aliases, trigger-inclusive metadata, 100/101 bind counts, duplicate-key rollback and post-failure reread. Confirm a session can see its own write and never infer transaction isolation from a bookmark.
+4. Check partial-write conflict policies against standalone D1, a session and an atomic batch. Re-read committed keys after every error. Reject settings the measured host cannot preserve. Test a failed reply without advancing the saved bookmark.
 
 ## Required behavior
 
 | Feature | Decisive check |
 | --- | --- |
 | `d1` | Read your write through a session, compare direct changes with trigger-inclusive telemetry |
+| `session` | Require bookmark progression only on confirmed responses and no leaking a session across requests |
 
 ## Exit
 

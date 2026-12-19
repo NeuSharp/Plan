@@ -1,6 +1,6 @@
 # SQ-CORE · Implement the immutable query model and SQLite compiler
 
-Design commit `d25ed734fc328f1e8df027eba347c15dc57ca8f6`
+Design commit `7fd14c982aa2fb998a07da0b0d7a527cd7cbd0dc`
 
 Start dependencies `SQ-BUILD`
 
@@ -8,10 +8,10 @@ Additional acceptance dependencies `SQ-CI, SQ-SURFACE`
 
 ## Inputs
 
-- [ARCH revision 1](https://github.com/NeuSharp/Design/blob/d25ed734fc328f1e8df027eba347c15dc57ca8f6/docs/sqlite/contracts/architecture.md)
-- [API revision 1](https://github.com/NeuSharp/Design/blob/d25ed734fc328f1e8df027eba347c15dc57ca8f6/docs/sqlite/api/csharp.md)
-- [LOCAL revision 1](https://github.com/NeuSharp/Design/blob/d25ed734fc328f1e8df027eba347c15dc57ca8f6/docs/sqlite/runtime/local.md)
-- [CF revision 1](https://github.com/NeuSharp/Design/blob/d25ed734fc328f1e8df027eba347c15dc57ca8f6/docs/sqlite/runtime/cloudflare.md)
+- [ARCH revision 2](https://github.com/NeuSharp/Design/blob/7fd14c982aa2fb998a07da0b0d7a527cd7cbd0dc/docs/sqlite/contracts/architecture.md)
+- [API revision 2](https://github.com/NeuSharp/Design/blob/7fd14c982aa2fb998a07da0b0d7a527cd7cbd0dc/docs/sqlite/api/csharp.md)
+- [LOCAL revision 2](https://github.com/NeuSharp/Design/blob/7fd14c982aa2fb998a07da0b0d7a527cd7cbd0dc/docs/sqlite/runtime/local.md)
+- [CF revision 2](https://github.com/NeuSharp/Design/blob/7fd14c982aa2fb998a07da0b0d7a527cd7cbd0dc/docs/sqlite/runtime/cloudflare.md)
 
 Read the [execution rules](../README.md) and [product CI contract](../product-ci.md). Apply [oracle](../acceptance/oracle.md).
 
@@ -29,6 +29,7 @@ Read the [execution rules](../README.md) and [product CI contract](../product-ci
 1. Define node and executor interfaces, logical values, clause roles, output shape, errors, scoped contexts and command plans. Freeze arrays, records and mutable query lists. Expose registration seams for builders, rewriting and host parameter formatters. Own the minimal partial Dsl and DslContext shells for providers to extend. Publish the builder and result seams before upstream API emission.
 2. Implement validation, symbol binding, collision-free aliases, frame push and restoration, expression precedence, deterministic parameter extraction and named, indexed and inline render paths. Enforce post-rewrite budgets and capability decisions before dispatch.
 3. Use a counting executor to verify the architecture trace. Branch a mutable input and render concurrently. Throw from a visitor, mutate a captured blob, repeat named parameters, use quoted dots and reject an oversized second batch member. Attach then detach without leaking scope.
+4. Replay [the rebinding probe](../research/services-probe.md) on distinct and shared objects. Freeze one invocation, rebind a second and verify isolation. Force statement reuse on an incompatible shape, lost lease and double close. Record prepare, dispatch and dispose counts.
 
 ## Required behavior
 
@@ -37,10 +38,24 @@ Read the [execution rules](../README.md) and [product CI contract](../product-ci
 | `tree` | Reuse a predicate in two branches, mutate the source list, verify each frozen SQL and bind sequence independently |
 | `scope` | Self join two aliases named like CTEs, quote embedded double quote and dotted segments, reject ambiguous root |
 | `render` | Emit alias only at declaration, restore scope after a visitor throws, compare formatted and unformatted tokens |
-| `bind` | Repeat one parameter twice after lowering, reject conflicting values, keep literal question marks and apostrophes intact |
+| `bind` | Repeat one parameter twice after lowering, reject incompatible declarations, keep literal question marks and apostrophes intact |
 | `profile` | A second statement over budget fails the entire plan with zero provider dispatches |
+| `rebinding` | Two distinct parameters called x yield 4,7,7 by name then 4,7,9 by position, shared identity stays shared |
+| `statement` | Count prepares and releases across rebind, literal change, failed execution, scope exit and double disposal |
 
 Replay [independent controls](../acceptance/vectors.json) `V-SCOPE, V-BIND`.
+
+## Review inputs
+
+Review keys · runtime 1664 · tooling 0 · manual 19 · SHA-256 `45da5472ec31ea7bd63a38e350e5c76174737f62d1024e0d04d6287e668ab340`
+
+Use the [pinned review directory](../README.md#1-verify-the-starting-point) and reconcile this initial list with [surface closure](../acceptance/surface.md).
+
+```sh
+python3 "$review/eng/surface/queue_index.py" --packet SQ-CORE
+```
+
+Replay [state and error controls](../acceptance/edge-cases.md) `E-REPEAT-SLOTS`.
 
 ## Exit
 

@@ -1,6 +1,6 @@
 # SQ-EXPR · Build typed expressions, functions, aggregates and windows
 
-Design commit `d25ed734fc328f1e8df027eba347c15dc57ca8f6`
+Design commit `7fd14c982aa2fb998a07da0b0d7a527cd7cbd0dc`
 
 Start dependencies `SQ-API`
 
@@ -8,9 +8,9 @@ Additional acceptance dependencies `SQ-LOCAL, SQ-ORACLE`
 
 ## Inputs
 
-- [EXPR revision 1](https://github.com/NeuSharp/Design/blob/d25ed734fc328f1e8df027eba347c15dc57ca8f6/docs/sqlite/sql/expressions.md)
-- [API revision 1](https://github.com/NeuSharp/Design/blob/d25ed734fc328f1e8df027eba347c15dc57ca8f6/docs/sqlite/api/csharp.md)
-- [ARCH revision 1](https://github.com/NeuSharp/Design/blob/d25ed734fc328f1e8df027eba347c15dc57ca8f6/docs/sqlite/contracts/architecture.md)
+- [EXPR revision 2](https://github.com/NeuSharp/Design/blob/7fd14c982aa2fb998a07da0b0d7a527cd7cbd0dc/docs/sqlite/sql/expressions.md)
+- [API revision 2](https://github.com/NeuSharp/Design/blob/7fd14c982aa2fb998a07da0b0d7a527cd7cbd0dc/docs/sqlite/api/csharp.md)
+- [ARCH revision 2](https://github.com/NeuSharp/Design/blob/7fd14c982aa2fb998a07da0b0d7a527cd7cbd0dc/docs/sqlite/contracts/architecture.md)
 
 Read the [execution rules](../README.md) and [product CI contract](../product-ci.md). Apply [oracle](../acceptance/oracle.md).
 
@@ -34,7 +34,7 @@ Read the [execution rules](../README.md) and [product CI contract](../product-ci
 
 | Feature | Decisive check |
 | --- | --- |
-| `boolean` | Cross true, false, NULL in all binary cases, check XOR via equivalent expansion |
+| `boolean` | Cross true, false, NULL in all binary cases, compare negative operands without losing NULL |
 | `optional` | Omit empty dynamic predicate, distinguish true and false predicates in negated groups |
 | `comparison` | Check NULL versus NULL and bytewise versus NOCASE comparison, maintain operator precedence |
 | `range` | Empty set, all NULL and mixed NULL and false require distinct results |
@@ -54,8 +54,40 @@ Read the [execution rules](../README.md) and [product CI contract](../product-ci
 | `synthetic` | Require formula tests against independent controls, singleton, duplicates and all-null partitions |
 | `percentile` | Test available module or proved ranked rewrite on even and odd groups, reject unsupported combinations |
 | `window` | Compare ROWS, RANGE, GROUPS and EXCLUDE on tied keys, test frame-dependent last value |
+| `xor` | Compare all nine truth pairs including NULL and signed widths at minus one and the minimum long |
+| `jsonedge` | Round-trip a dotted key and distinguish JSON null, missing member, SQL NULL and a text-looking blob |
+| `volatile` | Count calls under repeated operands and reject an unproved rewrite of a non-repeatable argument |
 
 Replay [independent controls](../acceptance/vectors.json) `V-BOOLEAN, V-COMPARISON, V-LISTS, V-PATTERNS, V-ARITHMETIC, V-CAST, V-CASE, V-ROWS, V-JSON, V-JSONTABLE, V-AGGREGATE, V-WINDOW`.
+
+## Registry and qualification work
+
+Build the roster from the assigned manual examples and runtime declarations. Include exposed ancestors, obsolete Field methods, the two rowid accessors, typed CASE and JSON continuations, aggregate filter and order steps, window specifications and all static overloads. Check unsupported manual examples against the pinned classes and SQLite controls. For a topic without a translation example, identify its applicable members and a consumer or an explicit exclusion. For data types in section 3.14 test both column declaration and expression conversion where applicable.
+
+For each function and arity record the operand and output descriptors, required SQLite primitives, input domain, null behavior, determinism, lowering, host evidence and case IDs. Capture the build and host permissions with each result. Qualify a bound call on the floor, the selected local library, D1 and Durable Objects. Probe aliases independently, including pow/power, ceil/ceiling, log/ln/log10, and unary versus scaled truncation. Check actual values and storage classes. A shell extension or a successful function lookup cannot qualify a provider. When a primitive is absent, exercise the rewrite on that profile or verify the permitted capability refusal before I/O.
+
+## Regression cases to add to this packet's corpus
+
+Preserve the observed JVM SQL, bind occurrences and any error stage separately from the expected Kx result. Reuse the fixture and SQL controls in EXPR. Give the following cases stable IDs and register them alongside the shared vectors.
+
+1. Compare `Condition(record)` for (1,NULL) with an explicit NULL entry in a field map. Assert three matches and zero matches respectively on b. Test empty reductions, negated NoCondition, numeric 2, 'Yes', 'ON' and NULL. Cross NOT LIKE ANY and ALL over lists and ordered subqueries. A counting local function must see exactly one evaluation of an operand whose rewrite promises single evaluation.
+2. Assert 64 and 1 for the bit count and sign bit of signed 64-bit -1. Compare Acoth(2), Cbrt(-8), Trunc(-12.39,1) and bucket endpoints against independently computed values. Check a zero-width pad, empty Right and Space, UTF-8 lengths, binary position and the exact bytes after concatenation. Exercise malformed TryCast, precision and scale in Digits, calendar units, a 200 ms midnight crossing and current offset storage. Assert Rand range and Uuid version, variant and evaluation scope.
+3. On b verify legacy SumOver and VarPopOver on every row, Product and ProductDistinct around 32 and 16, all-zero product, signed bit aggregates and filtered groups without values. Carry the complete distinct key through a nullable outer join. Test ordered custom separators, duplicate inputs, conflicting aggregate and window ordering, sample statistics and pairwise missing values using the centered SQL control. Compare both discrete percentile rules at p=0.3. Keep hypothetical ranks separate from analytic ranks.
+4. Check both JSON families with a dotted key beside a nested object, a negative index, JSON null, a missing path, wildcard syntax and independent ON EMPTY, ON ERROR and RETURNING steps. Test a text BLOB, a validated binary document and an invalid BLOB separately. Keep `[null,true,[1,2,3]]` through ABSENT ON NULL and preserve the child limit before omission. Inspect null labels, repeated keys, edits and aggregate order. For JsonTable compare ordinality, type and value of all four control rows, including the empty parent. For multiset compare nested typed rows and dispatch count.
+
+Make each positive case assert the logical result in addition to SQL shape. Fail a profile that silently drops an option, changes a type, loses duplicates or substitutes a negative case for an available lowering.
+
+## Review inputs
+
+Review keys · runtime 5498 · tooling 0 · manual 528 · SHA-256 `fa7ad033621c1a9c1141e7eb7ee55f22ba042a802f413f0edd044d0fd8a1614f`
+
+Use the [pinned review directory](../README.md#1-verify-the-starting-point) and reconcile this initial list with [surface closure](../acceptance/surface.md).
+
+```sh
+python3 "$review/eng/surface/queue_index.py" --packet SQ-EXPR
+```
+
+Replay [state and error controls](../acceptance/edge-cases.md) `E-EMPTY-FILTER, E-WINDOW-PEERS`.
 
 ## Exit
 

@@ -1,23 +1,31 @@
 # Kx.Sqlite implementation runbook
 
-Start with the [evidence ledger](../../ledger/evidence/sqlite/handoff.md), the [pinned Design chapters](https://github.com/NeuSharp/Design/tree/d25ed734fc328f1e8df027eba347c15dc57ca8f6/docs/sqlite) and [product CI](product-ci.md). This batch plans the product. Commands inside packets describe the Kx code and test runner to build. Commands below against Plan already run.
+Start with the [evidence ledger](../../ledger/evidence/sqlite/handoff.md), the [pinned Design chapters](https://github.com/NeuSharp/Design/tree/7fd14c982aa2fb998a07da0b0d7a527cd7cbd0dc/docs/sqlite) and [product CI](product-ci.md). This batch plans the product. Commands inside packets describe the Kx code and test runner to build. Commands below against Plan already run.
 
 ## 1. Verify the starting point
 
-Use full Git checkouts of Plan and Design. From Plan, fetch the proposed Design commit via its PR while the review is open. The verifier reads Git objects directly and ignores dirty working files in the sibling checkout.
+Use Git, Python 3.11+ linked to SQLite 3.45.0+ with JSON, and full Git checkouts of Plan and Design. From Plan, fetch the proposed Design commit via its PR while the review is open. The verifier reads Git objects directly and ignores dirty working files in the sibling checkout.
 
 ```sh
 git -C ../Design fetch origin refs/pull/1/head
 python3 eng/ci/run.py --all
 python3 eng/ci/graph.py --design ../Design --ready
+pin="$(python3 -c 'import json; print(json.load(open("docs/sqlite/design-inputs.json"))["commit"])')"
+review="$(mktemp -d)"
+git -C ../Design archive "$pin" eng/surface docs/sqlite/surface docs/sqlite/contracts/index.json | tar -xf - -C "$review"
+python3 "$review/eng/surface/queue_index.py"
 ```
 
-Check [design-inputs.json](design-inputs.json) for the complete pin, revision, SHA-256 of each document, extractor and inventory, and the 91 feature → contract and packet assignments. The pin is a candidate. On integration, fetch `origin/sqlite`, compare all input hashes and use a full integrated commit. After a squash, choose the integrated object and verify it again. Update the pin, status, graph digest, links, packet inputs and handoff together. An integrated binding must be an ancestor of `origin/sqlite`. Requalify changed semantics before accepting dependent work. Kx is the proposed implementation location at [this baseline](https://github.com/NeuSharp/Kx/tree/d047eb8404c27e295b2c7e400b0ce8f1f969757d). Inspect its current instructions and diff before implementation. This review creates only documentation PRs.
+Keep `$review` for this shell. The archive reads the exact verified Git tree. Each assigned packet prints its initial rows with the command under **Review inputs**. The three sources contain 25,679 runtime, 4,719 tooling and 1,334 manual keys. They belong to 14 initial review queues. The other packets own infrastructure, provider integration and independent verification. Use the [assignment protocol](acceptance/surface.md) to resolve actual owners and account for extensions. No design task is accepted by merely routing the keys.
+
+Check [design-inputs.json](design-inputs.json) for the complete pin, revision, SHA-256 of each document, extractor and inventory, and the 117 feature → contract and packet assignments. The pin is a candidate. On integration, fetch `origin/sqlite`, compare all input hashes and use a full integrated commit. After a squash, choose the integrated object and verify it again. Update the pin, status, graph digest, links, packet inputs and handoff together. An integrated binding must be an ancestor of `origin/sqlite`. Requalify changed semantics before accepting dependent work. Kx is the proposed implementation location at [this baseline](https://github.com/NeuSharp/Kx/tree/d047eb8404c27e295b2c7e400b0ce8f1f969757d). Inspect its current instructions and diff before implementation. This review creates only documentation PRs.
 
 ## 2. Start independent work
 
 The [graph](implementation-graph.json) is the schedule. Each row links to the complete packet. **Start** requires the listed producer interfaces and inputs from accepted tasks. **Additional acceptance** permits development and isolated tests in parallel, then requires the listed integrated results before sign-off. Both sets must be satisfied for acceptance. A clean task fixture is sufficient for development before the additional dependencies arrive. Repeat the suite with the actual implementation before sign-off. The order below is one valid order of completion. It imposes no wave barrier.
 
+| Packet | Deliverable | Start | Additional acceptance |
+| --- | --- | --- | --- |
 | [SQ-BUILD](tasks/SQ-BUILD.md) | Establish the Kx solution and restore boundaries | none | none |
 | [SQ-CI](tasks/SQ-CI.md) | Build the parallel verification runner and result gate | none | SQ-BUILD |
 | [SQ-SURFACE](tasks/SQ-SURFACE.md) | Resolve every JVM declaration and legal fluent transition | none | SQ-CI |
@@ -54,6 +62,21 @@ python3 eng/ci/graph.py --ready SQ-BUILD SQ-CI SQ-SURFACE SQ-ORACLE
 
 Supply **all** accepted IDs on each invocation. The command is read-only. It rejects an impossible completed set. The first line of scheduling output identifies tasks eligible to start or continue. The next identifies tasks with all input dependencies met. Neither result grants a passing verdict.
 
+### Avoid waiting on a downstream packet
+
+A packet exit accepts only its own deliverables. Use these boundaries wherever a feature needs later integration. A complete product result always comes from the final source and package digests.
+
+| Earlier owner | Deliver now | Downstream proof |
+| --- | --- | --- |
+| SQ-BUILD and SQ-CI | Land the compiling project graph, discovery rules and the minimal build adapter together. Until the router exists, BUILD runs the exact commands in [bootstrap](product-ci.md#bootstrap-and-test-discovery). Re-run via the router before closing CI. | Later edits to projects, targets or locks go through BUILD. Rerun affected gates including final solution and package checks. |
+| SQ-SURFACE and SQ-ORACLE | Publish the reviewed assignment map and independent inputs, including required failures. Neither gate consumes Kx results. SQ-SCHEMA can prepare metadata from its initial queue while final transfers are reviewed. | Feature packets prove actual symbols and effects. SQ-ACCEPT joins their complete manifests, transfers and late discoveries. |
+| SQ-SCHEMA | Hand off migrations, normalized snapshot, options, expected symbols and diagnostics. These are sufficient to start SQ-GEN. | Review per-file hashes during SQ-GEN integration with a second clean build. A mismatch reopens the affected owner. |
+| SQ-CORE and SQ-API | Provide the execution port and compiler model, then compile interface signatures against test-only consumers. The core owns lease and transaction primitive interfaces. SQ-TX owns callback orchestration. | SQ-EXPR, SQ-SELECT, SQ-DML and SQ-DDL exercise their real compiler plus local rows before record mapping exists. SQ-MAPPING and SQ-GEN prove the corresponding typed objects. Repeat every positive signature on a package. |
+| SQ-BRIDGE, SQ-D1, SQ-DO and SQ-LOCAL | Qualify actual raw provider operations and errors with prepared plans and a disposable source-referenced host. Reuse the bridge fixture for early hosted tests. | SQ-TX tests the integrated callback API. SQ-CONSUMER and SQ-WORKER qualify the packaged AOT binaries. A source fixture cannot satisfy these jobs. |
+| SQ-DIFF and SQ-CONSUMER | Publish descriptors and shared sources before local/native runs. The Worker can consume the same immutable inputs concurrently. | SQ-WORKER joins both completed comparisons with the two actual HTTP reports. SQ-ACCEPT starts early only to build the checker. It signs off last. |
+
+On the first implementation checkpoint run `python3 eng/ci/graph.py --ready SQ-BUILD SQ-CI SQ-SURFACE SQ-ORACLE` from Plan. Expect SQ-SCHEMA, SQ-CORE and SQ-BRIDGE to have all inputs. SQ-PACKAGE and SQ-ACCEPT can prepare harnesses only. Point every packet's `eng/sqlite/verify.py` command at the Kx root. Record the accepting command, required upstream report hashes and newly unblocked tasks before moving on.
+
 ## 3. Work one packet
 
 1. Read only the pinned inputs, shared root conventions and relevant acceptance pages first. Check the actual upstream descriptor, generics, annotation, dialect behavior and inherited call path through [surface closure](acceptance/surface.md). Work all owned declarations, including aliases and overloads. The behavior table is a minimum set of counterexamples. It cannot shrink the surface denominator.
@@ -64,5 +87,7 @@ Supply **all** accepted IDs on each invocation. The command is read-only. It rej
 ## 4. Prove completion
 
 Apply the [oracle and generated-composition rules](acceptance/oracle.md), [compile and AOT matrix](acceptance/consumer.md) and [Wrangler protocol](acceptance/wrangler.md). Replay [vectors.json](acceptance/vectors.json) from a fresh copy of its fixture per case. Execute setup in order with SQLite autocommit enabled, bind the values in array order, compare ordered rows and exact storage classes. Translate transaction vectors to the provider's legal mechanism for positive cases and keep direct SQL denials as explicit negative cases. Link the resulting product manifests by vector ID. Independently constructed Kx queries must drive final product tests.
+
+Replay the [32 multi-step scenarios](acceptance/edge-cases.md) from independent fixtures. The matching packet owns the C# witness, SQ-ORACLE owns the independent baseline and SQ-WORKER owns the adapted execution or demonstrated refusal on each hosted profile. Require an outcome for all 117 steps including post-failure checks. These controls are local evidence until that actual host replay.
 
 Only SQ-ACCEPT reconciles all required results and closes the [surface ledger](acceptance/surface.md). Record remaining gaps by member, feature, provider and observed behavior. An unresolved SQLite-capable API, unsafe approximation, edition mismatch with no equivalent control, skipped required target or untested behavior blocks the corresponding parity claim.

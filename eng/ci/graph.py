@@ -24,7 +24,7 @@ def digest(path):
 
 
 def bindings(data):
-    keys(data, "schema_version repository branch state commit contracts catalogs files features")
+    keys(data, "schema_version repository branch state commit contracts catalogs files features review")
     require(data["schema_version"] == 1 and data["repository"] == "NeuSharp/Design"
             and data["branch"] == "sqlite" and data["state"] in {"candidate", "integrated"}
             and re.fullmatch("[a-f0-9]{40}", data["commit"]), "Design binding")
@@ -37,11 +37,13 @@ def bindings(data):
     for c in data["catalogs"]:
         keys(c, "path rows sha256")
     require({c["path"]: c["rows"] for c in data["catalogs"]} == {
-        "docs/sqlite/surface/api.tsv": 25679, "docs/sqlite/contracts/features.tsv": 91}, "Catalogs")
+        "docs/sqlite/surface/api.tsv": 25679, "docs/sqlite/contracts/features.tsv": 117,
+        "docs/sqlite/surface/manual.tsv": 1334, "docs/sqlite/surface/tooling.tsv": 4719}, "Catalogs")
     for item in data["files"]:
         keys(item, "path sha256")
     require({s["path"] for s in data["files"]} == {
-        "docs/sqlite/contracts/index.json", "docs/sqlite/README.md", "eng/surface/inventory.py"}, "Files")
+        "docs/sqlite/contracts/index.json", "docs/sqlite/README.md", "eng/surface/inventory.py",
+        "eng/surface/baselines.py", "eng/surface/queue_index.py"}, "Files")
     files = contracts + data["catalogs"] + data["files"]
     distinct([s["path"] for s in files], "input paths")
     for s in files:
@@ -49,7 +51,18 @@ def bindings(data):
                 and not s["path"].startswith("/") and re.fullmatch("[a-f0-9]{64}", s["sha256"]), s)
         if s["path"].endswith("api.tsv"):
             require(s["sha256"] == INVENTORY, "jOOQ census digest")
-    require(len(data["features"]) == 91, "Feature count")
+    require(len(data["features"]) == 117, "Feature count")
+    review = data["review"]
+    require(set(review) == {"SQ-" + name for name in
+            "API CORE DDL DML EXPR GEN LOCAL MAPPING MODEL PARSER SCHEMA SELECT SERVICES TX".split()},
+            "Review owners")
+    for owner, stats in review.items():
+        require(set(stats) <= {"api", "tooling", "manual", "sha256"} and
+                re.fullmatch("[a-f0-9]{64}", stats["sha256"]) and
+                all(type(v) is int and v > 0 for k, v in stats.items() if k != "sha256"),
+                f"{owner} review queue")
+    for name, count in (("api", 25679), ("manual", 1334), ("tooling", 4719)):
+        require(sum(stats.get(name, 0) for stats in review.values()) == count, f"{name} review count")
     return {s["id"]: s for s in contracts}
 
 
@@ -65,7 +78,14 @@ def cross_check(directory, inputs):
     require(index["contracts"] == [{k: v for k, v in s.items() if k != "sha256"}
                                    for s in inputs["contracts"]], "Contract revisions or paths")
     require(index["catalogs"] == inputs["catalogs"], "Catalog drift")
-    rows = csv.DictReader(io.StringIO(read("docs/sqlite/contracts/features.tsv").decode()), delimiter="\t")
+    require(index["review"] == inputs["review"], "Review owner or digest drift")
+    rows = list(csv.DictReader(io.StringIO(read("docs/sqlite/contracts/features.tsv").decode()), delimiter="\t"))
+    for row in rows:
+        uid = row["packet"]
+        expected = f"| `{row['id']}` | {row['required_check']} |"
+        doc = (ROOT / "tasks" / f"{uid}.md").read_text()
+        require(expected in section(doc, "Required behavior").splitlines(),
+                f"{uid} Design check drift for {row['id']}")
     require({r["id"]: [r["contract"], r["packet"]] for r in rows} == inputs["features"], "Feature drift")
     if inputs["state"] == "integrated":
         subprocess.run(["git", "-C", directory, "merge-base", "--is-ancestor", pin, "origin/sqlite"],
@@ -107,9 +127,20 @@ def dependencies(nodes):
     return parents
 
 
-def check_packet(n, inputs, contracts, vectors):
+def assignment(stats):
+    return (f"Review keys · runtime {stats.get('api', 0)} · tooling {stats.get('tooling', 0)} · "
+            f"manual {stats.get('manual', 0)} · SHA-256 `{stats['sha256']}`")
+
+
+def section(doc, title):
+    key = f"\n## {title}\n"
+    require(doc.count(key) == 1, f"Missing or duplicate section {title}")
+    return doc.split(key)[1].split("\n## ", 1)[0]
+
+
+def check_packet(n, inputs, contracts, vectors, edges):
     uid = n["id"]
-    keys(n, "id title packet start_dependencies acceptance_dependencies contracts features vectors "
+    keys(n, "id title packet start_dependencies acceptance_dependencies contracts features vectors edges "
             "write_scopes validation command")
     require(re.fullmatch("SQ-[A-Z][A-Z0-9]*", uid) and n["packet"] == f"{ROOT}/tasks/{uid}.md", uid)
     refs = distinct(n["contracts"], uid)
@@ -119,6 +150,8 @@ def check_packet(n, inputs, contracts, vectors):
             all(inputs["features"][f][0] in refs for f in expected), f"{uid} feature coverage")
     require(distinct(n["vectors"], uid) == {v["id"] for v in vectors if v["feature"] in expected},
             f"{uid} control coverage")
+    require(distinct(n["edges"], uid) == {v["id"] for v in edges if v["feature"] in expected},
+            f"{uid} state control coverage")
     require(n["validation"] and distinct(n["validation"], uid) <= SUITES, f"{uid} acceptance")
     require(re.fullmatch(r"python3 eng/sqlite/verify.py --suite [a-z0-9]+( --mode inventory)?", n["command"]),
             uid)
@@ -135,20 +168,45 @@ def check_packet(n, inputs, contracts, vectors):
     require(f"Design commit `{pin}`" in lines, f"{uid} wrong pin")
     links = [f"- [{k} revision {contracts[k]['revision']}](https://github.com/NeuSharp/Design/"
              f"blob/{pin}/{contracts[k]['path']})" for k in n["contracts"]]
-    require([s for s in lines if s.startswith("- [")] == links, f"{uid} input links")
-    require([s for s in lines if s.startswith("- `")] == [f"- `{s}`" for s in n["write_scopes"]],
+    refs = section(doc, "Inputs").splitlines()
+    scopes = section(doc, "Exclusive writes in Kx").splitlines()
+    require([s for s in refs if s.startswith("- [")] == links, f"{uid} input links")
+    require([s for s in scopes if s.strip()] == [f"- `{s}`" for s in n["write_scopes"]],
             f"{uid} scopes")
-    require(re.findall(r"\| `([a-z0-9-]+)` \|", doc) == n["features"], f"{uid} behavior table")
+    behavior = section(doc, "Required behavior") if n["features"] else ""
+    require(re.findall(r"^\| `([a-z0-9-]+)` \|", behavior, flags=re.M) == n["features"],
+            f"{uid} behavior table")
+    expected_review = inputs["review"].get(uid)
+    require([s for s in lines if s.startswith("Review keys ·")] ==
+            ([assignment(expected_review)] if expected_review else []), f"{uid} review assignment")
+    if expected_review:
+        require(f'python3 "$review/eng/surface/queue_index.py" --packet {uid}' in lines,
+                f"{uid} review command")
+    if n["edges"]:
+        require(f"`{', '.join(n['edges'])}`" in doc and "(../acceptance/edge-cases.md)" in doc,
+                f"{uid} state control list")
     if n["vectors"]:
         require(f"`{', '.join(n['vectors'])}`" in doc, f"{uid} control list")
     require(all(f"(../acceptance/{s}.md)" in doc for s in n["validation"]), uid)
     require("## Implementation sequence" in lines and "## Exit" in lines and
-            all(any(l.startswith(f"{i}. ") and len(l) > 60 for l in lines) for i in range(1, 4)),
+            all(any(l.startswith(f"{i}. ") and len(l) > 60 for l in
+                    section(doc, "Implementation sequence").splitlines()) for i in range(1, 4)),
             f"{uid} missing instructions")
 
 
+def behavior_digest(nodes):
+    lines = []
+    for node in nodes:
+        if node["features"]:
+            block = section(Path(node["packet"]).read_text(), "Required behavior")
+            for line in block.splitlines():
+                if line.startswith("| `"):
+                    lines.append(node["id"] + "\t" + line + "\n")
+    return sha256("".join(sorted(lines)).encode()).hexdigest()
+
+
 def validate(graph, inputs):
-    keys(graph, "schema_version implementation_authorized product design_commit inputs_sha256 nodes")
+    keys(graph, "schema_version implementation_authorized product design_commit inputs_sha256 behavior_sha256 nodes")
     require(graph["schema_version"] == 1 and graph["implementation_authorized"] is False and
             graph["product"] == {"repository": "NeuSharp/Kx",
                                  "reviewed_commit": "d047eb8404c27e295b2c7e400b0ce8f1f969757d"}, "Phase drift")
@@ -164,19 +222,22 @@ def validate(graph, inputs):
     require(all(k in contracts and t in nodes for k, t in inputs["features"].values()), "Feature owner")
     vector_path = ROOT / "acceptance/vectors.json"
     vectors = load(vector_path)["cases"]
-    require(all(v["feature"] in inputs["features"] for v in vectors), "Unknown vector feature")
+    edges = load(ROOT / "acceptance/edge-cases.json")["cases"]
+    require(all(v["feature"] in inputs["features"] for v in vectors + edges), "Unknown control feature")
+    require(inputs["review"].keys() <= nodes.keys(), "Absent review owner")
     require(digest(vector_path) in (ROOT / "research/wrangler-probe.md").read_text(),
             "Wrangler replay requires requalification")
     nav = (ROOT / "README.md").read_text()
     for n in nodes.values():
-        check_packet(n, inputs, contracts, vectors)
+        check_packet(n, inputs, contracts, vectors, edges)
         cols = [f"[{n['id']}](tasks/{n['id']}.md)", n["title"],
                 ", ".join(n["start_dependencies"]) or "none",
                 ", ".join(n["acceptance_dependencies"]) or "none"]
         require("| " + " | ".join(cols) + " |" in nav, f"{n['id']} navigation drift")
+    require(graph["behavior_sha256"] == behavior_digest(graph["nodes"]), "Behavior check text drift")
     require({c for n in nodes.values() for c in n["contracts"]} == contracts.keys(), "Unused contract")
     require(inputs["commit"] in HANDOFF.read_text(), "Stale handoff")
-    print(f"Verified {len(nodes)} packets, {len(inputs['features'])} features, {len(vectors)} controls")
+    print(f"Verified {len(nodes)} packets, {len(inputs['features'])} features, {len(vectors)} vectors and {len(edges)} state controls")
     return nodes, parents
 
 

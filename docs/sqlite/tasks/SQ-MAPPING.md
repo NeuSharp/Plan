@@ -1,6 +1,6 @@
 # SQ-MAPPING · Map results and implement record lifecycle operations
 
-Design commit `d25ed734fc328f1e8df027eba347c15dc57ca8f6`
+Design commit `7fd14c982aa2fb998a07da0b0d7a527cd7cbd0dc`
 
 Start dependencies `SQ-API`
 
@@ -8,9 +8,9 @@ Additional acceptance dependencies `SQ-DML, SQ-LOCAL, SQ-MODEL`
 
 ## Inputs
 
-- [MAP revision 1](https://github.com/NeuSharp/Design/blob/d25ed734fc328f1e8df027eba347c15dc57ca8f6/docs/sqlite/api/mapping.md)
-- [API revision 1](https://github.com/NeuSharp/Design/blob/d25ed734fc328f1e8df027eba347c15dc57ca8f6/docs/sqlite/api/csharp.md)
-- [TX revision 1](https://github.com/NeuSharp/Design/blob/d25ed734fc328f1e8df027eba347c15dc57ca8f6/docs/sqlite/runtime/transactions.md)
+- [MAP revision 2](https://github.com/NeuSharp/Design/blob/7fd14c982aa2fb998a07da0b0d7a527cd7cbd0dc/docs/sqlite/api/mapping.md)
+- [API revision 2](https://github.com/NeuSharp/Design/blob/7fd14c982aa2fb998a07da0b0d7a527cd7cbd0dc/docs/sqlite/api/csharp.md)
+- [TX revision 2](https://github.com/NeuSharp/Design/blob/7fd14c982aa2fb998a07da0b0d7a527cd7cbd0dc/docs/sqlite/runtime/transactions.md)
 
 Read the [execution rules](../README.md) and [product CI contract](../product-ci.md). Apply [consumer](../acceptance/consumer.md) and [oracle](../acceptance/oracle.md).
 
@@ -27,7 +27,8 @@ Read the [execution rules](../README.md) and [product CI contract](../product-ci
 
 1. Implement positional readers and generated mapper contracts for flat and nested shapes, nullable outer rows, independent typed projections and dynamic records. Separate mutable original values, touched flags, key state and conversion failures.
 2. Provide terminal cardinality variants, grouping, maps, lazy and async disposal, client conversions, active records, store/refresh/delete and optimistic updates. Do not treat trigger-inclusive counts as matching multiple logical records.
-3. Exercise duplicate labels, empty results, one NULL cell, excess rows, singular and duplicate keys, nested NULL versus empty list, stale versions and cancelled reads. Assert mapping failures affect only the active transaction.
+3. Exercise duplicate labels, empty results, one NULL cell, excess rows, singular and duplicate keys, nested NULL versus empty list, stale versions and cancelled reads. Distinguish mapper failure inside an owned transaction from a failure after confirmed autocommit. Re-read effects using a separate handle.
+4. Run the cursor, duplicate-name, missing row, converter, record lifecycle and optimistic conflict fixtures from the [consumer protocol](../acceptance/consumer.md). Check any failed mutation leaves original and changed fields in the promised state.
 
 ## Required behavior
 
@@ -37,6 +38,20 @@ Read the [execution rules](../README.md) and [product CI contract](../product-ci
 | `project` | Duplicate map keys fail, groups preserve order, constructor ordinal and nullability checked |
 | `stream` | Check first two rows and early dispose, distinguish D1 buffered delivery from true streaming |
 | `active` | Use original keys, track touched and modified fields, enforce stale update handling |
+| `cardinality` | Prove no row differs from a row with one NULL, two equal rows still violate a single-row fetch |
+| `changes` | Fail the second copy update on stale version, retain dirty state on failure and refresh original values only on success |
+
+## Review inputs
+
+Review keys · runtime 2650 · tooling 0 · manual 51 · SHA-256 `107cde6ab54c79bac524f540fe73113466fd2733469fa80c4470e2e71c60add8`
+
+Use the [pinned review directory](../README.md#1-verify-the-starting-point) and reconcile this initial list with [surface closure](../acceptance/surface.md).
+
+```sh
+python3 "$review/eng/surface/queue_index.py" --packet SQ-MAPPING
+```
+
+Replay [state and error controls](../acceptance/edge-cases.md) `E-DUPLICATE-ALIASES, E-EMPTY-ALIASES`.
 
 ## Exit
 
