@@ -1,0 +1,70 @@
+from graphlib import CycleError
+from pathlib import Path
+import sys
+import unittest
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+import graph
+import vectors
+from checks import load
+
+
+class PlanChecks(unittest.TestCase):
+    def setUp(self):
+        self.plan = load(graph.GRAPH)
+        self.nodes = {row["id"]: row for row in self.plan["nodes"]}
+        self.inputs = load(graph.INPUTS)
+
+    def test_dependency_cycle_across_start_and_acceptance(self):
+        self.nodes["SQ-BUILD"]["acceptance_dependencies"].append("SQ-CORE")
+        with self.assertRaises(CycleError):
+            graph.dependencies(self.nodes)
+
+    def test_unknown_dependency(self):
+        self.nodes["SQ-CORE"]["start_dependencies"].append("SQ-NOPE")
+        with self.assertRaisesRegex(ValueError, "invalid dependency"):
+            graph.dependencies(self.nodes)
+
+    def test_write_ownership_is_recursive_and_case_insensitive(self):
+        self.nodes["SQ-CORE"]["write_scopes"].append("tests/sqlite/WORKER/entry.cs")
+        with self.assertRaisesRegex(ValueError, "Overlapping"):
+            graph.check_scopes(self.nodes)
+
+    def test_reject_stale_or_orphaned_inputs(self):
+        self.plan["design_commit"] = "0" * 40
+        with self.assertRaisesRegex(ValueError, "pin drift"):
+            graph.validate(self.plan, self.inputs)
+        self.plan["design_commit"] = self.inputs["commit"]
+        self.inputs["features"]["upsert"] = ["DML", "SQ-NONE"]
+        with self.assertRaisesRegex(ValueError, "Feature owner"):
+            graph.validate(self.plan, self.inputs)
+
+    def test_packet_must_match(self):
+        self.nodes["SQ-API"]["title"] += " changed"
+        with self.assertRaisesRegex(ValueError, "SQ-API"):
+            graph.validate(self.plan, self.inputs)
+
+    def test_ready_distinguishes_dependencies(self):
+        deps = graph.dependencies(self.nodes)
+        start, complete = graph.ready(self.nodes, deps, set())
+        self.assertEqual(set(start), {"SQ-BUILD", "SQ-CI", "SQ-SURFACE", "SQ-ORACLE"})
+        self.assertEqual(complete, ["SQ-BUILD"])
+        with self.assertRaises(ValueError):
+            graph.ready(self.nodes, deps, {"SQ-CI"})
+        done = set()
+        while len(done) < len(deps):
+            start, complete = graph.ready(self.nodes, deps, done)
+            self.assertTrue(complete)
+            self.assertTrue(set(complete) <= set(start))
+            done.update(complete)
+        self.assertEqual(complete, ["SQ-ACCEPT"])
+
+    def test_result_type_and_count_are_significant(self):
+        data = load("docs/sqlite/acceptance/vectors.json")
+        case = next(c for c in data["cases"] if c["id"] == "V-ARITHMETIC")
+        case["rows"][0][0] = 2.0
+        with self.assertRaisesRegex(ValueError, "storage class"):
+            vectors.run(case, data["fixture"])
+        case["rows"] = []
+        with self.assertRaisesRegex(ValueError, "V-ARITHMETIC"):
+            vectors.run(case, data["fixture"])

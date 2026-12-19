@@ -1,0 +1,19 @@
+# NeuSharp Plan · SQLite
+
+[Implementation runbook](docs/sqlite/README.md) · [Current phase](CURRENT-PHASE.md) · [Evidence and handoff](ledger/evidence/sqlite/handoff.md) · [Pinned Design](https://github.com/NeuSharp/Design/tree/d25ed734fc328f1e8df027eba347c15dc57ca8f6/docs/sqlite)
+
+Plan a C# SQLite library with the jOOQ query experience on SharpFlare D1, SQLite Durable Objects and local SQLite. **Kx.Sqlite** is the proposed name. This repository contains research, implementation instructions, test controls and Python document CI. The proposed [product repository](https://github.com/NeuSharp/Kx) is unchanged by this work. Review this branch against `sqlite`.
+
+## 从这里开始
+
+1. 先读[交接记录](ledger/evidence/sqlite/handoff.md)，区分本次实测、宿主限制和产品验收。原型的 19 项测试没有可核对的原始报告，本次证据单独计算。
+2. 运行下方命令，核对[设计版本](docs/sqlite/design-inputs.json)和[任务图](docs/sqlite/implementation-graph.json)。首次可以同时启动工程、CI、上游 API 清单、Java 对照四条任务。每个任务的入口文件、独占目录、步骤和验收命令都在[任务表](docs/sqlite/README.md)。
+3. 使用[重载和调用链验收](docs/sqlite/acceptance/surface.md)、[差分测试](docs/sqlite/acceptance/oracle.md)、[生成代码与 NativeAOT](docs/sqlite/acceptance/consumer.md)、[Wrangler 双后端验收](docs/sqlite/acceptance/wrangler.md)联合判定。不能把 SQL 能打印、模拟器通过或静态清单数量当成产品全量通过。
+
+```sh
+python3 eng/ci/run.py --all
+python3 eng/ci/graph.py --ready
+python3 eng/ci/run.py --event pull_request --base origin/sqlite --head HEAD --list
+```
+
+With the pinned Git object present in a sibling Design clone, also run `python3 eng/ci/graph.py --design ../Design`. See [document CI](eng/ci/README.md) for offline validation and the [product CI specification](docs/sqlite/product-ci.md) for future Kx commands.

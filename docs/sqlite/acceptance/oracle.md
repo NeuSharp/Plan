@@ -1,0 +1,243 @@
+# Cross-language and SQLite acceptance
+
+Use three independent inputs for each SQLite-capable behavior. The public
+Java chain establishes API shape and the observed jOOQ profile. Handwritten
+SQL or an explicit expected outcome establishes semantics. A C# consumer
+compiled against Kx must construct and execute the equivalent chain on each
+applicable host. Matching SQL text alone proves neither bind order nor the
+result. The [upsert discrepancy](../research/jooq-probe.md) is a concrete
+reason to separate these checks.
+
+## Which testing model to use
+
+| Reference | Adopt | Boundary |
+| --- | --- | --- |
+| [jOOQ 3.21 Quality Assurance](https://www.jooq.org/doc/3.21/manual/reference/quality-assurance/) | Test QueryPart rendering and binding in isolation, then execute against a real database. Diff generated code and compile realistic consumers. | The upstream manual describes more than 10,000 integration queries over many dialects. A query count cannot substitute for SQLite coverage. Author fixtures against the public artifact. Do not depend on access to the upstream integration suite. |
+| [SQLite testing](https://sqlite.org/testing.html) and [sqllogictest](https://sqlite.org/sqllogictest/doc/trunk/about.wiki) | Keep a deterministic corpus of independently authored answers, replay it and reduce failing generated cases. | sqllogictest concentrates on result correctness. Add explicit binding, mapping, schema, locking, transaction, cancellation and host tests. Running SQLite's own engine tests does not qualify the C# renderer. |
+| [Native AOT guidance](https://learn.microsoft.com/en-us/dotnet/core/deploying/native-aot/fixing-warnings) | Publish real consumers. Fail managed AOT and trimming diagnostics and execute the published artifacts. | A native local run and a Worker WebAssembly run exercise different binaries. Require both. |
+
+## Future product runner
+
+These are **Kx implementation requirements**. Plan's Python documentation CI
+does not download JARs, execute product code or publish artifacts.
+
+1. Under `tests/sqlite/oracle/` pin JDK 25 and the five Maven coordinates
+   and hashes in the [JVM probe](../research/jooq-probe.md). Resolve into
+   an isolated test cache. Compile Java sources with the exact classpath.
+   Use default jOOQ OSS 3.21.10 settings for profile `default`. Profile
+   `native-returning` changes only
+   `FetchTriggerValuesAfterReturning.NEVER`. Record all settings overrides,
+   drivers, engine source IDs and enabled extensions. Keep Java entirely
+   outside consumer packages and Worker builds.
+2. Put synthetic seed SQL, expected outcomes, stable case descriptors and
+   reviewed reference traces in `tests/sqlite/corpus/`. Group them by
+   fixture and case ID. Keep Java and C# consumer source in the appropriate
+   test projects. Both construct queries through their public APIs. Never
+   feed the Java output SQL back into the C# system under test as a substitute
+   for invoking the corresponding C# API.
+3. Implement `python3 eng/sqlite/verify.py --suite oracle` to validate
+   references and unique case IDs, run the JVM driver, run independently
+   authored SQL on a second database, compare to the checked-in expectations
+   and report a diff. Record exception stage even on render failure. Run the
+   driver twice and fail unstable output after stripping only timestamps,
+   temp paths and elapsed times. Do not modify expected files in this mode.
+4. Implement `python3 eng/sqlite/verify.py --suite differential` to validate
+   the oracle inputs, compile consumers, run Kx on clean SQLite and compare
+   the traces below. Run the same data and expected outcomes through the
+   [Worker test protocol](wrangler.md). Reconcile the exact expected
+   set of case/host/profile keys with the reports. Every missing, duplicated,
+   unexpected, skipped or inconclusive required result fails qualification.
+   A capability refusal passes only as its own explicitly negative case.
+5. For a changed pin, diff old and new traces side by side. Investigate
+   differences before committing a new expectation. Include the reason,
+   reference source, affected case and member IDs, and a permanent regression
+   case. A run that produced an updated golden cannot approve it.
+
+## Test isolation and comparison
+
+Seed a fresh database for each standalone case. A scenario may share state
+**only** across its own ordered steps. Use a unique file/database/object per
+parallel lane. For engine comparisons set the same foreign-key policy, seed,
+locale, clock inputs and collation and record the effective values. Probe
+actual features at startup, including the requested modules. Pin both the
+minimum supported SQLite profile and the local package build. Record the
+workerd version and compatibility date when SQLite identity queries are denied.
+Record those denials, then test actual capabilities. When engines differ,
+execute the independent SQL on each target and label host differences.
+
+| Layer | Required observations | Failure example |
+| --- | --- | --- |
+| Public API | Compile both chains, resolve declaring overloads, assert projection types and nullability, evaluate argument enumerables once, inspect emitted diagnostics for negatives. | A field binds as an object value, an incomplete join exposes fetch or a two-field projection silently falls back to a dynamic record. |
+| Render | Preserve raw SQL and per-implementation golden. Tokenize for quote style, insignificant whitespace and keyword case when comparing equivalent grammar. Compare projection ordinals, identifier segments, grouping and parameter locations. | A quoted dot splits into two names, a comment changes a slot, a rewrite leaks its rank column. |
+| Bind and execute | Collect indexed SQL and values, [execution listener events](https://www.jooq.org/doc/3.21/manual/sql-execution/execute-listeners/) and JDBC statement binds. Capture actual C# command plans and provider calls. Compare logical input, physical occurrences after lowering, value, type, statement, dispatch count and transaction owner. | A repeated parameter disappears, an upsert fetches another row or a statement executes after preflight refused its batch. |
+| Data | Preserve duplicate labels, column order, row count, multiplicity, SQLite value classes where observable and mapped values. Record raw cells and decoded records separately. | SQL NULL becomes zero, an empty nested result becomes NULL, duplicate rows collapse or `2^53+1` rounds on a Worker. |
+| Effects | Read the post-state separately, including related rows, triggers, affected counts, schema metadata and transaction outcome. Verify disposal on early exits and faults. | A result looks right but an inner rollback also lost the outer write. |
+| Failures | Record compile, render, validate, prepare, bind, execute, read, map or cleanup stage, stable category, optional native error, dispatch count and certainty of effects. Keep provider messages diagnostic. | A syntax failure is accepted for an expected cardinality error, or an uncertain write is retried automatically. |
+
+* The [SQLite storage classes](https://sqlite.org/datatype3.html) are the
+  baseline. Encode null as a distinct tag, signed integers as decimal strings,
+  finite reals as 16 hex digits of their binary64 bits, text as exact Unicode
+  and blobs as base64. Specify a numeric tolerance only for an individual
+  mathematical case with justification. Preserve signed zero where observable.
+  Test non-finite and out-of-range inputs as explicit provider cases. Mark a
+  lost type distinction as unavailable and test its contract independently.
+  Never infer the original storage class from a JavaScript Number.
+* Compare sequences where order is guaranteed. With a partial ordering,
+  compare multiplicities within each tied group. Add an unambiguous final
+  key before testing pagination. For unordered results compare bags of full
+  typed tuples. Check [RETURNING rows](https://sqlite.org/lang_returning.html)
+  as a bag and read final trigger-modified state separately. Nested rows
+  inherit their own ordering policy. Preserve JSON array order, duplicate
+  keys and the distinction between a JSON null and SQL NULL. A text result
+  remains text even if it parses as JSON.
+* Snapshot each backend's SQL independently. A deliberate rewrite may use
+  different SQL and slot counts. Require an explicit source-to-physical
+  bind map, independent result witness, scope and side-effect checks. A
+  repeated named value contributes one occurrence per rendered use on Kx.
+  Compare `?` and `$p0` by slot identity. Never replace tokens by regex.
+  Explicitly exercise literal and commented question marks.
+* For an unsupported or edition-limited Java operation, preserve its actual
+  trace. If SQLite can express the promised behavior, supply an independently
+  authored positive case. The JVM render failure for QUALIFY requires a
+  separate executable derived-table witness. A row lock unavailable in
+  SQLite requires a pre-dispatch refusal and zero side effects. Keep a
+  reviewed reason for each such difference.
+
+## First product case
+
+Create one case descriptor for the [resolved user lookup](surface.md) under
+`tests/sqlite/corpus/`. After seeding, call
+`ctx.select(USER.ID, USER.NAME).from(USER).where(USER.ID.eq(id)).fetch()`
+and
+`await ctx.Select(User.Id, User.Name).From(User).Where(User.Id.Eq(id)).FetchAsync()`
+with id 7. Assert Java `Record2<Long,String>` and C#
+`Record2<long,string>` inside their respective results. Use the generated
+table instances. On the Java side, pin a jOOQ generator forced type of
+`BIGINT` for this fixture's `user.id` and assert the resulting field
+type is `Long` before compiling the call. SQLite's declared `INTEGER`
+can otherwise produce a 32-bit Java field, as measured in the
+[pinned generator experiment](https://github.com/NeuSharp/Design/blob/d25ed734fc328f1e8df027eba347c15dc57ca8f6/docs/sqlite/api/codegen.md).
+Keep the default generator as a separate regression control. Here is
+the complete input for this case.
+
+```json
+{
+  "id": "lookup.user.eq-long",
+  "featureIds": ["dsl", "select", "comparison", "fetch"],
+  "surfaceIds": ["101080ad328e48e3", "8c53af6192cc83d0", "85d5e18f7e6509df", "b425f2595f0321ad", "6a3ca30b1349e148"],
+  "profiles": {"local": "execute", "d1": "execute", "do": "execute"},
+  "java": "default",
+  "setup": [
+    "CREATE TABLE user(id INTEGER PRIMARY KEY, name TEXT NOT NULL)",
+    "INSERT INTO user VALUES(7,'Ada'),(8,'Lin')"
+  ],
+  "control": "SELECT id,name FROM user WHERE id=?",
+  "binds": [["integer","7"]],
+  "order": "sequence",
+  "expected": {
+    "dispatches": 1,
+    "columns": ["id","name"],
+    "rows": [[["integer","7"],["text","Ada"]]]
+  }
+}
+```
+
+The case ID resolves the independent builders in both registries. Verify
+`surfaceIds` from the Java compiler in invocation order, including argument
+calls and repeats. Verify `featureIds` against the pinned Design rows.
+Reject unknown fields, duplicate JSON keys, unresolvable references, empty
+registries and undeclared profiles. For an existing [SQL control](vectors.json)
+add `vectorId`, check its feature is present and verify the shared fixture
+followed by the case setup, SQL, binds and rows after translating to the tagged form. The Plan
+control format is a small standalone SQLite subset. Product traces can additionally express
+typed blobs, nulls, errors, effects and multi-step actions.
+
+Collect separate observed records keyed by case, seed, profile, runner and
+step, with build and input digests in the run header. Store SQL, statement
+index, bind map, projection, cells, affected rows, state checks, listener
+order, rollback outcome and error detail as applicable. In a rejection
+specify stage, code and zero dispatches. For a host-independent operation
+assert the required observable, such as the rendered name or generated
+source. Never log live values, credentials or bookmarks. The only unredacted
+corpus values are deterministic test inputs.
+
+## Expansion order and required controls
+
+1. Port all 14 successful rows and all negative or divergent outcomes in
+   [the pinned Java probe](../research/jooq-probe.md) to separate consumers.
+   Preserve the ordered scenario dependencies or construct a new exact
+   pre-state for every step. Test default upsert id 2 with a different last
+   inserted id and require the correct result from Kx. Add trigger, ignored
+   conflict, multi-row and WITHOUT ROWID variants. Force zero, one and two
+   rows for each cardinality terminal. Verify no connection, cursor or
+   transaction handle escapes disposal.
+2. Build the per-member and legal continuation queue from the
+   [surface gate](surface.md). For each Design feature include its mandatory
+   check, a counterexample to the simplest incorrect implementation, boundary
+   values and all target dispositions. Exercise typed fluent, detached,
+   mutable, parsed and rewritten variants when applicable. A raw-SQL call
+   counts only for its own explicit API. Include aliases, arities, null
+   lifting, stale snapshots, case-sensitive identifiers, AOT-safe converters
+   and duplicate columns in the compile fixtures.
+3. Start generated tests with the [128 nullable seek
+   checks](../research/jooq-probe.md). Repeat with an explicit total order,
+   a missing anchor, collations and a page size of one. Use the full sorted
+   result as the independent witness. For a fixed dataset concatenated
+   forward pages must visit each row exactly once. Test the previous
+   boundary against the declared before contract, including a NULL anchor.
+4. Generate compositional cases from the typed grammar with a bounded depth
+   and fixed seeds checked into the corpus. Serialize each generated case
+   once for both builders. Vary empty input, all NULL, duplicates, ties,
+   integer extremes, quotes and unusual names. Compare semi joins against
+   EXISTS, anti joins against NOT EXISTS, filtered counts against grouped
+   controls, nested collections against independent child queries, and
+   compound multiplicity against a counted bag. Test volatile expressions
+   separately. Only assert algebraic equivalences valid under SQL NULL,
+   affinity and collation rules.
+5. Run transaction scripts through each host's own contract. Local tests
+   need a file and two connections for writer contention, with explicit
+   barriers and bounded timeouts. Force faults before dispatch, between
+   statements, during mapping, at commit and after losing a response. Check
+   both visible state and outcome certainty. Use distinct D1 batch and
+   Durable Object callback scenarios from the [Wrangler gate](wrangler.md).
+   A prepared final dataset cannot certify rollback.
+6. Mutation-test the harness. Deliberately drop a duplicate row, swap bind
+   slots, remove the outer sort, collapse duplicate labels, alter a generated
+   property, convert a blob to text, return the previous insert id, omit a
+   required case and simulate an accepted skip. Each must trip the intended
+   assertion. Shrink failures by deleting rows and optional clauses while
+   retaining type correctness and the same failure category. Check in the
+   minimal case and seed before fixing the product.
+
+## Compiler, AOT and release evidence
+
+Use the [pinned Kx toolchain](https://github.com/NeuSharp/Kx/tree/d047eb8404c27e295b2c7e400b0ce8f1f969757d)
+with MSTest and Microsoft.Testing.Platform. The existing solution commands
+remain the baseline. Check the exact discovered case set in addition to
+the runner's minimum test count. Compile shared consumer sources under
+C# 14 and 15 on net10.0 and net11.0. Use a separate net11.0 local consumer
+and the SharpFlare guest target in the [Worker protocol](wrangler.md).
+
+* Generate twice from a single schema, compare bytes with a clean build
+  in another checkout, change one input, then regenerate and inspect
+  affected symbols and incremental caching. Assert diagnostic code and span
+  for collisions, illegal schema input and stale generated members. Compile
+  the resulting sources and run the generated mappers against real rows.
+* Consume candidate packages from an isolated feed. Publish the local test
+  app with `PublishAot=true` in its project, a matching RID and a locked
+  restore. Run the binary with its packaged SQLite dependency and assert
+  `RuntimeFeature.IsDynamicCodeSupported == false`. Compare the managed and
+  native results. Exercise high-degree generics, nullable outer joins, nested
+  JSON, BLOBs, cancellation and a transaction rollback. Record native binary
+  size, publish log and runtime source ID. The [disposable Native AOT
+  replay](../research/native-probe.md) demonstrates the toolchain only.
+* Build the guest package independently. Verify the generated AOT module
+  and run it under Wrangler. Require real D1 and Durable Object evidence.
+  Fail new managed linker or dynamic-code warnings, analyzer suppression
+  used to hide missing coverage, omitted host results or an interpreter
+  substituted for an AOT build.
+* Report counts by feature, member, profile and verdict, plus exact
+  exceptions and expected rejections. Require zero unexplained divergences,
+  missing required positives, stale pins and unexplained exclusions. A
+  baseline change must preserve the original counterexample and document
+  the new observation.

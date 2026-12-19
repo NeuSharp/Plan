@@ -1,0 +1,21 @@
+# SQLite research handoff · 2026-12-19
+
+**Status** Research and plans ready for review. No Kx.Sqlite product, release, remote deployment or integration commit exists in this batch. Both documentation PRs target `sqlite`. [Design PR 1](https://github.com/NeuSharp/Design/pull/1) is pinned at `d25ed734fc328f1e8df027eba347c15dc57ca8f6`. The [input manifest](../../../docs/sqlite/design-inputs.json) records candidate status, document digests and the assignment of all feature rows. [Kx d047eb8](https://github.com/NeuSharp/Kx/tree/d047eb8404c27e295b2c7e400b0ce8f1f969757d) supplied build conventions only. The earlier 19-test prototype claim is unverified background and contributes no passes.
+
+## What was measured
+
+| Evidence | Result and limitation |
+| --- | --- |
+| [Runtime census](https://github.com/NeuSharp/Design/blob/d25ed734fc328f1e8df027eba347c15dc57ca8f6/docs/sqlite/surface/README.md) | Python and independent JDK class-file reads agreed on 25,679 entries, including 22,237 methods. Some are non-SQLite or inherited candidates. The future member-by-member disposition gate is open. |
+| [C# API](https://github.com/NeuSharp/Design/blob/d25ed734fc328f1e8df027eba347c15dc57ca8f6/docs/sqlite/api/csharp.md) and [generator research](https://github.com/NeuSharp/Design/blob/d25ed734fc328f1e8df027eba347c15dc57ca8f6/docs/sqlite/api/codegen.md) | Signature and arity probes exposed a generic overload trap. jOOQ generation and actual compiled Java consumers exposed INTEGER width and metadata differences. A generated Kx library is still required. |
+| [Java and SQLite](../../../docs/sqlite/research/jooq-probe.md) | JDK 25, jOOQ OSS 3.21.10, Xerial 3.55.0.0. Keep stale last-insert readback, OSS QUALIFY, Before/After pagination and invalid lock syntax as regression evidence. |
+| [NativeAOT](../../../docs/sqlite/research/native-probe.md) | SDK 11.0.101, Microsoft.Data.Sqlite 11.0.1 and SQLite 3.53.4 on osx-arm64. Replayed 14 Java result sets and tested savepoint, Int64 and binary handling. See the reproduction for toolchain diagnostics. |
+| [Local Worker](../../../docs/sqlite/research/wrangler-probe.md) | Pinned SharpFlare Release Worker on Wrangler 4.176.0 returned 14 matching result sets per backend. The binding harness measured 102 operations per backend. Of the 37 shared controls on each host, 34 matched directly, integer division needed a typed marker and two explicit SQL transaction controls were rejected as expected. These checks do not cover remote replication or quotas. |
+| [Transaction bridge](https://github.com/NeuSharp/Design/blob/d25ed734fc328f1e8df027eba347c15dc57ca8f6/docs/sqlite/runtime/cloudflare.md) | Separate managed interop experiments exercised D1 sessions, DO synchronous, asynchronous and nested callback rollback. Do not infer D1 callback support from this result. |
+| [Independent controls](../../../docs/sqlite/acceptance/vectors.json) | 37 fresh in-memory cases passed on SQLite 3.45.0 and 3.55.0. Run `python3 eng/ci/vectors.py`. The document gate cannot measure a product that has not been implemented. |
+
+## Reproduce and continue
+
+1. Run the [Plan checks and immutable object verification](../../../docs/sqlite/README.md). Follow the JVM experiment first, then supply its verified observation file to both AOT replays. Keep temporary work outside these repositories. If a tool version or digest differs, repeat the relevant probe and review the difference before replacing a baseline.
+2. For implementation use [the scheduler and task packets](../../../docs/sqlite/implementation-graph.json). Start SQ-BUILD, SQ-CI, SQ-ORACLE and SQ-SURFACE concurrently. No product task has been accepted yet. The final scope includes the full SQLite-capable upstream API, independent rewrites, three hosts, generated consumers and the four [acceptance protocols](../../../docs/sqlite/product-ci.md).
+3. For each future acceptance record the task ID, exact source SHA, input/contract revisions, command, environment, case keys and counts, result hashes, failure evidence, disposition and next ready IDs. On interruption preserve the last accepted set and failing case. Re-run affected producers and consumers, then update this ledger. Keep local observations distinct from remote service guarantees.

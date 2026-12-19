@@ -1,0 +1,44 @@
+# SQ-D1 · Execute prepared commands, atomic batches and sessions on D1
+
+Design commit `d25ed734fc328f1e8df027eba347c15dc57ca8f6`
+
+Start dependencies `SQ-CORE, SQ-BRIDGE`
+
+Additional acceptance dependencies `SQ-CI`
+
+## Inputs
+
+- [CF revision 1](https://github.com/NeuSharp/Design/blob/d25ed734fc328f1e8df027eba347c15dc57ca8f6/docs/sqlite/runtime/cloudflare.md)
+- [TX revision 1](https://github.com/NeuSharp/Design/blob/d25ed734fc328f1e8df027eba347c15dc57ca8f6/docs/sqlite/runtime/transactions.md)
+- [MAP revision 1](https://github.com/NeuSharp/Design/blob/d25ed734fc328f1e8df027eba347c15dc57ca8f6/docs/sqlite/api/mapping.md)
+
+Read the [execution rules](../README.md) and [product CI contract](../product-ci.md). Apply [wrangler](../acceptance/wrangler.md).
+
+## Exclusive writes in Kx
+
+- `src/Kx.Sqlite.Cloudflare/D1/`
+- `tests/sqlite/d1/`
+- `tests/Kx.Sqlite.Tests/D1/`
+- `eng/sqlite/suites/d1/`
+- `tests/sqlite/surface/bindings/SQ-D1.json`
+- `tests/sqlite/corpus/SQ-D1/`
+
+## Implementation sequence
+
+1. Implement CloudflareContexts.D1 through bound prepared statements. Use the bridge for raw ordinal results and session affinity. Adapt integer, REAL, NULL and BLOB slots, bound SQL size and physical counts before dispatch. Keep reading and writing metadata distinct.
+2. Implement ordered session and database batches. Retain bookmarks only in the caller's session. Use direct changed counts for optimistic checks. Keep RETURNING results separate from changes and billing. Reject interactive callbacks and direct transaction statements before invoking the user.
+3. Run real Worker cases for duplicate aliases, trigger-inclusive metadata, 100/101 bind counts, duplicate-key rollback and post-failure reread. Confirm a session can see its own write and never infer transaction isolation from a bookmark.
+
+## Required behavior
+
+| Feature | Decisive check |
+| --- | --- |
+| `d1` | Read your write through a session, compare direct changes with trigger-inclusive telemetry |
+
+## Exit
+
+```sh
+python3 eng/sqlite/verify.py --suite d1
+```
+
+HTTP evidence shows an atomic fixed batch and preserved result shape. Errors after dispatch never trigger unconditional replay.

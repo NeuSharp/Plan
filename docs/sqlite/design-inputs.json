@@ -1,0 +1,479 @@
+{
+  "schema_version": 1,
+  "repository": "NeuSharp/Design",
+  "branch": "sqlite",
+  "state": "candidate",
+  "commit": "d25ed734fc328f1e8df027eba347c15dc57ca8f6",
+  "contracts": [
+    {
+      "id": "ARCH",
+      "revision": 1,
+      "path": "docs/sqlite/contracts/architecture.md",
+      "sha256": "2cab80af1e1a31489f8c1ff36e9ff76fae413b2c4e86ab1efb800cf53d98f725"
+    },
+    {
+      "id": "API",
+      "revision": 1,
+      "path": "docs/sqlite/api/csharp.md",
+      "sha256": "2664a3a01e7bec9c9cda5322c58e42ebddabd0526570446510d05a4ad8cd580f"
+    },
+    {
+      "id": "QUERY",
+      "revision": 1,
+      "path": "docs/sqlite/sql/queries.md",
+      "sha256": "6f125ae0e6352aea56f199d66792cbaeb6374d223701912959e852f3b68d2758"
+    },
+    {
+      "id": "EXPR",
+      "revision": 1,
+      "path": "docs/sqlite/sql/expressions.md",
+      "sha256": "5d9d77195ad5f24661684e0d1d2074e30751374ecadab71a0701e291936c3335"
+    },
+    {
+      "id": "DML",
+      "revision": 1,
+      "path": "docs/sqlite/sql/mutations.md",
+      "sha256": "23e1c434a203e0011f3d611d556460a042aac4b6ef0bb9392ad1def49070ecb8"
+    },
+    {
+      "id": "DDL",
+      "revision": 1,
+      "path": "docs/sqlite/sql/ddl.md",
+      "sha256": "ef7bf8787dc31d241d61b855cb9b255a214683af620b9fffc5031218a4ebced7"
+    },
+    {
+      "id": "SERV",
+      "revision": 1,
+      "path": "docs/sqlite/contracts/services.md",
+      "sha256": "6669f5b9b4813dcf9e8101e7768d2ed63a303d5a1c3fd774f6d942babaf79488"
+    },
+    {
+      "id": "MAP",
+      "revision": 1,
+      "path": "docs/sqlite/api/mapping.md",
+      "sha256": "45be9642d1bd8cbe421f3c9d3478c02d9c54dfe9549e4861c481e0ad7eec0ec3"
+    },
+    {
+      "id": "GEN",
+      "revision": 1,
+      "path": "docs/sqlite/api/codegen.md",
+      "sha256": "490564c4f8e3164c62c6e8ae4a13e4b529e883fb77fa12808f87489f4bdaaa10"
+    },
+    {
+      "id": "LOCAL",
+      "revision": 1,
+      "path": "docs/sqlite/runtime/local.md",
+      "sha256": "89a5a03023ae9cfff83b4e1861fcbebdfd94474b8c30fcb44d1c7a55d28a9c40"
+    },
+    {
+      "id": "CF",
+      "revision": 1,
+      "path": "docs/sqlite/runtime/cloudflare.md",
+      "sha256": "c669b674f414a2f4ba4e06e0836eb3fb87b9090ad4e0c1a08c4b3f4d54102c7e"
+    },
+    {
+      "id": "TX",
+      "revision": 1,
+      "path": "docs/sqlite/runtime/transactions.md",
+      "sha256": "5e61b7846aabbf7419e7fae08f433fdc57f4fae9056f31b9df601323d666701a"
+    },
+    {
+      "id": "SCOPE",
+      "revision": 1,
+      "path": "docs/sqlite/surface/README.md",
+      "sha256": "a026e109426560c2935a5011e440b2536212990b35901d77f981363ef326b297"
+    }
+  ],
+  "catalogs": [
+    {
+      "path": "docs/sqlite/contracts/features.tsv",
+      "rows": 91,
+      "sha256": "9d2d8423f613e74657d86bcc78963e1368e638018a9f083f26e130ab4a1a5909"
+    },
+    {
+      "path": "docs/sqlite/surface/api.tsv",
+      "rows": 25679,
+      "sha256": "27665fa8363f4b40181abfdf62f7fa98f713070b5f44c3415c5052d5dca735aa"
+    }
+  ],
+  "files": [
+    {
+      "path": "docs/sqlite/contracts/index.json",
+      "sha256": "2fb3624716b28974214e3e1d72c8776d01735e49082a36765095727c47d33251"
+    },
+    {
+      "path": "eng/surface/inventory.py",
+      "sha256": "04777cfaacf25ffc75d0688cde615e2068ad774e6c521d9b9583740f6f0a386d"
+    },
+    {
+      "path": "docs/sqlite/README.md",
+      "sha256": "df8cbd62a8f166f3d03e910bcb5814a7bb68d8d76b977d324bb1f2d53a8fc63f"
+    }
+  ],
+  "features": {
+    "tree": [
+      "ARCH",
+      "SQ-CORE"
+    ],
+    "scope": [
+      "ARCH",
+      "SQ-CORE"
+    ],
+    "render": [
+      "ARCH",
+      "SQ-CORE"
+    ],
+    "bind": [
+      "ARCH",
+      "SQ-CORE"
+    ],
+    "profile": [
+      "ARCH",
+      "SQ-CORE"
+    ],
+    "dsl": [
+      "API",
+      "SQ-API"
+    ],
+    "steps": [
+      "API",
+      "SQ-API"
+    ],
+    "degree": [
+      "API",
+      "SQ-API"
+    ],
+    "overloads": [
+      "API",
+      "SQ-API"
+    ],
+    "dynamic": [
+      "API",
+      "SQ-API"
+    ],
+    "boolean": [
+      "EXPR",
+      "SQ-EXPR"
+    ],
+    "optional": [
+      "EXPR",
+      "SQ-EXPR"
+    ],
+    "comparison": [
+      "EXPR",
+      "SQ-EXPR"
+    ],
+    "range": [
+      "EXPR",
+      "SQ-EXPR"
+    ],
+    "lists": [
+      "EXPR",
+      "SQ-EXPR"
+    ],
+    "patterns": [
+      "EXPR",
+      "SQ-EXPR"
+    ],
+    "regexp": [
+      "EXPR",
+      "SQ-EXPR"
+    ],
+    "arithmetic": [
+      "EXPR",
+      "SQ-EXPR"
+    ],
+    "case": [
+      "EXPR",
+      "SQ-EXPR"
+    ],
+    "cast": [
+      "EXPR",
+      "SQ-EXPR"
+    ],
+    "scalar": [
+      "EXPR",
+      "SQ-EXPR"
+    ],
+    "math": [
+      "EXPR",
+      "SQ-EXPR"
+    ],
+    "date": [
+      "EXPR",
+      "SQ-EXPR"
+    ],
+    "rows": [
+      "EXPR",
+      "SQ-EXPR"
+    ],
+    "json": [
+      "EXPR",
+      "SQ-EXPR"
+    ],
+    "jsontable": [
+      "EXPR",
+      "SQ-EXPR"
+    ],
+    "aggregate": [
+      "EXPR",
+      "SQ-EXPR"
+    ],
+    "synthetic": [
+      "EXPR",
+      "SQ-EXPR"
+    ],
+    "percentile": [
+      "EXPR",
+      "SQ-EXPR"
+    ],
+    "window": [
+      "EXPR",
+      "SQ-EXPR"
+    ],
+    "select": [
+      "QUERY",
+      "SQ-SELECT"
+    ],
+    "shape": [
+      "QUERY",
+      "SQ-SELECT"
+    ],
+    "join": [
+      "QUERY",
+      "SQ-SELECT"
+    ],
+    "path": [
+      "QUERY",
+      "SQ-SELECT"
+    ],
+    "semi": [
+      "QUERY",
+      "SQ-SELECT"
+    ],
+    "subquery": [
+      "QUERY",
+      "SQ-SELECT"
+    ],
+    "values": [
+      "QUERY",
+      "SQ-SELECT"
+    ],
+    "cte": [
+      "QUERY",
+      "SQ-SELECT"
+    ],
+    "compound": [
+      "QUERY",
+      "SQ-SELECT"
+    ],
+    "bag": [
+      "QUERY",
+      "SQ-SELECT"
+    ],
+    "grouping": [
+      "QUERY",
+      "SQ-SELECT"
+    ],
+    "postwindow": [
+      "QUERY",
+      "SQ-SELECT"
+    ],
+    "ordering": [
+      "QUERY",
+      "SQ-SELECT"
+    ],
+    "seek": [
+      "QUERY",
+      "SQ-SELECT"
+    ],
+    "ties": [
+      "QUERY",
+      "SQ-SELECT"
+    ],
+    "nested": [
+      "QUERY",
+      "SQ-SELECT"
+    ],
+    "apply": [
+      "QUERY",
+      "SQ-SELECT"
+    ],
+    "locking": [
+      "QUERY",
+      "SQ-SELECT"
+    ],
+    "insert": [
+      "DML",
+      "SQ-DML"
+    ],
+    "insertselect": [
+      "DML",
+      "SQ-DML"
+    ],
+    "upsert": [
+      "DML",
+      "SQ-DML"
+    ],
+    "conflict": [
+      "DML",
+      "SQ-DML"
+    ],
+    "duplicate": [
+      "DML",
+      "SQ-DML"
+    ],
+    "update": [
+      "DML",
+      "SQ-DML"
+    ],
+    "delete": [
+      "DML",
+      "SQ-DML"
+    ],
+    "limited": [
+      "DML",
+      "SQ-DML"
+    ],
+    "returning": [
+      "DML",
+      "SQ-DML"
+    ],
+    "create": [
+      "DDL",
+      "SQ-DDL"
+    ],
+    "index": [
+      "DDL",
+      "SQ-DDL"
+    ],
+    "schema": [
+      "DDL",
+      "SQ-DDL"
+    ],
+    "alter": [
+      "DDL",
+      "SQ-DDL"
+    ],
+    "virtual": [
+      "DDL",
+      "SQ-DDL"
+    ],
+    "temp": [
+      "DDL",
+      "SQ-DDL"
+    ],
+    "attach": [
+      "DDL",
+      "SQ-DDL"
+    ],
+    "maintenance": [
+      "DDL",
+      "SQ-DDL"
+    ],
+    "pragma": [
+      "DDL",
+      "SQ-DDL"
+    ],
+    "extension": [
+      "DDL",
+      "SQ-DDL"
+    ],
+    "qom": [
+      "SERV",
+      "SQ-MODEL"
+    ],
+    "settings": [
+      "SERV",
+      "SQ-MODEL"
+    ],
+    "mock": [
+      "SERV",
+      "SQ-MODEL"
+    ],
+    "parser": [
+      "SERV",
+      "SQ-PARSER"
+    ],
+    "templates": [
+      "SERV",
+      "SQ-PARSER"
+    ],
+    "loader": [
+      "SERV",
+      "SQ-SERVICES"
+    ],
+    "formats": [
+      "SERV",
+      "SQ-SERVICES"
+    ],
+    "meta": [
+      "SERV",
+      "SQ-SERVICES"
+    ],
+    "fetch": [
+      "MAP",
+      "SQ-MAPPING"
+    ],
+    "project": [
+      "MAP",
+      "SQ-MAPPING"
+    ],
+    "stream": [
+      "MAP",
+      "SQ-MAPPING"
+    ],
+    "active": [
+      "MAP",
+      "SQ-MAPPING"
+    ],
+    "snapshot": [
+      "GEN",
+      "SQ-SCHEMA"
+    ],
+    "generator": [
+      "GEN",
+      "SQ-GEN"
+    ],
+    "aot": [
+      "GEN",
+      "SQ-GEN"
+    ],
+    "provider": [
+      "LOCAL",
+      "SQ-LOCAL"
+    ],
+    "d1": [
+      "CF",
+      "SQ-D1"
+    ],
+    "durable": [
+      "CF",
+      "SQ-DO"
+    ],
+    "transport": [
+      "CF",
+      "SQ-BRIDGE"
+    ],
+    "transaction": [
+      "TX",
+      "SQ-TX"
+    ],
+    "savepoint": [
+      "TX",
+      "SQ-TX"
+    ],
+    "control": [
+      "TX",
+      "SQ-TX"
+    ],
+    "batch": [
+      "TX",
+      "SQ-TX"
+    ],
+    "isolation": [
+      "TX",
+      "SQ-TX"
+    ]
+  }
+}

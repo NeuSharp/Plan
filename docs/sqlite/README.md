@@ -1,0 +1,68 @@
+# Kx.Sqlite implementation runbook
+
+Start with the [evidence ledger](../../ledger/evidence/sqlite/handoff.md), the [pinned Design chapters](https://github.com/NeuSharp/Design/tree/d25ed734fc328f1e8df027eba347c15dc57ca8f6/docs/sqlite) and [product CI](product-ci.md). This batch plans the product. Commands inside packets describe the Kx code and test runner to build. Commands below against Plan already run.
+
+## 1. Verify the starting point
+
+Use full Git checkouts of Plan and Design. From Plan, fetch the proposed Design commit via its PR while the review is open. The verifier reads Git objects directly and ignores dirty working files in the sibling checkout.
+
+```sh
+git -C ../Design fetch origin refs/pull/1/head
+python3 eng/ci/run.py --all
+python3 eng/ci/graph.py --design ../Design --ready
+```
+
+Check [design-inputs.json](design-inputs.json) for the complete pin, revision, SHA-256 of each document, extractor and inventory, and the 91 feature → contract and packet assignments. The pin is a candidate. On integration, fetch `origin/sqlite`, compare all input hashes and use a full integrated commit. After a squash, choose the integrated object and verify it again. Update the pin, status, graph digest, links, packet inputs and handoff together. An integrated binding must be an ancestor of `origin/sqlite`. Requalify changed semantics before accepting dependent work. Kx is the proposed implementation location at [this baseline](https://github.com/NeuSharp/Kx/tree/d047eb8404c27e295b2c7e400b0ce8f1f969757d). Inspect its current instructions and diff before implementation. This review creates only documentation PRs.
+
+## 2. Start independent work
+
+The [graph](implementation-graph.json) is the schedule. Each row links to the complete packet. **Start** requires the listed producer interfaces and inputs from accepted tasks. **Additional acceptance** permits development and isolated tests in parallel, then requires the listed integrated results before sign-off. Both sets must be satisfied for acceptance. A clean task fixture is sufficient for development before the additional dependencies arrive. Repeat the suite with the actual implementation before sign-off. The order below is one valid order of completion. It imposes no wave barrier.
+
+| [SQ-BUILD](tasks/SQ-BUILD.md) | Establish the Kx solution and restore boundaries | none | none |
+| [SQ-CI](tasks/SQ-CI.md) | Build the parallel verification runner and result gate | none | SQ-BUILD |
+| [SQ-SURFACE](tasks/SQ-SURFACE.md) | Resolve every JVM declaration and legal fluent transition | none | SQ-CI |
+| [SQ-SCHEMA](tasks/SQ-SCHEMA.md) | Capture canonical SQLite schemas and migration history | SQ-BUILD | SQ-CI |
+| [SQ-BRIDGE](tasks/SQ-BRIDGE.md) | Qualify the SharpFlare and workerd interop boundary | SQ-BUILD | SQ-CI |
+| [SQ-ORACLE](tasks/SQ-ORACLE.md) | Establish independent Java and SQLite expected outcomes | none | SQ-CI, SQ-SURFACE |
+| [SQ-CORE](tasks/SQ-CORE.md) | Implement the immutable query model and SQLite compiler | SQ-BUILD | SQ-CI, SQ-SURFACE |
+| [SQ-API](tasks/SQ-API.md) | Generate C# signatures, overloads and step transitions | SQ-CORE, SQ-SURFACE | SQ-CI |
+| [SQ-LOCAL](tasks/SQ-LOCAL.md) | Implement the Microsoft.Data.Sqlite executor | SQ-CORE | SQ-CI |
+| [SQ-D1](tasks/SQ-D1.md) | Execute prepared commands, atomic batches and sessions on D1 | SQ-CORE, SQ-BRIDGE | SQ-CI |
+| [SQ-DO](tasks/SQ-DO.md) | Execute object-local commands and callback transactions | SQ-CORE, SQ-BRIDGE | SQ-CI |
+| [SQ-MODEL](tasks/SQ-MODEL.md) | Provide model editing, settings, diagnostics and mocks | SQ-CORE | SQ-API |
+| [SQ-EXPR](tasks/SQ-EXPR.md) | Build typed expressions, functions, aggregates and windows | SQ-API | SQ-LOCAL, SQ-ORACLE |
+| [SQ-SELECT](tasks/SQ-SELECT.md) | Compose nested SELECT, CTE, grouping, set and pagination queries | SQ-API | SQ-EXPR, SQ-LOCAL, SQ-ORACLE |
+| [SQ-DML](tasks/SQ-DML.md) | Implement mutations, conflict behavior and returned records | SQ-API | SQ-EXPR, SQ-SELECT, SQ-LOCAL, SQ-ORACLE |
+| [SQ-DDL](tasks/SQ-DDL.md) | Implement SQLite schema, maintenance and extension statements | SQ-API | SQ-EXPR, SQ-SELECT, SQ-LOCAL, SQ-SCHEMA |
+| [SQ-PARSER](tasks/SQ-PARSER.md) | Parse SQL, templates and custom query parts | SQ-CORE | SQ-EXPR, SQ-SELECT, SQ-DML, SQ-DDL, SQ-MODEL |
+| [SQ-MAPPING](tasks/SQ-MAPPING.md) | Map results and implement record lifecycle operations | SQ-API | SQ-DML, SQ-LOCAL, SQ-MODEL |
+| [SQ-GEN](tasks/SQ-GEN.md) | Emit incremental schema types, analyzers and AOT readers | SQ-SCHEMA, SQ-API | SQ-MAPPING |
+| [SQ-TX](tasks/SQ-TX.md) | Compose transaction scopes, result callbacks and batch APIs | SQ-CORE | SQ-LOCAL, SQ-D1, SQ-DO, SQ-DML, SQ-MAPPING |
+| [SQ-SERVICES](tasks/SQ-SERVICES.md) | Implement loader, formats, metadata and migration operations | SQ-MODEL | SQ-PARSER, SQ-TX, SQ-GEN, SQ-DDL |
+| [SQ-PACKAGE](tasks/SQ-PACKAGE.md) | Rehearse package consumption and asset selection | SQ-BUILD | SQ-SERVICES, SQ-D1, SQ-DO |
+| [SQ-CONSUMER](tasks/SQ-CONSUMER.md) | Qualify real consumers, schema drift and NativeAOT | SQ-SCHEMA, SQ-API | SQ-GEN, SQ-MAPPING, SQ-TX, SQ-PACKAGE |
+| [SQ-DIFF](tasks/SQ-DIFF.md) | Differentially test generated complex compositions | SQ-ORACLE, SQ-CORE | SQ-SERVICES, SQ-TX, SQ-SELECT, SQ-PACKAGE |
+| [SQ-WORKER](tasks/SQ-WORKER.md) | Exercise both Cloudflare bindings through the packaged AOT Worker | SQ-BRIDGE, SQ-ORACLE | SQ-D1, SQ-DO, SQ-TX, SQ-GEN, SQ-SELECT, SQ-PACKAGE, SQ-CONSUMER, SQ-DIFF |
+| [SQ-ACCEPT](tasks/SQ-ACCEPT.md) | Reconcile all evidence and close the SQLite parity ledger | SQ-CI, SQ-SURFACE | SQ-CONSUMER, SQ-WORKER, SQ-DIFF |
+
+Dispatch SQ-BUILD, SQ-CI, SQ-SURFACE and SQ-ORACLE immediately when product work begins. SQ-BUILD and SQ-CI collaborate on the first compiling integration. The CI owner delivers a minimal router first. BUILD can run the baseline commands independently. Send the frozen core model, provider interface and sink to the local, D1, DO, parsing, transaction, API and model owners as soon as their start inputs are available. In parallel the schema owner produces the schema fixture and the bridge owner qualifies the two hosts. Publish shared test sources and case manifests before the native and Worker runners begin their final comparisons. A dependency on final signed results does not require serializing those builds.
+
+```sh
+# Example only, after these tasks have passed their own exit criteria
+python3 eng/ci/graph.py --ready SQ-BUILD SQ-CI SQ-SURFACE SQ-ORACLE
+```
+
+Supply **all** accepted IDs on each invocation. The command is read-only. It rejects an impossible completed set. The first line of scheduling output identifies tasks eligible to start or continue. The next identifies tasks with all input dependencies met. Neither result grants a passing verdict.
+
+## 3. Work one packet
+
+1. Read only the pinned inputs, shared root conventions and relevant acceptance pages first. Check the actual upstream descriptor, generics, annotation, dialect behavior and inherited call path through [surface closure](acceptance/surface.md). Work all owned declarations, including aliases and overloads. The behavior table is a minimum set of counterexamples. It cannot shrink the surface denominator.
+2. Write only the listed files and subtrees. A trailing slash denotes exclusive recursive ownership. Every task owns a suite directory, MSTest directory, corpus fragment and optional per-member binding file. Non-API tasks with no assigned declarations leave the binding file absent. No shared source append lists. Use partial types and deterministic generated files rooted under the appropriate owner. Route a needed central change through its single owner, including project and lock changes after the initial build. Never hand-edit generated output.
+3. Begin with a failing control, implement one legal path and its failure path, then expand the entire assigned set. Add an actual Java consumer, C# consumer, independent expected behavior and host decision where applicable. For SQL families include composition with a neighboring clause. For providers include failure after dispatch and new-request state verification. Run the named suite, validate every expected case key and report immutable inputs.
+4. Keep separate writable build, restore, database, Wrangler and report directories per job. Consume verified artifacts read-only. Reject fixture substitutions in integrated runs. If an upstream output changes, invalidate the affected results and all reachable acceptance consumers. Keep independent work moving. Report an unavailable capability through a tested decision, never a green skip.
+
+## 4. Prove completion
+
+Apply the [oracle and generated-composition rules](acceptance/oracle.md), [compile and AOT matrix](acceptance/consumer.md) and [Wrangler protocol](acceptance/wrangler.md). Replay [vectors.json](acceptance/vectors.json) from a fresh copy of its fixture per case. Execute setup in order with SQLite autocommit enabled, bind the values in array order, compare ordered rows and exact storage classes. Translate transaction vectors to the provider's legal mechanism for positive cases and keep direct SQL denials as explicit negative cases. Link the resulting product manifests by vector ID. Independently constructed Kx queries must drive final product tests.
+
+Only SQ-ACCEPT reconciles all required results and closes the [surface ledger](acceptance/surface.md). Record remaining gaps by member, feature, provider and observed behavior. An unresolved SQLite-capable API, unsafe approximation, edition mismatch with no equivalent control, skipped required target or untested behavior blocks the corresponding parity claim.

@@ -1,0 +1,50 @@
+# SQ-TX · Compose transaction scopes, result callbacks and batch APIs
+
+Design commit `d25ed734fc328f1e8df027eba347c15dc57ca8f6`
+
+Start dependencies `SQ-CORE`
+
+Additional acceptance dependencies `SQ-LOCAL, SQ-D1, SQ-DO, SQ-DML, SQ-MAPPING`
+
+## Inputs
+
+- [TX revision 1](https://github.com/NeuSharp/Design/blob/d25ed734fc328f1e8df027eba347c15dc57ca8f6/docs/sqlite/runtime/transactions.md)
+- [LOCAL revision 1](https://github.com/NeuSharp/Design/blob/d25ed734fc328f1e8df027eba347c15dc57ca8f6/docs/sqlite/runtime/local.md)
+- [CF revision 1](https://github.com/NeuSharp/Design/blob/d25ed734fc328f1e8df027eba347c15dc57ca8f6/docs/sqlite/runtime/cloudflare.md)
+
+Read the [execution rules](../README.md) and [product CI contract](../product-ci.md). Apply [wrangler](../acceptance/wrangler.md) and [oracle](../acceptance/oracle.md).
+
+## Exclusive writes in Kx
+
+- `src/Kx.Sqlite/Transactions/`
+- `tests/sqlite/transactions/`
+- `tests/Kx.Sqlite.Tests/Tx/`
+- `eng/sqlite/suites/tx/`
+- `tests/sqlite/surface/bindings/SQ-TX.json`
+- `tests/sqlite/corpus/SQ-TX/`
+
+## Implementation sequence
+
+1. Implement the transaction strategy interface, callback-bound context, nested ownership state machine, begin/commit/rollback statements on local, savepoint lifecycle and fixed plan batches. Prevent root reuse or child escape. Preflight the whole batch and expose per-input outcomes.
+2. Connect provider primitives without owning provider files. Test a two-account transfer requiring a result-dependent decision, two writers, inner rollback, outer rollback, mapper failure and lost response. D1 must reject the transfer callback before the first invocation.
+3. Exercise fixed, repeated-bind and record batches with duplicates, early and late failure and cancellation. Verify rollback through independently obtained handles. Correlate listener order with the provider completion state.
+
+## Required behavior
+
+| Feature | Decisive check |
+| --- | --- |
+| `transaction` | Rollback on mapper error, reject D1 before callback, qualify distinct DO sync and async bridges |
+| `savepoint` | Inner failure then outer commit, inner success then outer failure, prohibit raw savepoint on DO |
+| `control` | Local connection must remain pinned, never send SQL transaction control to Workers |
+| `batch` | Fail middle member, verify fresh read and zero surviving partial writes |
+| `isolation` | Separate independent sessions and snapshots, no retry of uncertain commit |
+
+Replay [independent controls](../acceptance/vectors.json) `V-SAVEPOINT, V-TRANSACTION`.
+
+## Exit
+
+```sh
+python3 eng/sqlite/verify.py --suite tx
+```
+
+Every supported success and failure path has a fresh-read witness. Illegal combinations dispatch nothing. A lost commit response remains unknown without an unsafe retry.

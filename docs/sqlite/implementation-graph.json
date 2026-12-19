@@ -1,0 +1,1048 @@
+{
+  "schema_version": 1,
+  "implementation_authorized": false,
+  "product": {
+    "repository": "NeuSharp/Kx",
+    "reviewed_commit": "d047eb8404c27e295b2c7e400b0ce8f1f969757d"
+  },
+  "design_commit": "d25ed734fc328f1e8df027eba347c15dc57ca8f6",
+  "inputs_sha256": "a678821bd0aa73b1cd4fdb1f765e1dbbf0f56af09c84b3b9554e00516b66f5e4",
+  "nodes": [
+    {
+      "id": "SQ-BUILD",
+      "title": "Establish the Kx solution and restore boundaries",
+      "packet": "docs/sqlite/tasks/SQ-BUILD.md",
+      "start_dependencies": [],
+      "acceptance_dependencies": [],
+      "contracts": [
+        "ARCH",
+        "API",
+        "CF",
+        "GEN"
+      ],
+      "features": [],
+      "vectors": [],
+      "write_scopes": [
+        "Kx.slnx",
+        "Directory.Build.props",
+        "Directory.Packages.props",
+        "global.json",
+        "NuGet.config",
+        "src/Kx.Sqlite/Kx.Sqlite.csproj",
+        "src/Kx.Sqlite.Generator/Kx.Sqlite.Generator.csproj",
+        "src/Kx.Sqlite.Local/Kx.Sqlite.Local.csproj",
+        "src/Kx.Sqlite.Cloudflare/Kx.Sqlite.Cloudflare.csproj",
+        "src/Kx.Sqlite.Tool/Kx.Sqlite.Tool.csproj",
+        "tests/Kx.Sqlite.Tests/Kx.Sqlite.Tests.csproj",
+        "src/Kx.Sqlite/packages.lock.json",
+        "src/Kx.Sqlite.Generator/packages.lock.json",
+        "src/Kx.Sqlite.Local/packages.lock.json",
+        "src/Kx.Sqlite.Cloudflare/packages.lock.json",
+        "src/Kx.Sqlite.Tool/packages.lock.json",
+        "tests/Kx.Sqlite.Tests/packages.lock.json",
+        "src/Kx.Sqlite.Cloudflare/packages.linux-x64.lock.json",
+        "src/Kx.Sqlite.Cloudflare/packages.osx-arm64.lock.json",
+        "tests/Kx.Sqlite.Tests/Build/",
+        "eng/sqlite/suites/build/",
+        "tests/sqlite/surface/bindings/SQ-BUILD.json",
+        "tests/sqlite/corpus/SQ-BUILD/"
+      ],
+      "validation": [
+        "consumer"
+      ],
+      "command": "python3 eng/sqlite/verify.py --suite build"
+    },
+    {
+      "id": "SQ-CI",
+      "title": "Build the parallel verification runner and result gate",
+      "packet": "docs/sqlite/tasks/SQ-CI.md",
+      "start_dependencies": [],
+      "acceptance_dependencies": [
+        "SQ-BUILD"
+      ],
+      "contracts": [
+        "ARCH",
+        "SCOPE"
+      ],
+      "features": [],
+      "vectors": [],
+      "write_scopes": [
+        "eng/sqlite/verify.py",
+        "eng/sqlite/runner/",
+        ".github/workflows/ci.yml",
+        ".github/ci/sqlite/",
+        "tests/Kx.Sqlite.Tests/Ci/",
+        "eng/sqlite/suites/ci/",
+        "tests/sqlite/surface/bindings/SQ-CI.json",
+        "tests/sqlite/corpus/SQ-CI/"
+      ],
+      "validation": [
+        "oracle"
+      ],
+      "command": "python3 eng/sqlite/verify.py --suite ci"
+    },
+    {
+      "id": "SQ-SURFACE",
+      "title": "Resolve every JVM declaration and legal fluent transition",
+      "packet": "docs/sqlite/tasks/SQ-SURFACE.md",
+      "start_dependencies": [],
+      "acceptance_dependencies": [
+        "SQ-CI"
+      ],
+      "contracts": [
+        "SCOPE",
+        "API",
+        "SERV"
+      ],
+      "features": [],
+      "vectors": [],
+      "write_scopes": [
+        "tests/sqlite/surface/inventory/",
+        "tests/sqlite/surface/owners.json",
+        "tests/sqlite/surface/resolver/",
+        "tests/Kx.Sqlite.Tests/Surface/",
+        "eng/sqlite/suites/surface/",
+        "tests/sqlite/surface/bindings/SQ-SURFACE.json",
+        "tests/sqlite/corpus/SQ-SURFACE/"
+      ],
+      "validation": [
+        "surface"
+      ],
+      "command": "python3 eng/sqlite/verify.py --suite surface --mode inventory"
+    },
+    {
+      "id": "SQ-ORACLE",
+      "title": "Establish independent Java and SQLite expected outcomes",
+      "packet": "docs/sqlite/tasks/SQ-ORACLE.md",
+      "start_dependencies": [],
+      "acceptance_dependencies": [
+        "SQ-CI",
+        "SQ-SURFACE"
+      ],
+      "contracts": [
+        "SCOPE",
+        "QUERY",
+        "EXPR",
+        "DML",
+        "TX"
+      ],
+      "features": [],
+      "vectors": [],
+      "write_scopes": [
+        "tests/sqlite/oracle/",
+        "tests/sqlite/corpus/reference/",
+        "tests/Kx.Sqlite.Tests/Oracle/",
+        "eng/sqlite/suites/oracle/",
+        "tests/sqlite/surface/bindings/SQ-ORACLE.json",
+        "tests/sqlite/corpus/SQ-ORACLE/"
+      ],
+      "validation": [
+        "oracle"
+      ],
+      "command": "python3 eng/sqlite/verify.py --suite oracle"
+    },
+    {
+      "id": "SQ-SCHEMA",
+      "title": "Capture canonical SQLite schemas and migration history",
+      "packet": "docs/sqlite/tasks/SQ-SCHEMA.md",
+      "start_dependencies": [
+        "SQ-BUILD"
+      ],
+      "acceptance_dependencies": [
+        "SQ-CI"
+      ],
+      "contracts": [
+        "GEN",
+        "DDL",
+        "LOCAL"
+      ],
+      "features": [
+        "snapshot"
+      ],
+      "vectors": [],
+      "write_scopes": [
+        "src/Kx.Sqlite.Tool/Commands/",
+        "src/Kx.Sqlite.Tool/Program.cs",
+        "src/Kx.Sqlite.Tool/Snapshot/",
+        "tests/sqlite/schema/",
+        "tests/Kx.Sqlite.Tests/Schema/",
+        "eng/sqlite/suites/schema/",
+        "tests/sqlite/surface/bindings/SQ-SCHEMA.json",
+        "tests/sqlite/corpus/SQ-SCHEMA/"
+      ],
+      "validation": [
+        "consumer"
+      ],
+      "command": "python3 eng/sqlite/verify.py --suite schema"
+    },
+    {
+      "id": "SQ-CORE",
+      "title": "Implement the immutable query model and SQLite compiler",
+      "packet": "docs/sqlite/tasks/SQ-CORE.md",
+      "start_dependencies": [
+        "SQ-BUILD"
+      ],
+      "acceptance_dependencies": [
+        "SQ-CI",
+        "SQ-SURFACE"
+      ],
+      "contracts": [
+        "ARCH",
+        "API",
+        "LOCAL",
+        "CF"
+      ],
+      "features": [
+        "tree",
+        "scope",
+        "render",
+        "bind",
+        "profile"
+      ],
+      "vectors": [
+        "V-SCOPE",
+        "V-BIND"
+      ],
+      "write_scopes": [
+        "src/Kx.Sqlite/Core/",
+        "src/Kx.Sqlite/Rendering/",
+        "tests/Kx.Sqlite.Tests/Core/",
+        "eng/sqlite/suites/core/",
+        "tests/sqlite/surface/bindings/SQ-CORE.json",
+        "tests/sqlite/corpus/SQ-CORE/"
+      ],
+      "validation": [
+        "oracle"
+      ],
+      "command": "python3 eng/sqlite/verify.py --suite core"
+    },
+    {
+      "id": "SQ-BRIDGE",
+      "title": "Qualify the SharpFlare and workerd interop boundary",
+      "packet": "docs/sqlite/tasks/SQ-BRIDGE.md",
+      "start_dependencies": [
+        "SQ-BUILD"
+      ],
+      "acceptance_dependencies": [
+        "SQ-CI"
+      ],
+      "contracts": [
+        "CF",
+        "TX",
+        "ARCH"
+      ],
+      "features": [
+        "transport"
+      ],
+      "vectors": [
+        "V-TRANSPORT"
+      ],
+      "write_scopes": [
+        "src/Kx.Sqlite.Cloudflare/Bridge/",
+        "src/Kx.Sqlite.Cloudflare/buildTransitive/",
+        "tests/sqlite/bridge/",
+        "tests/Kx.Sqlite.Tests/Bridge/",
+        "eng/sqlite/suites/bridge/",
+        "tests/sqlite/surface/bindings/SQ-BRIDGE.json",
+        "tests/sqlite/corpus/SQ-BRIDGE/"
+      ],
+      "validation": [
+        "wrangler"
+      ],
+      "command": "python3 eng/sqlite/verify.py --suite bridge"
+    },
+    {
+      "id": "SQ-API",
+      "title": "Generate C# signatures, overloads and step transitions",
+      "packet": "docs/sqlite/tasks/SQ-API.md",
+      "start_dependencies": [
+        "SQ-CORE",
+        "SQ-SURFACE"
+      ],
+      "acceptance_dependencies": [
+        "SQ-CI"
+      ],
+      "contracts": [
+        "API",
+        "SCOPE",
+        "ARCH",
+        "MAP"
+      ],
+      "features": [
+        "dsl",
+        "steps",
+        "degree",
+        "overloads",
+        "dynamic"
+      ],
+      "vectors": [],
+      "write_scopes": [
+        "src/Kx.Sqlite/Api/",
+        "eng/sqlite/degrees/",
+        "tests/Kx.Sqlite.Tests/Api/",
+        "eng/sqlite/suites/api/",
+        "tests/sqlite/surface/bindings/SQ-API.json",
+        "tests/sqlite/corpus/SQ-API/"
+      ],
+      "validation": [
+        "surface",
+        "consumer"
+      ],
+      "command": "python3 eng/sqlite/verify.py --suite api"
+    },
+    {
+      "id": "SQ-MODEL",
+      "title": "Provide model editing, settings, diagnostics and mocks",
+      "packet": "docs/sqlite/tasks/SQ-MODEL.md",
+      "start_dependencies": [
+        "SQ-CORE"
+      ],
+      "acceptance_dependencies": [
+        "SQ-API"
+      ],
+      "contracts": [
+        "SERV",
+        "ARCH",
+        "API"
+      ],
+      "features": [
+        "qom",
+        "settings",
+        "mock"
+      ],
+      "vectors": [],
+      "write_scopes": [
+        "src/Kx.Sqlite/Model/",
+        "src/Kx.Sqlite/Diagnostics/",
+        "tests/Kx.Sqlite.Tests/Model/",
+        "eng/sqlite/suites/model/",
+        "tests/sqlite/surface/bindings/SQ-MODEL.json",
+        "tests/sqlite/corpus/SQ-MODEL/"
+      ],
+      "validation": [
+        "oracle"
+      ],
+      "command": "python3 eng/sqlite/verify.py --suite model"
+    },
+    {
+      "id": "SQ-LOCAL",
+      "title": "Implement the Microsoft.Data.Sqlite executor",
+      "packet": "docs/sqlite/tasks/SQ-LOCAL.md",
+      "start_dependencies": [
+        "SQ-CORE"
+      ],
+      "acceptance_dependencies": [
+        "SQ-CI"
+      ],
+      "contracts": [
+        "LOCAL",
+        "ARCH",
+        "TX"
+      ],
+      "features": [
+        "provider"
+      ],
+      "vectors": [],
+      "write_scopes": [
+        "src/Kx.Sqlite.Local/Execution/",
+        "src/Kx.Sqlite.Local/SqliteContexts.cs",
+        "tests/sqlite/local/",
+        "tests/Kx.Sqlite.Tests/Local/",
+        "eng/sqlite/suites/local/",
+        "tests/sqlite/surface/bindings/SQ-LOCAL.json",
+        "tests/sqlite/corpus/SQ-LOCAL/"
+      ],
+      "validation": [
+        "oracle"
+      ],
+      "command": "python3 eng/sqlite/verify.py --suite local"
+    },
+    {
+      "id": "SQ-D1",
+      "title": "Execute prepared commands, atomic batches and sessions on D1",
+      "packet": "docs/sqlite/tasks/SQ-D1.md",
+      "start_dependencies": [
+        "SQ-CORE",
+        "SQ-BRIDGE"
+      ],
+      "acceptance_dependencies": [
+        "SQ-CI"
+      ],
+      "contracts": [
+        "CF",
+        "TX",
+        "MAP"
+      ],
+      "features": [
+        "d1"
+      ],
+      "vectors": [],
+      "write_scopes": [
+        "src/Kx.Sqlite.Cloudflare/D1/",
+        "tests/sqlite/d1/",
+        "tests/Kx.Sqlite.Tests/D1/",
+        "eng/sqlite/suites/d1/",
+        "tests/sqlite/surface/bindings/SQ-D1.json",
+        "tests/sqlite/corpus/SQ-D1/"
+      ],
+      "validation": [
+        "wrangler"
+      ],
+      "command": "python3 eng/sqlite/verify.py --suite d1"
+    },
+    {
+      "id": "SQ-DO",
+      "title": "Execute object-local commands and callback transactions",
+      "packet": "docs/sqlite/tasks/SQ-DO.md",
+      "start_dependencies": [
+        "SQ-CORE",
+        "SQ-BRIDGE"
+      ],
+      "acceptance_dependencies": [
+        "SQ-CI"
+      ],
+      "contracts": [
+        "CF",
+        "TX",
+        "MAP"
+      ],
+      "features": [
+        "durable"
+      ],
+      "vectors": [],
+      "write_scopes": [
+        "src/Kx.Sqlite.Cloudflare/Durable/",
+        "tests/sqlite/durable/",
+        "tests/Kx.Sqlite.Tests/Do/",
+        "eng/sqlite/suites/do/",
+        "tests/sqlite/surface/bindings/SQ-DO.json",
+        "tests/sqlite/corpus/SQ-DO/"
+      ],
+      "validation": [
+        "wrangler"
+      ],
+      "command": "python3 eng/sqlite/verify.py --suite do"
+    },
+    {
+      "id": "SQ-EXPR",
+      "title": "Build typed expressions, functions, aggregates and windows",
+      "packet": "docs/sqlite/tasks/SQ-EXPR.md",
+      "start_dependencies": [
+        "SQ-API"
+      ],
+      "acceptance_dependencies": [
+        "SQ-LOCAL",
+        "SQ-ORACLE"
+      ],
+      "contracts": [
+        "EXPR",
+        "API",
+        "ARCH"
+      ],
+      "features": [
+        "boolean",
+        "optional",
+        "comparison",
+        "range",
+        "lists",
+        "patterns",
+        "regexp",
+        "arithmetic",
+        "case",
+        "cast",
+        "scalar",
+        "math",
+        "date",
+        "rows",
+        "json",
+        "jsontable",
+        "aggregate",
+        "synthetic",
+        "percentile",
+        "window"
+      ],
+      "vectors": [
+        "V-BOOLEAN",
+        "V-COMPARISON",
+        "V-LISTS",
+        "V-PATTERNS",
+        "V-ARITHMETIC",
+        "V-CAST",
+        "V-CASE",
+        "V-ROWS",
+        "V-JSON",
+        "V-JSONTABLE",
+        "V-AGGREGATE",
+        "V-WINDOW"
+      ],
+      "write_scopes": [
+        "src/Kx.Sqlite/Expressions/",
+        "src/Kx.Sqlite/Functions/",
+        "src/Kx.Sqlite/Windows/",
+        "tests/Kx.Sqlite.Tests/Expr/",
+        "eng/sqlite/suites/expr/",
+        "tests/sqlite/surface/bindings/SQ-EXPR.json",
+        "tests/sqlite/corpus/SQ-EXPR/"
+      ],
+      "validation": [
+        "oracle"
+      ],
+      "command": "python3 eng/sqlite/verify.py --suite expr"
+    },
+    {
+      "id": "SQ-SELECT",
+      "title": "Compose nested SELECT, CTE, grouping, set and pagination queries",
+      "packet": "docs/sqlite/tasks/SQ-SELECT.md",
+      "start_dependencies": [
+        "SQ-API"
+      ],
+      "acceptance_dependencies": [
+        "SQ-EXPR",
+        "SQ-LOCAL",
+        "SQ-ORACLE"
+      ],
+      "contracts": [
+        "QUERY",
+        "EXPR",
+        "ARCH",
+        "API"
+      ],
+      "features": [
+        "select",
+        "shape",
+        "join",
+        "path",
+        "semi",
+        "subquery",
+        "values",
+        "cte",
+        "compound",
+        "bag",
+        "grouping",
+        "postwindow",
+        "ordering",
+        "seek",
+        "ties",
+        "nested",
+        "apply",
+        "locking"
+      ],
+      "vectors": [
+        "V-JOIN",
+        "V-SEMI",
+        "V-SUBQUERY",
+        "V-CTE",
+        "V-COMPOUND",
+        "V-BAG",
+        "V-POSTWINDOW",
+        "V-ORDERING",
+        "V-SEEK",
+        "V-TIES",
+        "V-NESTED"
+      ],
+      "write_scopes": [
+        "src/Kx.Sqlite/Select/",
+        "src/Kx.Sqlite/Relations/",
+        "tests/Kx.Sqlite.Tests/Select/",
+        "eng/sqlite/suites/select/",
+        "tests/sqlite/surface/bindings/SQ-SELECT.json",
+        "tests/sqlite/corpus/SQ-SELECT/"
+      ],
+      "validation": [
+        "oracle"
+      ],
+      "command": "python3 eng/sqlite/verify.py --suite select"
+    },
+    {
+      "id": "SQ-DML",
+      "title": "Implement mutations, conflict behavior and returned records",
+      "packet": "docs/sqlite/tasks/SQ-DML.md",
+      "start_dependencies": [
+        "SQ-API"
+      ],
+      "acceptance_dependencies": [
+        "SQ-EXPR",
+        "SQ-SELECT",
+        "SQ-LOCAL",
+        "SQ-ORACLE"
+      ],
+      "contracts": [
+        "DML",
+        "QUERY",
+        "MAP",
+        "TX"
+      ],
+      "features": [
+        "insert",
+        "insertselect",
+        "upsert",
+        "conflict",
+        "duplicate",
+        "update",
+        "delete",
+        "limited",
+        "returning"
+      ],
+      "vectors": [
+        "V-INSERTSELECT",
+        "V-UPSERT",
+        "V-RETURNING",
+        "V-UPDATE",
+        "V-DELETE",
+        "V-LIMITED"
+      ],
+      "write_scopes": [
+        "src/Kx.Sqlite/Mutations/",
+        "tests/Kx.Sqlite.Tests/Dml/",
+        "eng/sqlite/suites/dml/",
+        "tests/sqlite/surface/bindings/SQ-DML.json",
+        "tests/sqlite/corpus/SQ-DML/"
+      ],
+      "validation": [
+        "oracle"
+      ],
+      "command": "python3 eng/sqlite/verify.py --suite dml"
+    },
+    {
+      "id": "SQ-DDL",
+      "title": "Implement SQLite schema, maintenance and extension statements",
+      "packet": "docs/sqlite/tasks/SQ-DDL.md",
+      "start_dependencies": [
+        "SQ-API"
+      ],
+      "acceptance_dependencies": [
+        "SQ-EXPR",
+        "SQ-SELECT",
+        "SQ-LOCAL",
+        "SQ-SCHEMA"
+      ],
+      "contracts": [
+        "DDL",
+        "GEN",
+        "QUERY"
+      ],
+      "features": [
+        "create",
+        "index",
+        "schema",
+        "alter",
+        "virtual",
+        "temp",
+        "attach",
+        "maintenance",
+        "pragma",
+        "extension"
+      ],
+      "vectors": [
+        "V-CREATE",
+        "V-SCHEMA"
+      ],
+      "write_scopes": [
+        "src/Kx.Sqlite/Schema/",
+        "tests/Kx.Sqlite.Tests/Ddl/",
+        "eng/sqlite/suites/ddl/",
+        "tests/sqlite/surface/bindings/SQ-DDL.json",
+        "tests/sqlite/corpus/SQ-DDL/"
+      ],
+      "validation": [
+        "oracle"
+      ],
+      "command": "python3 eng/sqlite/verify.py --suite ddl"
+    },
+    {
+      "id": "SQ-PARSER",
+      "title": "Parse SQL, templates and custom query parts",
+      "packet": "docs/sqlite/tasks/SQ-PARSER.md",
+      "start_dependencies": [
+        "SQ-CORE"
+      ],
+      "acceptance_dependencies": [
+        "SQ-EXPR",
+        "SQ-SELECT",
+        "SQ-DML",
+        "SQ-DDL",
+        "SQ-MODEL"
+      ],
+      "contracts": [
+        "SERV",
+        "ARCH",
+        "EXPR",
+        "DDL"
+      ],
+      "features": [
+        "parser",
+        "templates"
+      ],
+      "vectors": [
+        "V-TEMPLATES"
+      ],
+      "write_scopes": [
+        "src/Kx.Sqlite/Parsing/",
+        "src/Kx.Sqlite/Templates/",
+        "tests/Kx.Sqlite.Tests/Parser/",
+        "eng/sqlite/suites/parser/",
+        "tests/sqlite/surface/bindings/SQ-PARSER.json",
+        "tests/sqlite/corpus/SQ-PARSER/"
+      ],
+      "validation": [
+        "oracle"
+      ],
+      "command": "python3 eng/sqlite/verify.py --suite parser"
+    },
+    {
+      "id": "SQ-MAPPING",
+      "title": "Map results and implement record lifecycle operations",
+      "packet": "docs/sqlite/tasks/SQ-MAPPING.md",
+      "start_dependencies": [
+        "SQ-API"
+      ],
+      "acceptance_dependencies": [
+        "SQ-DML",
+        "SQ-LOCAL",
+        "SQ-MODEL"
+      ],
+      "contracts": [
+        "MAP",
+        "API",
+        "TX"
+      ],
+      "features": [
+        "fetch",
+        "project",
+        "stream",
+        "active"
+      ],
+      "vectors": [],
+      "write_scopes": [
+        "src/Kx.Sqlite/Mapping/",
+        "src/Kx.Sqlite/Records/",
+        "tests/Kx.Sqlite.Tests/Mapping/",
+        "eng/sqlite/suites/mapping/",
+        "tests/sqlite/surface/bindings/SQ-MAPPING.json",
+        "tests/sqlite/corpus/SQ-MAPPING/"
+      ],
+      "validation": [
+        "consumer",
+        "oracle"
+      ],
+      "command": "python3 eng/sqlite/verify.py --suite mapping"
+    },
+    {
+      "id": "SQ-GEN",
+      "title": "Emit incremental schema types, analyzers and AOT readers",
+      "packet": "docs/sqlite/tasks/SQ-GEN.md",
+      "start_dependencies": [
+        "SQ-SCHEMA",
+        "SQ-API"
+      ],
+      "acceptance_dependencies": [
+        "SQ-MAPPING"
+      ],
+      "contracts": [
+        "GEN",
+        "MAP",
+        "API"
+      ],
+      "features": [
+        "generator",
+        "aot"
+      ],
+      "vectors": [],
+      "write_scopes": [
+        "src/Kx.Sqlite.Generator/Generation/",
+        "src/Kx.Sqlite.Generator/Analysis/",
+        "tests/sqlite/generator/",
+        "tests/Kx.Sqlite.Tests/Gen/",
+        "eng/sqlite/suites/gen/",
+        "tests/sqlite/surface/bindings/SQ-GEN.json",
+        "tests/sqlite/corpus/SQ-GEN/"
+      ],
+      "validation": [
+        "consumer"
+      ],
+      "command": "python3 eng/sqlite/verify.py --suite gen"
+    },
+    {
+      "id": "SQ-TX",
+      "title": "Compose transaction scopes, result callbacks and batch APIs",
+      "packet": "docs/sqlite/tasks/SQ-TX.md",
+      "start_dependencies": [
+        "SQ-CORE"
+      ],
+      "acceptance_dependencies": [
+        "SQ-LOCAL",
+        "SQ-D1",
+        "SQ-DO",
+        "SQ-DML",
+        "SQ-MAPPING"
+      ],
+      "contracts": [
+        "TX",
+        "LOCAL",
+        "CF"
+      ],
+      "features": [
+        "transaction",
+        "savepoint",
+        "control",
+        "batch",
+        "isolation"
+      ],
+      "vectors": [
+        "V-SAVEPOINT",
+        "V-TRANSACTION"
+      ],
+      "write_scopes": [
+        "src/Kx.Sqlite/Transactions/",
+        "tests/sqlite/transactions/",
+        "tests/Kx.Sqlite.Tests/Tx/",
+        "eng/sqlite/suites/tx/",
+        "tests/sqlite/surface/bindings/SQ-TX.json",
+        "tests/sqlite/corpus/SQ-TX/"
+      ],
+      "validation": [
+        "wrangler",
+        "oracle"
+      ],
+      "command": "python3 eng/sqlite/verify.py --suite tx"
+    },
+    {
+      "id": "SQ-SERVICES",
+      "title": "Implement loader, formats, metadata and migration operations",
+      "packet": "docs/sqlite/tasks/SQ-SERVICES.md",
+      "start_dependencies": [
+        "SQ-MODEL"
+      ],
+      "acceptance_dependencies": [
+        "SQ-PARSER",
+        "SQ-TX",
+        "SQ-GEN",
+        "SQ-DDL"
+      ],
+      "contracts": [
+        "SERV",
+        "MAP",
+        "GEN",
+        "DDL"
+      ],
+      "features": [
+        "loader",
+        "formats",
+        "meta"
+      ],
+      "vectors": [],
+      "write_scopes": [
+        "src/Kx.Sqlite/Services/",
+        "tests/Kx.Sqlite.Tests/Services/",
+        "eng/sqlite/suites/services/",
+        "tests/sqlite/surface/bindings/SQ-SERVICES.json",
+        "tests/sqlite/corpus/SQ-SERVICES/"
+      ],
+      "validation": [
+        "oracle",
+        "consumer"
+      ],
+      "command": "python3 eng/sqlite/verify.py --suite services"
+    },
+    {
+      "id": "SQ-CONSUMER",
+      "title": "Qualify real consumers, schema drift and NativeAOT",
+      "packet": "docs/sqlite/tasks/SQ-CONSUMER.md",
+      "start_dependencies": [
+        "SQ-SCHEMA",
+        "SQ-API"
+      ],
+      "acceptance_dependencies": [
+        "SQ-GEN",
+        "SQ-MAPPING",
+        "SQ-TX",
+        "SQ-PACKAGE"
+      ],
+      "contracts": [
+        "API",
+        "GEN",
+        "MAP",
+        "LOCAL"
+      ],
+      "features": [],
+      "vectors": [],
+      "write_scopes": [
+        "tests/sqlite/consumer/",
+        "tests/sqlite/native/",
+        "tests/Kx.Sqlite.Tests/Consumer/",
+        "eng/sqlite/suites/consumer/",
+        "tests/sqlite/surface/bindings/SQ-CONSUMER.json",
+        "tests/sqlite/corpus/SQ-CONSUMER/"
+      ],
+      "validation": [
+        "consumer"
+      ],
+      "command": "python3 eng/sqlite/verify.py --suite consumer"
+    },
+    {
+      "id": "SQ-WORKER",
+      "title": "Exercise both Cloudflare bindings through the packaged AOT Worker",
+      "packet": "docs/sqlite/tasks/SQ-WORKER.md",
+      "start_dependencies": [
+        "SQ-BRIDGE",
+        "SQ-ORACLE"
+      ],
+      "acceptance_dependencies": [
+        "SQ-D1",
+        "SQ-DO",
+        "SQ-TX",
+        "SQ-GEN",
+        "SQ-SELECT",
+        "SQ-PACKAGE",
+        "SQ-CONSUMER",
+        "SQ-DIFF"
+      ],
+      "contracts": [
+        "CF",
+        "TX",
+        "GEN",
+        "MAP"
+      ],
+      "features": [],
+      "vectors": [],
+      "write_scopes": [
+        "tests/sqlite/worker/",
+        "tests/sqlite/wrangler/",
+        "tests/Kx.Sqlite.Tests/Worker/",
+        "eng/sqlite/suites/worker/",
+        "tests/sqlite/surface/bindings/SQ-WORKER.json",
+        "tests/sqlite/corpus/SQ-WORKER/"
+      ],
+      "validation": [
+        "wrangler"
+      ],
+      "command": "python3 eng/sqlite/verify.py --suite wrangler"
+    },
+    {
+      "id": "SQ-PACKAGE",
+      "title": "Rehearse package consumption and asset selection",
+      "packet": "docs/sqlite/tasks/SQ-PACKAGE.md",
+      "start_dependencies": [
+        "SQ-BUILD"
+      ],
+      "acceptance_dependencies": [
+        "SQ-SERVICES",
+        "SQ-D1",
+        "SQ-DO"
+      ],
+      "contracts": [
+        "ARCH",
+        "GEN",
+        "CF",
+        "LOCAL"
+      ],
+      "features": [],
+      "vectors": [],
+      "write_scopes": [
+        ".github/workflows/sqlite-pack.yml",
+        ".github/ci/sqlite-pack/",
+        "README.md",
+        "tests/consumers/Kx.Sqlite.cs",
+        "tests/consumers/Kx.Sqlite.Local.cs",
+        "tests/consumers/Kx.Sqlite.Cloudflare.cs",
+        "tests/consumers/Kx.Sqlite.Tool.cs",
+        "eng/sqlite/package/",
+        "src/Kx.Sqlite/README.md",
+        "src/Kx.Sqlite.Local/README.md",
+        "src/Kx.Sqlite.Cloudflare/README.md",
+        "src/Kx.Sqlite.Tool/README.md",
+        "tests/Kx.Sqlite.Tests/Package/",
+        "eng/sqlite/suites/package/",
+        "tests/sqlite/surface/bindings/SQ-PACKAGE.json",
+        "tests/sqlite/corpus/SQ-PACKAGE/"
+      ],
+      "validation": [
+        "consumer",
+        "wrangler"
+      ],
+      "command": "python3 eng/sqlite/verify.py --suite package"
+    },
+    {
+      "id": "SQ-DIFF",
+      "title": "Differentially test generated complex compositions",
+      "packet": "docs/sqlite/tasks/SQ-DIFF.md",
+      "start_dependencies": [
+        "SQ-ORACLE",
+        "SQ-CORE"
+      ],
+      "acceptance_dependencies": [
+        "SQ-SERVICES",
+        "SQ-TX",
+        "SQ-SELECT",
+        "SQ-PACKAGE"
+      ],
+      "contracts": [
+        "QUERY",
+        "EXPR",
+        "DML",
+        "DDL",
+        "MAP"
+      ],
+      "features": [],
+      "vectors": [],
+      "write_scopes": [
+        "tests/sqlite/differential/",
+        "tests/sqlite/corpus/compositions/",
+        "tests/Kx.Sqlite.Tests/Diff/",
+        "eng/sqlite/suites/diff/",
+        "tests/sqlite/surface/bindings/SQ-DIFF.json",
+        "tests/sqlite/corpus/SQ-DIFF/"
+      ],
+      "validation": [
+        "oracle"
+      ],
+      "command": "python3 eng/sqlite/verify.py --suite differential"
+    },
+    {
+      "id": "SQ-ACCEPT",
+      "title": "Reconcile all evidence and close the SQLite parity ledger",
+      "packet": "docs/sqlite/tasks/SQ-ACCEPT.md",
+      "start_dependencies": [
+        "SQ-CI",
+        "SQ-SURFACE"
+      ],
+      "acceptance_dependencies": [
+        "SQ-CONSUMER",
+        "SQ-WORKER",
+        "SQ-DIFF"
+      ],
+      "contracts": [
+        "SCOPE",
+        "ARCH",
+        "API",
+        "QUERY",
+        "EXPR",
+        "DML",
+        "DDL",
+        "GEN",
+        "MAP",
+        "LOCAL",
+        "CF",
+        "TX",
+        "SERV"
+      ],
+      "features": [],
+      "vectors": [],
+      "write_scopes": [
+        "eng/sqlite/accept/",
+        "tests/sqlite/accept/",
+        "tests/Kx.Sqlite.Tests/Accept/",
+        "eng/sqlite/suites/accept/",
+        "tests/sqlite/surface/bindings/SQ-ACCEPT.json",
+        "tests/sqlite/corpus/SQ-ACCEPT/"
+      ],
+      "validation": [
+        "surface",
+        "oracle",
+        "consumer",
+        "wrangler"
+      ],
+      "command": "python3 eng/sqlite/verify.py --suite accept"
+    }
+  ]
+}
