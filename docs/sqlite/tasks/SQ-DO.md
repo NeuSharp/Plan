@@ -1,19 +1,19 @@
 # SQ-DO · Execute object-local commands and callback transactions
 
-Design commit `98f0b7876532362b132cc12b0acb64f40df80789`
+Design commit `27e69111ccb108d48d5b69e37b7b8e5b9f190861`
 
-Start dependencies `SQ-CORE, SQ-BRIDGE`
+Start dependencies `SQ-CORE, SQ-PORTS`
 
-Additional acceptance dependencies `SQ-CI`
+Additional acceptance dependencies `SQ-CI, SQ-BRIDGE`
 
 ## Inputs
 
-- [CF revision 4](https://github.com/NeuSharp/Design/blob/98f0b7876532362b132cc12b0acb64f40df80789/docs/sqlite/runtime/cloudflare.md)
-- [TX revision 3](https://github.com/NeuSharp/Design/blob/98f0b7876532362b132cc12b0acb64f40df80789/docs/sqlite/runtime/transactions.md)
-- [MAP revision 3](https://github.com/NeuSharp/Design/blob/98f0b7876532362b132cc12b0acb64f40df80789/docs/sqlite/api/mapping.md)
-- [NUKE revision 1](https://github.com/NeuSharp/Design/blob/98f0b7876532362b132cc12b0acb64f40df80789/docs/sqlite/contracts/nuke.md)
-- [VERIFY revision 1](https://github.com/NeuSharp/Design/blob/98f0b7876532362b132cc12b0acb64f40df80789/docs/sqlite/contracts/local-verification.md)
-- [QUAL revision 1](https://github.com/NeuSharp/Design/blob/98f0b7876532362b132cc12b0acb64f40df80789/docs/sqlite/contracts/qualifications.md)
+- [CF revision 5](https://github.com/NeuSharp/Design/blob/27e69111ccb108d48d5b69e37b7b8e5b9f190861/docs/sqlite/runtime/cloudflare.md)
+- [TX revision 3](https://github.com/NeuSharp/Design/blob/27e69111ccb108d48d5b69e37b7b8e5b9f190861/docs/sqlite/runtime/transactions.md)
+- [MAP revision 3](https://github.com/NeuSharp/Design/blob/27e69111ccb108d48d5b69e37b7b8e5b9f190861/docs/sqlite/api/mapping.md)
+- [NUKE revision 2](https://github.com/NeuSharp/Design/blob/27e69111ccb108d48d5b69e37b7b8e5b9f190861/docs/sqlite/contracts/nuke.md)
+- [VERIFY revision 2](https://github.com/NeuSharp/Design/blob/27e69111ccb108d48d5b69e37b7b8e5b9f190861/docs/sqlite/contracts/local-verification.md)
+- [QUAL revision 1](https://github.com/NeuSharp/Design/blob/27e69111ccb108d48d5b69e37b7b8e5b9f190861/docs/sqlite/contracts/qualifications.md)
 
 Read the [execution rules](../README.md) and [product CI contract](../product-ci.md). Apply [wrangler](../acceptance/wrangler.md).
 
@@ -41,10 +41,11 @@ Run BC01–BC06 and BC08, the 38 object trajectories and stable versus varying t
 
 ## Implementation sequence
 
-1. Bind CloudflareContexts.DurableObject to one SQLite-backed object context. Consume raw SQL cursors by ordinal, preserve changes and resource counters and forbid cursor escape across an await. Validate capability-specific statement and function limits.
-2. Implement provider callbacks for transactionSync and separately qualified async storage.transaction. Keep fresh handles per nesting level. Reject mixed or unsupported nesting before executing the inner delegate. Preserve escaping exceptions until the storage API has rolled back.
-3. Execute committed, failed, nested and awaited cases against A and verify persistence via a second request. Repeat against B to prove isolation. Include a write followed by a throwing managed reader delegate (the real mapping failure is repeated in SQ-TX), a nested commit with outer failure and a key violation.
-4. Run standalone OR FAIL and a failed transaction separately. From a second request after restarting the Worker inspect the same object and a control ID. Force callback suspension and verify the active token cannot cross scopes.
+1. In the Durable directory of `Kx.Sqlite.Cloudflare`, contribute `CloudflareContexts.DurableObject(IDurableSqlStorage storage)` to the public static partial class shared with SQ-D1. Return a `DslContext` borrowing one object's storage. Reference only core and `Kx.Cloudflare.Abstractions`. Run one unchanged executor against both [SQ-PORTS](SQ-PORTS.md) doubles while SQ-BRIDGE develops the adapter. Compare SQL, bind order, tagged results, failures and disposal counts. Reject expired leases and missing capabilities before storage access.
+2. Validate host limits, consume `IDurableSqlCursor` by ordinal, copy retained cells, collect counters after exhaustion and dispose before suspending. A late cursor fault must propagate without returning partial rows. Read direct changes on the same lease. Map `CloudflareFailure` to the SQL stage, category and outcome. Never depend on a JS cursor, SDK handle or Wasm callback token here.
+3. Use `TransactionSync` and `TransactionAsync` as distinct storage capabilities. Issue a fresh SQL scope per nesting level. Exercise sync/sync, async/sync and qualified async/async. Reject a sync outer with async inner before invoking the inner delegate. Propagate managed failures through the closure and preserve the original exception after rollback. Keep host callback dispatch and token cleanup with SQ-BRIDGE.
+4. Once SQ-BRIDGE passes, stage this packet's `tests/sqlite/durable/` cases in the [source-sql fixture](../acceptance/wrangler.md#stage-the-bridge-fixture). Execute committed, failed, nested and awaited cases against A and verify persistence via a second request. Repeat against B to prove isolation. Include a write followed by a throwing managed reader delegate (the real mapping failure is repeated in SQ-TX), a nested commit with outer failure and a key violation.
+5. Run standalone OR FAIL and a failed transaction separately. From a second request after restarting the Worker inspect the same object and a control ID. Force callback suspension and reject a stale, late or cross-object callback. Supply the same descriptors and expected effects for packaged W05, W06, W07 and W10.
 
 ## Required behavior
 

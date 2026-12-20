@@ -11,8 +11,8 @@
     "project": "eng/Kx.Build",
     "suite_target": "VerifySqlite"
   },
-  "design_commit": "98f0b7876532362b132cc12b0acb64f40df80789",
-  "inputs_sha256": "9dc8a55f81b7ae0c2cbe3a616aea27e1317c54e73f9f4dcad47c6c538e71c2d3",
+  "design_commit": "27e69111ccb108d48d5b69e37b7b8e5b9f190861",
+  "inputs_sha256": "26b96a31aed9bbc30065a9233d8743d30076ffb242cfd8849ce254ce65f3b939",
   "nodes": [
     {
       "id": "SQ-BUILD",
@@ -54,7 +54,11 @@
         "src/Kx.Sqlite.Cloudflare/packages.lock.json",
         "Directory.Build.targets",
         "eng/Kx.Build/Sqlite/Suites/build/",
-        "eng/Kx.Build.Tests/Sqlite/build/"
+        "eng/Kx.Build.Tests/Sqlite/build/",
+        "src/Kx.Cloudflare.Abstractions/Kx.Cloudflare.Abstractions.csproj",
+        "src/Kx.Cloudflare.Abstractions/packages.lock.json",
+        "src/Kx.Cloudflare.SharpFlare/Kx.Cloudflare.SharpFlare.csproj",
+        "src/Kx.Cloudflare.SharpFlare/packages.lock.json"
       ],
       "validation": [
         "consumer"
@@ -267,11 +271,45 @@
       ]
     },
     {
+      "id": "SQ-PORTS",
+      "title": "Define the portable Cloudflare database ports",
+      "packet": "docs/sqlite/tasks/SQ-PORTS.md",
+      "start_dependencies": [
+        "SQ-BUILD"
+      ],
+      "acceptance_dependencies": [
+        "SQ-CI"
+      ],
+      "contracts": [
+        "CF",
+        "ARCH",
+        "TX",
+        "NUKE",
+        "VERIFY",
+        "QUAL"
+      ],
+      "features": [],
+      "vectors": [],
+      "write_scopes": [
+        "src/Kx.Cloudflare.Abstractions/Bindings/",
+        "tests/Kx.Sqlite.Tests/Ports/",
+        "tests/sqlite/surface/bindings/SQ-PORTS.json",
+        "tests/sqlite/corpus/SQ-PORTS/",
+        "eng/Kx.Build/Sqlite/Suites/ports/",
+        "eng/Kx.Build.Tests/Sqlite/ports/"
+      ],
+      "validation": [
+        "consumer"
+      ],
+      "command": "dotnet run --project eng/Kx.Build -- VerifySqlite --suite ports",
+      "edges": []
+    },
+    {
       "id": "SQ-BRIDGE",
       "title": "Qualify the SharpFlare and workerd interop boundary",
       "packet": "docs/sqlite/tasks/SQ-BRIDGE.md",
       "start_dependencies": [
-        "SQ-BUILD"
+        "SQ-PORTS"
       ],
       "acceptance_dependencies": [
         "SQ-CI"
@@ -292,8 +330,9 @@
         "V-TRANSPORT"
       ],
       "write_scopes": [
-        "src/Kx.Sqlite.Cloudflare/Bridge/",
-        "src/Kx.Sqlite.Cloudflare/buildTransitive/",
+        "src/Kx.Cloudflare.SharpFlare/Bindings/",
+        "src/Kx.Cloudflare.SharpFlare/Bridge/",
+        "src/Kx.Cloudflare.SharpFlare/buildTransitive/",
         "tests/sqlite/bridge/",
         "tests/Kx.Sqlite.Tests/Bridge/",
         "tests/sqlite/surface/bindings/SQ-BRIDGE.json",
@@ -441,10 +480,11 @@
       "packet": "docs/sqlite/tasks/SQ-D1.md",
       "start_dependencies": [
         "SQ-CORE",
-        "SQ-BRIDGE"
+        "SQ-PORTS"
       ],
       "acceptance_dependencies": [
-        "SQ-CI"
+        "SQ-CI",
+        "SQ-BRIDGE"
       ],
       "contracts": [
         "CF",
@@ -480,10 +520,11 @@
       "packet": "docs/sqlite/tasks/SQ-DO.md",
       "start_dependencies": [
         "SQ-CORE",
-        "SQ-BRIDGE"
+        "SQ-PORTS"
       ],
       "acceptance_dependencies": [
-        "SQ-CI"
+        "SQ-CI",
+        "SQ-BRIDGE"
       ],
       "contracts": [
         "CF",
@@ -1149,7 +1190,9 @@
         "tests/sqlite/corpus/SQ-PACKAGE/",
         "eng/Kx.Build/Sqlite/Packaging/",
         "eng/Kx.Build/Sqlite/Suites/package/",
-        "eng/Kx.Build.Tests/Sqlite/package/"
+        "eng/Kx.Build.Tests/Sqlite/package/",
+        "tests/consumers/Kx.Cloudflare.Abstractions.cs",
+        "tests/consumers/Kx.Cloudflare.SharpFlare.cs"
       ],
       "validation": [
         "consumer",

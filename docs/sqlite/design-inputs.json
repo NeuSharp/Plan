@@ -3,19 +3,19 @@
   "repository": "NeuSharp/Design",
   "branch": "sqlite",
   "state": "candidate",
-  "commit": "98f0b7876532362b132cc12b0acb64f40df80789",
+  "commit": "27e69111ccb108d48d5b69e37b7b8e5b9f190861",
   "contracts": [
     {
       "id": "ARCH",
-      "revision": 4,
+      "revision": 5,
       "path": "docs/sqlite/contracts/architecture.md",
-      "sha256": "6da3fab69889b164a9a708d037d25963eb1a9e2603e356deeb7525b2136b9a54"
+      "sha256": "01a1caa03a0b61a55e4604f1a789ad90f2e1b2e6ba5958d22f2b4bad3f249098"
     },
     {
       "id": "NUKE",
-      "revision": 1,
+      "revision": 2,
       "path": "docs/sqlite/contracts/nuke.md",
-      "sha256": "729c55a81b7f4be73e63005dd4cea97d0912b9a9e476a427bb26cf28ee912967"
+      "sha256": "8bd217da75e40a26de75efb8b4ac8c3fdfe4d5617ac44ba178783ac08b9fcfe3"
     },
     {
       "id": "API",
@@ -73,9 +73,9 @@
     },
     {
       "id": "CF",
-      "revision": 4,
+      "revision": 5,
       "path": "docs/sqlite/runtime/cloudflare.md",
-      "sha256": "1c7d4adc5e7c9b04369af664f27a4e9fd34f816589c8309aca9da5d959b2e3ab"
+      "sha256": "a201c63201b97813e09b192c10d6f8aa2d00f871d6a1b2c290acefd938899aa9"
     },
     {
       "id": "TX",
@@ -91,9 +91,9 @@
     },
     {
       "id": "VERIFY",
-      "revision": 1,
+      "revision": 2,
       "path": "docs/sqlite/contracts/local-verification.md",
-      "sha256": "f4b3dfa9d2fd74436f24a309eab2fd2f925ce8496ffdc354821e6c2f0918eb2c"
+      "sha256": "45b21f3bb155673211da1457b7e610bbb362196eb0e5a4aee95527cd0f78d782"
     },
     {
       "id": "QUAL",
@@ -125,23 +125,28 @@
     },
     {
       "path": "docs/sqlite/contracts/experiments.tsv",
-      "rows": 126,
-      "sha256": "289f3f7beb1b80c59ea62bd8533b65b15dbe4f0c43289c456bebbe7b9b2273f2"
+      "rows": 127,
+      "sha256": "2701f59fed43c081f2b47a4f1c5308b256868c31ab300f2a4313bc09997e523b"
     },
     {
       "path": "docs/sqlite/contracts/qualifications.tsv",
       "rows": 64,
       "sha256": "0e37f40bca5894134428f8fd4b8d4c942b30fb69798f179a106a142eff5a9b18"
+    },
+    {
+      "path": "docs/sqlite/contracts/projects.tsv",
+      "rows": 7,
+      "sha256": "24e28cb9162a3dff65d156cc31f113e16f0ff923d8f068133c6fc15cf54f8b0d"
     }
   ],
   "files": [
     {
       "path": "docs/sqlite/contracts/index.json",
-      "sha256": "f9ce6f25e234bbaa9e86929fc45c37840d559e6cb6e6a2e8fa88862e6c47f164"
+      "sha256": "18b85652cbcfb91d602a9507ee0d075a0fc31d03ee768b8e73ab088defd9d20a"
     },
     {
       "path": "docs/sqlite/README.md",
-      "sha256": "6d89b8ccb9fc6098b013a8644f55006ee172a2510cf64ecaccf42c0fd589948d"
+      "sha256": "cb7bf3b693be15ab31f9e330d83f17ccd56426e600d6a78aa9f20657004069a0"
     },
     {
       "path": "eng/surface/inventory.py",

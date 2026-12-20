@@ -1,10 +1,12 @@
 # NeuSharp Plan · SQLite
 
-[Implementation runbook](docs/sqlite/README.md) · [Current phase](CURRENT-PHASE.md) · [Evidence and handoff](ledger/evidence/sqlite/handoff.md) · [Pinned Design](https://github.com/NeuSharp/Design/tree/98f0b7876532362b132cc12b0acb64f40df80789/docs/sqlite)
+[Implementation runbook](docs/sqlite/README.md) · [Current phase](CURRENT-PHASE.md) · [Evidence and handoff](ledger/evidence/sqlite/handoff.md) · [Pinned Design](https://github.com/NeuSharp/Design/tree/27e69111ccb108d48d5b69e37b7b8e5b9f190861/docs/sqlite)
 
 Plan a C# SQLite library with the jOOQ query experience on SharpFlare D1, SQLite Durable Objects and local SQLite. **Kx.Sqlite** is the proposed name. This repository contains research, implementation instructions, test controls and Python document CI. The [Kx sqlite branch](https://github.com/NeuSharp/Kx/tree/sqlite) is the implementation base. The proposed SQLite suites extend its existing NUKE build. This PR only changes the plan and its Python validation. Review this branch against `sqlite`.
 
 ## 从这里开始
+
+本轮把 `Kx.Cloudflare` 分成独立的抽象包和 SharpFlare 实现包，只交付 SQLite 所需的接口。新增 [SQ-PORTS](docs/sqlite/tasks/SQ-PORTS.md)，共 27 条任务。其验收后，底层适配与上层 SQL 执行器可以并行。WebSocket 仅记录未来接入的可行性，待 Java 版本成熟后再单独规划 SignalR。
 
 先看[全本地执行规程](docs/sqlite/acceptance/local.md)。下方命令以 SQ-SELECT 为例，替换成派发的任务 ID，就能查看本任务的对照、输入、断言、宿主分支和验收命令。实际部署与线上观测留给后续阶段。
 

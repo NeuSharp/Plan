@@ -1,6 +1,6 @@
 # SQ-CONSUMER · Qualify real consumers, schema drift and NativeAOT
 
-Design commit `98f0b7876532362b132cc12b0acb64f40df80789`
+Design commit `27e69111ccb108d48d5b69e37b7b8e5b9f190861`
 
 Start dependencies `SQ-SCHEMA, SQ-API`
 
@@ -8,13 +8,13 @@ Additional acceptance dependencies `SQ-GEN, SQ-MAPPING, SQ-TX, SQ-PACKAGE`
 
 ## Inputs
 
-- [API revision 3](https://github.com/NeuSharp/Design/blob/98f0b7876532362b132cc12b0acb64f40df80789/docs/sqlite/api/csharp.md)
-- [GEN revision 3](https://github.com/NeuSharp/Design/blob/98f0b7876532362b132cc12b0acb64f40df80789/docs/sqlite/api/codegen.md)
-- [MAP revision 3](https://github.com/NeuSharp/Design/blob/98f0b7876532362b132cc12b0acb64f40df80789/docs/sqlite/api/mapping.md)
-- [LOCAL revision 3](https://github.com/NeuSharp/Design/blob/98f0b7876532362b132cc12b0acb64f40df80789/docs/sqlite/runtime/local.md)
-- [NUKE revision 1](https://github.com/NeuSharp/Design/blob/98f0b7876532362b132cc12b0acb64f40df80789/docs/sqlite/contracts/nuke.md)
-- [VERIFY revision 1](https://github.com/NeuSharp/Design/blob/98f0b7876532362b132cc12b0acb64f40df80789/docs/sqlite/contracts/local-verification.md)
-- [QUAL revision 1](https://github.com/NeuSharp/Design/blob/98f0b7876532362b132cc12b0acb64f40df80789/docs/sqlite/contracts/qualifications.md)
+- [API revision 3](https://github.com/NeuSharp/Design/blob/27e69111ccb108d48d5b69e37b7b8e5b9f190861/docs/sqlite/api/csharp.md)
+- [GEN revision 3](https://github.com/NeuSharp/Design/blob/27e69111ccb108d48d5b69e37b7b8e5b9f190861/docs/sqlite/api/codegen.md)
+- [MAP revision 3](https://github.com/NeuSharp/Design/blob/27e69111ccb108d48d5b69e37b7b8e5b9f190861/docs/sqlite/api/mapping.md)
+- [LOCAL revision 3](https://github.com/NeuSharp/Design/blob/27e69111ccb108d48d5b69e37b7b8e5b9f190861/docs/sqlite/runtime/local.md)
+- [NUKE revision 2](https://github.com/NeuSharp/Design/blob/27e69111ccb108d48d5b69e37b7b8e5b9f190861/docs/sqlite/contracts/nuke.md)
+- [VERIFY revision 2](https://github.com/NeuSharp/Design/blob/27e69111ccb108d48d5b69e37b7b8e5b9f190861/docs/sqlite/contracts/local-verification.md)
+- [QUAL revision 1](https://github.com/NeuSharp/Design/blob/27e69111ccb108d48d5b69e37b7b8e5b9f190861/docs/sqlite/contracts/qualifications.md)
 
 Read the [execution rules](../README.md) and [product CI contract](../product-ci.md). Apply [consumer](../acceptance/consumer.md).
 
@@ -42,10 +42,11 @@ Execute NC controls with the candidate on each assigned target. Compare clean, n
 
 ## Implementation sequence
 
-1. Implement the NUKE suite adapter in `eng/Kx.Build/Sqlite/Suites/consumer/`. Use the shared C# runner to verify the producer bundle and stage the Compile, Managed and Native `.csproj.in` templates as projects only outside the checkout. Restore candidates from the isolated feed using the reviewed locks.
-2. Bind positive and negative compile fixtures to surface IDs. Compile the positive witnesses on net10.0 and net11.0 with both C# 14 and 15. Check exact diagnostics on separate negative inputs. Verify nullable projections, aliases, type changes and deterministic schema output. Run the managed consumer and reconcile its observations with the named product tests in `tests/Kx.Sqlite.Tests/Consumer/`.
+1. Implement the NUKE suite adapter in `eng/Kx.Build/Sqlite/Suites/consumer/`. Use the shared C# runner to verify the producer bundle and stage the Compile, Managed and Native `.csproj.in` templates as projects only outside the checkout. Restore candidates from the isolated feed using the reviewed locks. Validate the complete six-package manifest for this exit. Resolve only the expected core, generator, local and tool assets for the consumer roles. Reject any transitive provider hook or guest asset in a local consumer.
+2. Bind positive and negative compile fixtures to surface IDs. Compile the positive witnesses on net10.0 and net11.0 with both C# 14 and 15. Check exact diagnostics on separate negative inputs. Verify nullable projections, aliases, type changes and deterministic schema output. Run the managed consumer and reconcile its observations with the named product tests in `tests/Kx.Sqlite.Tests/Consumer/`. In a separate copy of the compile fixture apply the [assembly boundary probe](../acceptance/consumer.md#prove-the-assembly-boundary) to the same generated queries. Use its own lock and managed doubles with a direct reference to core and `Kx.Sqlite.Cloudflare`. Require one transitive Abstractions assembly and no provider package.
 3. Publish the separate Native AOT consumer in Release on each required host RID and run the executable outside the source tree. Check dynamic-code status, generated DTOs, ordered bindings, duplicate labels, BLOBs, savepoints and rollback. Compare against managed results on the same provider and the independent expected values.
 4. In `eng/Kx.Build.Tests/Sqlite/consumer/` exercise the adapter's rejection of stale inputs, missing evidence and incomplete compiler output. Fail missing native assets, new managed AOT warnings, reflection fallback, stale analyzer load or an accidental project reference. Run a bad-package control in a separate cache.
+5. Expose the same compile, managed and linux-x64 native checks to SQ-CI's independent [portable proof](../product-ci.md#portable-proof). Use the private five-pair feed in that mode. Stage the same query sources without platform types. Compare observations across portable and integrated runs on the same source revision while retaining distinct package identities. Reject a portable-only manifest for this packet's exit or the Worker join.
 
 ## Exit
 

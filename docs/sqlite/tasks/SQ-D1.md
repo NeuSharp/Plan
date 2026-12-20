@@ -1,19 +1,19 @@
 # SQ-D1 · Execute prepared commands, atomic batches and sessions on D1
 
-Design commit `98f0b7876532362b132cc12b0acb64f40df80789`
+Design commit `27e69111ccb108d48d5b69e37b7b8e5b9f190861`
 
-Start dependencies `SQ-CORE, SQ-BRIDGE`
+Start dependencies `SQ-CORE, SQ-PORTS`
 
-Additional acceptance dependencies `SQ-CI`
+Additional acceptance dependencies `SQ-CI, SQ-BRIDGE`
 
 ## Inputs
 
-- [CF revision 4](https://github.com/NeuSharp/Design/blob/98f0b7876532362b132cc12b0acb64f40df80789/docs/sqlite/runtime/cloudflare.md)
-- [TX revision 3](https://github.com/NeuSharp/Design/blob/98f0b7876532362b132cc12b0acb64f40df80789/docs/sqlite/runtime/transactions.md)
-- [MAP revision 3](https://github.com/NeuSharp/Design/blob/98f0b7876532362b132cc12b0acb64f40df80789/docs/sqlite/api/mapping.md)
-- [NUKE revision 1](https://github.com/NeuSharp/Design/blob/98f0b7876532362b132cc12b0acb64f40df80789/docs/sqlite/contracts/nuke.md)
-- [VERIFY revision 1](https://github.com/NeuSharp/Design/blob/98f0b7876532362b132cc12b0acb64f40df80789/docs/sqlite/contracts/local-verification.md)
-- [QUAL revision 1](https://github.com/NeuSharp/Design/blob/98f0b7876532362b132cc12b0acb64f40df80789/docs/sqlite/contracts/qualifications.md)
+- [CF revision 5](https://github.com/NeuSharp/Design/blob/27e69111ccb108d48d5b69e37b7b8e5b9f190861/docs/sqlite/runtime/cloudflare.md)
+- [TX revision 3](https://github.com/NeuSharp/Design/blob/27e69111ccb108d48d5b69e37b7b8e5b9f190861/docs/sqlite/runtime/transactions.md)
+- [MAP revision 3](https://github.com/NeuSharp/Design/blob/27e69111ccb108d48d5b69e37b7b8e5b9f190861/docs/sqlite/api/mapping.md)
+- [NUKE revision 2](https://github.com/NeuSharp/Design/blob/27e69111ccb108d48d5b69e37b7b8e5b9f190861/docs/sqlite/contracts/nuke.md)
+- [VERIFY revision 2](https://github.com/NeuSharp/Design/blob/27e69111ccb108d48d5b69e37b7b8e5b9f190861/docs/sqlite/contracts/local-verification.md)
+- [QUAL revision 1](https://github.com/NeuSharp/Design/blob/27e69111ccb108d48d5b69e37b7b8e5b9f190861/docs/sqlite/contracts/qualifications.md)
 
 Read the [execution rules](../README.md) and [product CI contract](../product-ci.md). Apply [wrangler](../acceptance/wrangler.md).
 
@@ -41,10 +41,11 @@ Compare fixed, reuse, raw, rawreuse and batch. Execute BC01–BC07 and the 42 D1
 
 ## Implementation sequence
 
-1. Implement CloudflareContexts.D1 through bound prepared statements. Use the bridge for raw ordinal results and session affinity. Adapt integer, REAL, NULL and BLOB slots, bound SQL size and physical counts before dispatch. Keep reading and writing metadata distinct.
-2. Implement ordered session and database batches. Retain bookmarks only in the caller's session. Use direct changed counts for optimistic checks. Keep RETURNING results separate from changes and billing. Reject interactive callbacks and direct transaction statements before invoking the user.
-3. Run real Worker cases for duplicate aliases, trigger-inclusive metadata, 100/101 bind counts, duplicate-key rollback and post-failure reread. Confirm a session can see its own write and never infer transaction isolation from a bookmark.
-4. Check partial-write conflict policies against standalone D1, a session and an atomic batch. Re-read committed keys after every error. Reject settings the measured host cannot preserve. Test a failed reply without advancing the saved bookmark.
+1. In the D1 directory of `Kx.Sqlite.Cloudflare`, contribute `CloudflareContexts.D1(ID1Database database)` to the public static partial class shared with SQ-DO. Return a `DslContext` over an executor borrowing the port. Consume only core and `Kx.Cloudflare.Abstractions`. Work in parallel with SQ-BRIDGE. Run one unchanged executor against both [SQ-PORTS](SQ-PORTS.md) doubles. Compare SQL, bind order, tagged results, failures and disposal counts. Prove a missing capability, expired lease or illegal callback yields zero prepares, writes and user callbacks.
+2. Lower the immutable plan to typed cells and physical statements. Apply the integer and REAL markers, NULL and BLOB codecs, SQL byte and bind budgets before dispatch. Read raw results by ordinal. Map a `CloudflareFailure` to the SQL error and outcome with its actual stage. Never inspect an SDK handle or serialize a JS object in this project.
+3. Keep database and session commands on the exact `ID1Commands` owner. Rebind from the unbound statement. Dispose all derived statements after completion, then the unbound statement and any owned session. Retain bookmarks only in the caller's session. Use adjacent direct counts for optimistic checks. Keep RETURNING, changes and billing separate. Reject interactive callbacks and explicit transaction SQL before user code runs.
+4. Once SQ-BRIDGE passes, stage this packet's `tests/sqlite/d1/` cases in the [source-sql fixture](../acceptance/wrangler.md#stage-the-bridge-fixture). Keep SDK calls in the fixture's composition root. Run duplicate aliases, trigger-inclusive metadata, 100/101 bind counts, duplicate-key rollback and post-failure reread under Wrangler. Confirm a session can see its own write and never infer transaction isolation from a bookmark.
+5. Check partial-write conflict policies against standalone D1, a session and an atomic batch. Re-read committed keys after every error. Reject settings the measured host cannot preserve. Test a failed reply without advancing the saved bookmark. Supply the same descriptors and expected effects for packaged W03, W04, W07 and W10.
 
 ## Required behavior
 

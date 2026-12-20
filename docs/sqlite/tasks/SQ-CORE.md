@@ -1,6 +1,6 @@
 # SQ-CORE · Implement the immutable query model and SQLite compiler
 
-Design commit `98f0b7876532362b132cc12b0acb64f40df80789`
+Design commit `27e69111ccb108d48d5b69e37b7b8e5b9f190861`
 
 Start dependencies `SQ-BUILD`
 
@@ -8,13 +8,13 @@ Additional acceptance dependencies `SQ-CI, SQ-SURFACE`
 
 ## Inputs
 
-- [ARCH revision 4](https://github.com/NeuSharp/Design/blob/98f0b7876532362b132cc12b0acb64f40df80789/docs/sqlite/contracts/architecture.md)
-- [API revision 3](https://github.com/NeuSharp/Design/blob/98f0b7876532362b132cc12b0acb64f40df80789/docs/sqlite/api/csharp.md)
-- [LOCAL revision 3](https://github.com/NeuSharp/Design/blob/98f0b7876532362b132cc12b0acb64f40df80789/docs/sqlite/runtime/local.md)
-- [CF revision 4](https://github.com/NeuSharp/Design/blob/98f0b7876532362b132cc12b0acb64f40df80789/docs/sqlite/runtime/cloudflare.md)
-- [NUKE revision 1](https://github.com/NeuSharp/Design/blob/98f0b7876532362b132cc12b0acb64f40df80789/docs/sqlite/contracts/nuke.md)
-- [VERIFY revision 1](https://github.com/NeuSharp/Design/blob/98f0b7876532362b132cc12b0acb64f40df80789/docs/sqlite/contracts/local-verification.md)
-- [QUAL revision 1](https://github.com/NeuSharp/Design/blob/98f0b7876532362b132cc12b0acb64f40df80789/docs/sqlite/contracts/qualifications.md)
+- [ARCH revision 5](https://github.com/NeuSharp/Design/blob/27e69111ccb108d48d5b69e37b7b8e5b9f190861/docs/sqlite/contracts/architecture.md)
+- [API revision 3](https://github.com/NeuSharp/Design/blob/27e69111ccb108d48d5b69e37b7b8e5b9f190861/docs/sqlite/api/csharp.md)
+- [LOCAL revision 3](https://github.com/NeuSharp/Design/blob/27e69111ccb108d48d5b69e37b7b8e5b9f190861/docs/sqlite/runtime/local.md)
+- [CF revision 5](https://github.com/NeuSharp/Design/blob/27e69111ccb108d48d5b69e37b7b8e5b9f190861/docs/sqlite/runtime/cloudflare.md)
+- [NUKE revision 2](https://github.com/NeuSharp/Design/blob/27e69111ccb108d48d5b69e37b7b8e5b9f190861/docs/sqlite/contracts/nuke.md)
+- [VERIFY revision 2](https://github.com/NeuSharp/Design/blob/27e69111ccb108d48d5b69e37b7b8e5b9f190861/docs/sqlite/contracts/local-verification.md)
+- [QUAL revision 1](https://github.com/NeuSharp/Design/blob/27e69111ccb108d48d5b69e37b7b8e5b9f190861/docs/sqlite/contracts/qualifications.md)
 
 Read the [execution rules](../README.md) and [product CI contract](../product-ci.md). Apply [oracle](../acceptance/oracle.md).
 
@@ -42,10 +42,11 @@ Exercise NC-INVALIDATE and compare the immutable AST path with a cache-disabled 
 
 ## Implementation sequence
 
-1. Define node and executor interfaces, logical values, clause roles, output shape, errors, scoped contexts and command plans. Freeze arrays, records and mutable query lists. Expose registration seams for builders, rewriting and host parameter formatters. Own the minimal partial Dsl and DslContext shells for providers to extend. Publish the builder and result seams before upstream API emission.
+1. Define node and executor interfaces, logical values, clause roles, output shape, errors, scoped contexts and command plans. Freeze arrays, records and mutable query lists. Expose registration seams for builders, rewriting and host parameter formatters. Own the partial `Dsl` and `DslContext` declarations within core. External executors use `Dsl.Using(IExecutor, …)` and their own factory methods. Publish the builder and result seams before upstream API emission.
 2. Implement validation, symbol binding, collision-free aliases, frame push and restoration, expression precedence, deterministic parameter extraction and named, indexed and inline render paths. Enforce post-rewrite budgets and capability decisions before dispatch.
 3. Use a counting executor to verify the architecture trace. Branch a mutable input and render concurrently. Throw from a visitor, mutate a captured blob, repeat named parameters, use quoted dots and reject an oversized second batch member. Attach then detach without leaking scope.
 4. Replay [the rebinding probe](../research/services-probe.md) on distinct and shared objects. Freeze one invocation, rebind a second and verify isolation. Force statement reuse on an incompatible shape, lost lease and double close. Record prepare, dispatch and dispose counts.
+5. Build both core targets with the ordinary SDK alone. Inspect project edges, public signatures and assembly references. Reject any dependency on a provider, either Cloudflare package, JS interop, NetWasm or a WASI SDK. Keep `SqlValue`, capabilities and `CommandPlan` independent of host value types. Feed the same tree to two counting executors with different marker policies. Verify deterministic SQL and bind order per policy with unchanged caller source. A deliberately leaked host type in a scratch build must fail the boundary check.
 
 ## Required behavior
 

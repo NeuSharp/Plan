@@ -1,6 +1,6 @@
 # SQ-PACKAGE · Rehearse package consumption and asset selection
 
-Design commit `98f0b7876532362b132cc12b0acb64f40df80789`
+Design commit `27e69111ccb108d48d5b69e37b7b8e5b9f190861`
 
 Start dependencies `SQ-BUILD`
 
@@ -8,13 +8,13 @@ Additional acceptance dependencies `SQ-SERVICES, SQ-D1, SQ-DO`
 
 ## Inputs
 
-- [ARCH revision 4](https://github.com/NeuSharp/Design/blob/98f0b7876532362b132cc12b0acb64f40df80789/docs/sqlite/contracts/architecture.md)
-- [GEN revision 3](https://github.com/NeuSharp/Design/blob/98f0b7876532362b132cc12b0acb64f40df80789/docs/sqlite/api/codegen.md)
-- [CF revision 4](https://github.com/NeuSharp/Design/blob/98f0b7876532362b132cc12b0acb64f40df80789/docs/sqlite/runtime/cloudflare.md)
-- [LOCAL revision 3](https://github.com/NeuSharp/Design/blob/98f0b7876532362b132cc12b0acb64f40df80789/docs/sqlite/runtime/local.md)
-- [NUKE revision 1](https://github.com/NeuSharp/Design/blob/98f0b7876532362b132cc12b0acb64f40df80789/docs/sqlite/contracts/nuke.md)
-- [VERIFY revision 1](https://github.com/NeuSharp/Design/blob/98f0b7876532362b132cc12b0acb64f40df80789/docs/sqlite/contracts/local-verification.md)
-- [QUAL revision 1](https://github.com/NeuSharp/Design/blob/98f0b7876532362b132cc12b0acb64f40df80789/docs/sqlite/contracts/qualifications.md)
+- [ARCH revision 5](https://github.com/NeuSharp/Design/blob/27e69111ccb108d48d5b69e37b7b8e5b9f190861/docs/sqlite/contracts/architecture.md)
+- [GEN revision 3](https://github.com/NeuSharp/Design/blob/27e69111ccb108d48d5b69e37b7b8e5b9f190861/docs/sqlite/api/codegen.md)
+- [CF revision 5](https://github.com/NeuSharp/Design/blob/27e69111ccb108d48d5b69e37b7b8e5b9f190861/docs/sqlite/runtime/cloudflare.md)
+- [LOCAL revision 3](https://github.com/NeuSharp/Design/blob/27e69111ccb108d48d5b69e37b7b8e5b9f190861/docs/sqlite/runtime/local.md)
+- [NUKE revision 2](https://github.com/NeuSharp/Design/blob/27e69111ccb108d48d5b69e37b7b8e5b9f190861/docs/sqlite/contracts/nuke.md)
+- [VERIFY revision 2](https://github.com/NeuSharp/Design/blob/27e69111ccb108d48d5b69e37b7b8e5b9f190861/docs/sqlite/contracts/local-verification.md)
+- [QUAL revision 1](https://github.com/NeuSharp/Design/blob/27e69111ccb108d48d5b69e37b7b8e5b9f190861/docs/sqlite/contracts/qualifications.md)
 
 Read the [execution rules](../README.md) and [product CI contract](../product-ci.md). Apply [consumer](../acceptance/consumer.md) and [wrangler](../acceptance/wrangler.md).
 
@@ -31,6 +31,8 @@ Read the [execution rules](../README.md) and [product CI contract](../product-ci
 - `eng/Kx.Build/Sqlite/Packaging/`
 - `eng/Kx.Build/Sqlite/Suites/package/`
 - `eng/Kx.Build.Tests/Sqlite/package/`
+- `tests/consumers/Kx.Cloudflare.Abstractions.cs`
+- `tests/consumers/Kx.Cloudflare.SharpFlare.cs`
 
 ## Local controls
 
@@ -40,17 +42,18 @@ From Plan print the frozen work for this packet. Apply the [local protocol](../a
 python3 eng/ci/matrix.py --design ../Design --packet SQ-PACKAGE
 ```
 
-Produce four immutable package and symbol pairs once. Replace one file with a stale candidate in a failing fixture. Verify asset selection and independent install.
+Produce six immutable package and symbol pairs once. Replace one file with a stale candidate in a failing fixture. Verify asset selection and independent install.
 
 [Product CI](../product-ci.md)
 
 ## Implementation sequence
 
-1. Begin with disposable archives shaped like the [four deliverables](../product-ci.md#build-one-candidate-set). Implement the kind-specific verifier and consumer staging in `eng/Kx.Build/Sqlite/Packaging/`. Add the C# `package` suite and its independent build-host tests. Reuse ordinary manifest checks through SQ-CI without changing Hello's release or historical consumer behavior.
+1. Begin with disposable archives shaped like the [six deliverables](../product-ci.md#build-one-candidate-set). Implement the kind-specific verifier and consumer staging in `eng/Kx.Build/Sqlite/Packaging/`. Add the C# `package` suite and its independent build-host tests. Reuse ordinary manifest checks through SQ-CI without changing Hello's release or historical consumer behavior.
 2. Supply `.github/workflows/sqlite-pack.yml` as a read-only reusable workflow invoking the same NUKE suite. Coordinate its caller and package partition with SQ-CI. Coordinate project items with SQ-BUILD. Generate each package's README under `obj/rehearsal/` from the evaluated metadata and tested example. Verify repository, revision, MIT license, symbols, analyzer and bridge paths. Keep standalone documentation out of Kx.
-3. On the integrated source after the acceptance dependencies arrive, run one clean Release rehearsal at a single version. Return one immutable artifact ID for the four package pairs and digest manifest. Require every consumer to verify the revision, file set and hashes before restoring. Keep rehearsal settings process-local. Never call release or publication targets.
-4. Run each installation example below with only its declared direct packages from an external root. Use a fresh cache and assert observed results with nonzero exit on mismatch. Add a combined local and Cloudflare desktop consumer that resolves the same core assembly. Generate the temporary example projects from C#. For guest smoke, stage `tests/sqlite/bridge/Bridge.csproj.in` with package references replacing source references. Verify the actual SharpFlare bridge independently of the later SQ-WORKER application.
-5. Test a corrupted hash and stale commit. Next produce separate internally consistent negative fixtures omitting the generator DLL, guest asset, bridge targets or tool native library and another resolving the wrong core version. Recalculate fixture hashes so the structural, compile, restore or execution check itself catches the fault. Keep them outside the candidate feed. Repeat the untouched controls.
+3. On the integrated source after the acceptance dependencies arrive, run one clean Release rehearsal at a single version. Return one immutable artifact ID for the six package pairs and digest manifest. Require every consumer to verify the revision, file set and hashes before restoring. Keep rehearsal settings process-local. Never call release or publication targets.
+4. Run each installation example below from an external root. Reference only the named package, adding core directly where generation is required. For the tool use the manifest. Compile both core targets and use a net11.0 app for desktop execution. Verify the net10.0 portable assets it loaded. Targeting packs alone cannot count as a net10.0 runtime execution. Use a fresh cache and assert observed results with nonzero exit on mismatch. Combine Local and the SQL Cloudflare adapter on desktop with shared core and fake platform bindings. Verify one loaded assembly per shared identity. Reuse the same checks for the [portable proof](../product-ci.md#portable-proof), which independently stages only the five non-host pairs and never loads the provider. Generate the temporary example projects from C#. For guest smoke, stage `tests/sqlite/bridge/Bridge.csproj.in` under the SQ-BRIDGE `package` lock for this host. Reference the SharpFlare implementation package and resolve Abstractions transitively. Require exactly these two Kx runtime assets and no SQL product. Reject `source` or `source-sql` locks. Verify the actual SharpFlare bridge independently of the later SQ-WORKER application.
+5. Test a corrupted hash and stale commit. Next produce separate internally consistent negative fixtures omitting the generator DLL, guest asset, bridge targets or tool native library and another resolving the wrong core or Abstractions version. Reject a dependency from the platform to a SQL package, an exposed provider signature or transitive SDK hook in either portable adapter, and a second copy of the bridge assets in the SQL adapter. Recalculate fixture hashes so the structural, compile, restore or execution check itself catches the fault. Keep them outside the candidate feed. Repeat the untouched controls.
+6. Freeze public signatures per library target and compare Abstractions against SQ-PORTS’s reviewed snapshot. Replay its P01–P06 controls from the isolated package. Compare on SDK upgrades. Once a stable predecessor exists, enable `PackageValidationBaselineVersion` for libraries and run a previously compiled managed consumer without recompilation against the replacement assemblies. Report any incompatible change. Keep the first release's absence of a predecessor explicit.
 
 ### Independent examples
 
@@ -58,7 +61,9 @@ Produce four immutable package and symbol pairs once. Replace one file with a st
 | --- | --- |
 | `Kx.Sqlite.cs` | Compile a generated typed lookup against the shop snapshot and both core targets. Render and verify SQL and ordered bindings without a provider. |
 | `Kx.Sqlite.Local.cs` | Open a fresh in-memory database, execute a typed insert and read, then force a failed transaction and verify the count. |
-| `Kx.Sqlite.Cloudflare.cs` | Exercise the desktop adapter with SharpFlare's desktop controls. Separately verify guest asset selection and the generated bridge through local D1 and DO requests. |
+| `Kx.Cloudflare.Abstractions.cs` | Implement test D1 and DO ports against this package alone. Verify positional rows and that disposing a borrowed wrapper never releases the caller's storage. |
+| `Kx.Sqlite.Cloudflare.cs` | Reference core for generated tables and resolve Abstractions transitively. Supply fake bindings to both `CloudflareContexts` factories. Check ordered SQL and typed results with one core and one Abstractions instance. Use no SharpFlare package, guest SDK or JS. |
+| `Kx.Cloudflare.SharpFlare.cs` | Exercise the two `SharpFlareBindings` factories with desktop provider controls. Assert the desktop asset and inert guest targets. In the separate package bridge fixture verify guest asset selection and actual local D1 and DO calls. |
 | `Kx.Sqlite.Tool.cs` | As a process driver invoke the locally restored command, export the shop snapshot, check bytes, force a stale check to fail and verify the original is unchanged. No tool assembly reference. |
 
 ## Exit
@@ -67,4 +72,4 @@ Produce four immutable package and symbol pairs once. Replace one file with a st
 dotnet run --project eng/Kx.Build -- VerifySqlite --suite package
 ```
 
-Require the four verified package pairs, private feed manifest, desktop restore graphs, installed tool output, guest bridge evidence and failure controls for the same revision. Feed those exact artifacts to downstream jobs. No registry write, tag or deployed Worker is involved.
+Require the six verified package pairs, private feed manifest, desktop restore graphs, installed tool output, guest bridge evidence and failure controls for the same revision. Feed those exact artifacts to downstream jobs. No registry write, tag or deployed Worker is involved.

@@ -1,26 +1,27 @@
 # SQ-BRIDGE · Qualify the SharpFlare and workerd interop boundary
 
-Design commit `98f0b7876532362b132cc12b0acb64f40df80789`
+Design commit `27e69111ccb108d48d5b69e37b7b8e5b9f190861`
 
-Start dependencies `SQ-BUILD`
+Start dependencies `SQ-PORTS`
 
 Additional acceptance dependencies `SQ-CI`
 
 ## Inputs
 
-- [CF revision 4](https://github.com/NeuSharp/Design/blob/98f0b7876532362b132cc12b0acb64f40df80789/docs/sqlite/runtime/cloudflare.md)
-- [TX revision 3](https://github.com/NeuSharp/Design/blob/98f0b7876532362b132cc12b0acb64f40df80789/docs/sqlite/runtime/transactions.md)
-- [ARCH revision 4](https://github.com/NeuSharp/Design/blob/98f0b7876532362b132cc12b0acb64f40df80789/docs/sqlite/contracts/architecture.md)
-- [NUKE revision 1](https://github.com/NeuSharp/Design/blob/98f0b7876532362b132cc12b0acb64f40df80789/docs/sqlite/contracts/nuke.md)
-- [VERIFY revision 1](https://github.com/NeuSharp/Design/blob/98f0b7876532362b132cc12b0acb64f40df80789/docs/sqlite/contracts/local-verification.md)
-- [QUAL revision 1](https://github.com/NeuSharp/Design/blob/98f0b7876532362b132cc12b0acb64f40df80789/docs/sqlite/contracts/qualifications.md)
+- [CF revision 5](https://github.com/NeuSharp/Design/blob/27e69111ccb108d48d5b69e37b7b8e5b9f190861/docs/sqlite/runtime/cloudflare.md)
+- [TX revision 3](https://github.com/NeuSharp/Design/blob/27e69111ccb108d48d5b69e37b7b8e5b9f190861/docs/sqlite/runtime/transactions.md)
+- [ARCH revision 5](https://github.com/NeuSharp/Design/blob/27e69111ccb108d48d5b69e37b7b8e5b9f190861/docs/sqlite/contracts/architecture.md)
+- [NUKE revision 2](https://github.com/NeuSharp/Design/blob/27e69111ccb108d48d5b69e37b7b8e5b9f190861/docs/sqlite/contracts/nuke.md)
+- [VERIFY revision 2](https://github.com/NeuSharp/Design/blob/27e69111ccb108d48d5b69e37b7b8e5b9f190861/docs/sqlite/contracts/local-verification.md)
+- [QUAL revision 1](https://github.com/NeuSharp/Design/blob/27e69111ccb108d48d5b69e37b7b8e5b9f190861/docs/sqlite/contracts/qualifications.md)
 
 Read the [execution rules](../README.md) and [product CI contract](../product-ci.md). Apply [wrangler](../acceptance/wrangler.md).
 
 ## Exclusive writes in Kx
 
-- `src/Kx.Sqlite.Cloudflare/Bridge/`
-- `src/Kx.Sqlite.Cloudflare/buildTransitive/`
+- `src/Kx.Cloudflare.SharpFlare/Bindings/`
+- `src/Kx.Cloudflare.SharpFlare/Bridge/`
+- `src/Kx.Cloudflare.SharpFlare/buildTransitive/`
 - `tests/sqlite/bridge/`
 - `tests/Kx.Sqlite.Tests/Bridge/`
 - `tests/sqlite/surface/bindings/SQ-BRIDGE.json`
@@ -42,11 +43,12 @@ Implement BC01 through BC08 as direct controls. Reproduce the 81 raw cases, 41 t
 
 ## Implementation sequence
 
-1. Implement the C# NUKE adapter in `eng/Kx.Build/Sqlite/Suites/bridge/`. Use the shared runner for process arguments and evidence. Add reusable Wrangler lifetime and HTTP helpers here for SQ-WORKER. Stage `tests/sqlite/bridge/Bridge.csproj.in` as `Bridge.csproj` outside Kx with its own pinned npm inputs, host lock and central package settings. Run the pinned experiment with the evaluated source references first. Provide SQ-PACKAGE with the same fixture for an isolated package-only run.
-2. Inspect generated import and export names at build time. Package the versioned host module, C# generation logic and MSBuild targets. Never edit installed SDK files. Keep JavaScript limited to runtime interop and independent host controls. Add session, batch, raw ordinal rows and transaction callback imports. Normalize tagged cells and checked handles. Separate sync C# exports from promise-returning exports. Convert an escaping managed failure to a thrown JS error inside the correct transaction. Guarantee handle cleanup exactly once and prevent cross-request reuse.
-3. Drive two object IDs and overlapping requests under local Wrangler. Verify nested callback rollback, dropped handles, cancelled calls and the integer versus REAL comparisons. Change an expected import signature to prove that incompatible glue fails closed.
-4. Test a non-finite REAL on either side of the host serializer. Read back the maximum signed rowid by decimal text and prove unsafe metadata cannot overwrite it. Preserve failure evidence at the first lossy boundary.
-5. In `eng/Kx.Build.Tests/Sqlite/bridge/` test host-lock selection, process startup failure, readiness timeout, cancellation and shutdown of owned children. Keep product assertions under `tests/Kx.Sqlite.Tests/Bridge/`. Require real C# callbacks under Wrangler for acceptance.
+1. Implement the [SQ-PORTS](SQ-PORTS.md) contracts in `Kx.Cloudflare.SharpFlare`. Reference the abstractions and SharpFlare only. Implement `SharpFlareBindings.D1(db)` and `SharpFlareBindings.DurableObject(State.Storage)` as request-scoped borrowed wrappers. Forward public SharpFlare prepare, bind, run, batch and storage operations wherever they preserve the required data. Never import a Kx.Sqlite assembly, interpret a query tree or issue helper SQL in this library.
+2. Keep the private `kx.cf.sqlite.v1` ABI, checked handles, generated imports and exports and `buildTransitive/Kx.Cloudflare.SharpFlare.targets` here. Supply the missing session, session batch, ordinal row and transaction callback paths. Preserve tagged transport values and failure stage. Separate synchronous C# exports from promise-returning exports. Throw inside the host closure on managed failure and invalidate each token exactly once. Verify actual trimmed signatures, input shim structure and deterministic bridge generation. Reject changed or ambiguous inputs before dispatch. Never edit the installed SDK.
+3. Implement the C# NUKE adapter in `eng/Kx.Build/Sqlite/Suites/bridge/`. Use the shared process runner. Deliver the [three fixture modes and locks](../acceptance/wrangler.md#stage-the-bridge-fixture), npm pins, Wrangler supervisor and HTTP helpers to the downstream owners. Run the source fixture and the independent direct controls now. Hand the same guest to SQ-PACKAGE for package replay. The two platform projects must pass their bridge probes without the SQL product.
+4. Replay the port lifecycle cases against real bindings under local Wrangler. Overlap two requests and two object IDs. Test nested callback rollback, stale and cross-request tokens, lost replies, cancelled calls, disposal after exceptions and the integer versus REAL comparisons. Corrupt one import signature and one ABI marker in separate scratch runs. Verify build rejection before any host call. With a missing optional capability require a precise refusal on that route and keep a verified direct operation usable.
+5. Test a non-finite REAL on either side of the host serializer. Read back the maximum signed rowid by decimal text and prove unsafe metadata cannot overwrite it. Preserve failure evidence at the first lossy boundary. Hand the tagged cells, disposal counters and failure transcripts to SQ-D1 and SQ-DO.
+6. In `eng/Kx.Build.Tests/Sqlite/bridge/` test host-lock selection, process startup failure, readiness timeout, cancellation and shutdown of owned children. Keep managed assertions under `tests/Kx.Sqlite.Tests/Bridge/` free of SharpFlare references. Compile adapter-specific probes in the external bridge fixture. Require real C# callbacks under Wrangler for acceptance.
 
 ## Required behavior
 
@@ -63,4 +65,4 @@ Replay [independent controls](../acceptance/vectors.json) `V-TRANSPORT`.
 dotnet run --project eng/Kx.Build -- VerifySqlite --suite bridge
 ```
 
-The compiled guest exercises a D1 session and both managed object transaction callbacks. Missing imports fail before writes. Preserve the exact build, compatibility date and module hashes.
+The compiled guest exercises a D1 session and both managed object transaction callbacks. Missing imports fail before writes. Preserve the exact build, compatibility date, ABI and module hashes. Repeat the [upgrade checks](../acceptance/wrangler.md#qualify-a-host-upgrade) when changing the SDK or bridge.

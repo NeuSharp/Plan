@@ -35,6 +35,10 @@ The 117 feature rows give 351 **minimum** host decisions. Expand every eligible 
 
 The 37 vectors and 32 scenarios reference 45 families. The [81 direct cases](../research/binding-cases.json) reference 53. Nine are shared single-step case IDs. Count 141 unique reference IDs with 83 families in their union. The 34 remaining rows have two dashes in the last columns of the matrix. Execute their named witness and experiment even when no SQL case applies. Additional studies below overlap these groups. Never add study counts to claim product coverage.
 
+### Portable bindings and real providers
+
+[SQ-PORTS](../tasks/SQ-PORTS.md) owns one infrastructure comparison with `host=none`. Freeze the independent call scripts, capability flags, dispatch and disposal counters and expected failures before implementing the real adapter. SQ-D1 and SQ-DO use these scripts to develop independently of the runtime. SQ-BRIDGE replays the applicable cases against the actual bindings. Comparison IDs may be shared, but a fake result, a source probe and an installed package result have distinct identities. Require the [portable check](../product-ci.md) and actual packaged Wrangler reports separately. Never count either fake as a fourth SQLite profile.
+
 ## Frozen reference packs
 
 | Inputs | Owner and exact transfer |
@@ -48,7 +52,7 @@ The 37 vectors and 32 scenarios reference 45 families. The [81 direct cases](../
 
 ## Optimization and closure
 
-1. Record the 117 behavior comparisons and nine engineering comparisons separately. For each proposal freeze the reference, candidate, deliberate failure, data generator, seed and observable effects. Run correctness and effect assertions before timing. An incorrect result is a failure regardless of speed. An unsupported or unnecessary speedup never removes required public functionality.
+1. Record the 117 behavior comparisons and ten engineering comparisons separately. For each proposal freeze the reference, candidate, deliberate failure, data generator, seed and observable effects. Run correctness and effect assertions before timing. An incorrect result is a failure regardless of speed. An unsupported or unnecessary speedup never removes required public functionality.
 2. Use empty, singleton, duplicate, all-NULL and skewed fixtures. For a scale sweep use 0, 1, 64, 256 and 20,000 rows where the operation permits. Populate id=1…n, bucket=0 except every hundredth row, then bucket=1. Compare indexed and unindexed shapes, a hit, a miss and an absent filter. Use the smaller exact fixtures in the linked protocols for expensive host limits and mutation sweeps. Recreate state for each write trial. Do not time setup as execution.
 3. For each fixed limit use n−1, n and n+1 including UTF-8 byte counts, projection helpers and post-rewrite slots. Run a narrower local test profile for overridable limits. Include busy writer, lost response, repeated use, early disposal, concurrent object access, cold start, warm call and restart with retained storage. No automatic write retry on uncertainty. Separate background lock contention from latency comparisons.
 4. Correctness, shape and structural counters are required on affected suites. Run the full paired local measurements on the final candidate and when the affected optimization, provider, bridge or toolchain changes. Use the [sampling protocol](../research/local-costs.md) and per-fixture overrides. Preserve baseline and candidate IDs, repetitions, order, units, p50, p95, paired differences and allocation or I/O evidence. For purely static checks such as rejection or signature resolution require deterministic counts and diagnostics, with build time and artifact size as context. No timing threshold for a compiler error.

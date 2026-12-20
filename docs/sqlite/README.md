@@ -1,8 +1,14 @@
 # Kx.Sqlite implementation runbook
 
-Start with the [evidence ledger](../../ledger/evidence/sqlite/handoff.md), the [pinned Design chapters](https://github.com/NeuSharp/Design/tree/98f0b7876532362b132cc12b0acb64f40df80789/docs/sqlite) and [product CI](product-ci.md). This batch plans the product. Commands inside packets describe the Kx code and test runner to build. Commands below against Plan already run.
+Start with the [evidence ledger](../../ledger/evidence/sqlite/handoff.md), the [pinned Design chapters](https://github.com/NeuSharp/Design/tree/27e69111ccb108d48d5b69e37b7b8e5b9f190861/docs/sqlite) and [product CI](product-ci.md). This batch plans the product. Commands inside packets describe the Kx code and test runner to build. Commands below against Plan already run.
 
 Read [local execution and optimization](acceptance/local.md) before dispatch. All local fixtures and decisions apply now. Deployed service measurements belong to a later phase.
+
+## Boundary for this batch
+
+[The seven-project contract](https://github.com/NeuSharp/Design/blob/27e69111ccb108d48d5b69e37b7b8e5b9f190861/docs/sqlite/contracts/projects.tsv) keeps the two platform packages independent of SQL. Only the application joins the SQL executor to the concrete runtime. The [binding specification](https://github.com/NeuSharp/Design/blob/27e69111ccb108d48d5b69e37b7b8e5b9f190861/docs/sqlite/runtime/cloudflare.md#binding-contracts) defines the handoff. Start with local SQLite, D1 and Durable Object SQLite only. Defer WebSocket and SignalR work until the Java implementation matures. A transport feasibility note grants no implementation scope.
+
+The [portable proof](product-ci.md#portable-proof) uses only the six managed projects and five portable packages. Full verification also requires the separate SharpFlare package, source probes and the installed Worker. A future compiler change must pass the same SQL cases without changing the consumer.
 
 ## 1. Verify the starting point
 
@@ -26,13 +32,12 @@ Check [design-inputs.json](design-inputs.json) for the complete pin, revision, S
 
 ### Read the build contract before the first code change
 
-Read [Kx AGENTS.md](https://github.com/NeuSharp/Kx/blob/cc7271ba1f76bded94879bd1c0ef5a6f3ae78ac8/AGENTS.md), the [Design NUKE contract](https://github.com/NeuSharp/Design/blob/98f0b7876532362b132cc12b0acb64f40df80789/docs/sqlite/contracts/nuke.md) and [product CI](product-ci.md). Use the current `origin/sqlite` instructions and compare them to the reviewed revision. The optional `--kx` check verifies baseline ancestry, SDK, NUKE package, existing targets and the required check name by reading Git objects. It never executes Kx.
+Read [Kx AGENTS.md](https://github.com/NeuSharp/Kx/blob/cc7271ba1f76bded94879bd1c0ef5a6f3ae78ac8/AGENTS.md), the [Design NUKE contract](https://github.com/NeuSharp/Design/blob/27e69111ccb108d48d5b69e37b7b8e5b9f190861/docs/sqlite/contracts/nuke.md) and [product CI](product-ci.md). Use the current `origin/sqlite` instructions and compare them to the reviewed revision. The optional `--kx` check verifies baseline ancestry, SDK, NUKE package, existing targets and the required check name by reading Git objects. It never executes Kx.
 
 | Where to run | Existing command | What it verifies |
 | --- | --- | --- |
 | Plan or Design | `python3 eng/ci/run.py --all` | Document checks only. No .NET, Java or Worker required. |
-| Plan | `python3 eng/ci/graph.py --design ../Design --kx ../Kx --ready
-python3 eng/ci/matrix.py --design ../Design --packet SQ-SELECT` | Immutable Design inputs, Kx build baseline and ready tasks. |
+| Plan | `python3 eng/ci/graph.py --design ../Design --kx ../Kx --ready` | Immutable Design inputs, Kx build baseline and ready tasks. |
 | Kx | `dotnet run --project eng/Kx.Build -- InstallHooks` | Install and verify the three Git hook registrations once per clone with Git 2.54+. |
 | Kx | `dotnet run --project eng/Kx.Build -- Verify` | Existing C# build host, tests and applicable package rehearsals. |
 
@@ -48,13 +53,14 @@ The [graph](implementation-graph.json) is the schedule. Each row links to the co
 | [SQ-CI](tasks/SQ-CI.md) | Build the parallel verification runner and result gate | none | SQ-BUILD |
 | [SQ-SURFACE](tasks/SQ-SURFACE.md) | Resolve every JVM declaration and legal fluent transition | none | SQ-CI |
 | [SQ-SCHEMA](tasks/SQ-SCHEMA.md) | Capture canonical SQLite schemas and migration history | SQ-BUILD | SQ-CI |
-| [SQ-BRIDGE](tasks/SQ-BRIDGE.md) | Qualify the SharpFlare and workerd interop boundary | SQ-BUILD | SQ-CI |
+| [SQ-PORTS](tasks/SQ-PORTS.md) | Define the portable Cloudflare database ports | SQ-BUILD | SQ-CI |
+| [SQ-BRIDGE](tasks/SQ-BRIDGE.md) | Qualify the SharpFlare and workerd interop boundary | SQ-PORTS | SQ-CI |
 | [SQ-ORACLE](tasks/SQ-ORACLE.md) | Establish independent Java and SQLite expected outcomes | none | SQ-CI, SQ-SURFACE |
 | [SQ-CORE](tasks/SQ-CORE.md) | Implement the immutable query model and SQLite compiler | SQ-BUILD | SQ-CI, SQ-SURFACE |
 | [SQ-API](tasks/SQ-API.md) | Generate C# signatures, overloads and step transitions | SQ-CORE, SQ-SURFACE | SQ-CI |
 | [SQ-LOCAL](tasks/SQ-LOCAL.md) | Implement the Microsoft.Data.Sqlite executor | SQ-CORE | SQ-CI |
-| [SQ-D1](tasks/SQ-D1.md) | Execute prepared commands, atomic batches and sessions on D1 | SQ-CORE, SQ-BRIDGE | SQ-CI |
-| [SQ-DO](tasks/SQ-DO.md) | Execute object-local commands and callback transactions | SQ-CORE, SQ-BRIDGE | SQ-CI |
+| [SQ-D1](tasks/SQ-D1.md) | Execute prepared commands, atomic batches and sessions on D1 | SQ-CORE, SQ-PORTS | SQ-CI, SQ-BRIDGE |
+| [SQ-DO](tasks/SQ-DO.md) | Execute object-local commands and callback transactions | SQ-CORE, SQ-PORTS | SQ-CI, SQ-BRIDGE |
 | [SQ-MODEL](tasks/SQ-MODEL.md) | Provide model editing, settings, diagnostics and mocks | SQ-CORE | SQ-API |
 | [SQ-EXPR](tasks/SQ-EXPR.md) | Build typed expressions, functions, aggregates and windows | SQ-API | SQ-LOCAL, SQ-ORACLE |
 | [SQ-SELECT](tasks/SQ-SELECT.md) | Compose nested SELECT, CTE, grouping, set and pagination queries | SQ-API | SQ-EXPR, SQ-LOCAL, SQ-ORACLE |
@@ -71,7 +77,7 @@ The [graph](implementation-graph.json) is the schedule. Each row links to the co
 | [SQ-WORKER](tasks/SQ-WORKER.md) | Exercise both Cloudflare bindings through the packaged AOT Worker | SQ-BRIDGE, SQ-ORACLE | SQ-D1, SQ-DO, SQ-TX, SQ-GEN, SQ-SELECT, SQ-PACKAGE, SQ-CONSUMER, SQ-DIFF |
 | [SQ-ACCEPT](tasks/SQ-ACCEPT.md) | Reconcile all evidence and close the SQLite parity ledger | SQ-CI, SQ-SURFACE | SQ-CONSUMER, SQ-WORKER, SQ-DIFF |
 
-Dispatch SQ-BUILD, SQ-CI, SQ-SURFACE and SQ-ORACLE immediately when product work begins. SQ-BUILD and SQ-CI collaborate on the first compiling integration. The CI owner delivers the NUKE target and build adapter interface first. BUILD can run the baseline commands independently. Send the frozen core model, provider interface and sink to the local, D1, DO, parsing, transaction, API and model owners as soon as their start inputs are available. In parallel the schema owner produces the schema fixture and the bridge owner qualifies the two hosts. Publish shared test sources and case manifests before the native and Worker runners begin their final comparisons. A dependency on final signed results does not require serializing those builds.
+Dispatch SQ-BUILD, SQ-CI, SQ-SURFACE and SQ-ORACLE immediately when product work begins. SQ-BUILD and SQ-CI collaborate on the first compiling integration. The CI owner delivers the NUKE target and build adapter interface first. BUILD can run the baseline commands independently. Send the frozen core model, provider interface and sink to the local, D1, DO, parsing, transaction, API and model owners as soon as their start inputs are available. In parallel the schema owner produces the schema fixture and SQ-PORTS freezes executable port contracts. After SQ-PORTS, start SQ-BRIDGE immediately. With SQ-CORE also accepted, start both SQL executors without waiting for the bridge. Publish shared test sources and case manifests before the native and Worker runners begin their final comparisons. A dependency on final signed results does not require serializing those builds.
 
 ```sh
 # Example only, after these tasks have passed their own exit criteria
@@ -90,10 +96,11 @@ A packet exit accepts only its own deliverables. Use these boundaries wherever a
 | SQ-SURFACE and SQ-ORACLE | Publish the reviewed assignment map and independent inputs, including required failures. Neither gate consumes Kx results. SQ-SCHEMA can prepare metadata from its initial queue while final transfers are reviewed. | Feature packets prove actual symbols and effects. SQ-ACCEPT joins their complete manifests, transfers and late discoveries. |
 | SQ-SCHEMA | Hand off migrations, normalized snapshot, options, expected symbols and diagnostics. These are sufficient to start SQ-GEN. | Review per-file hashes during SQ-GEN integration with a second clean build. A mismatch reopens the affected owner. |
 | SQ-CORE and SQ-API | Provide the execution port and compiler model, then compile interface signatures against test-only consumers. The core owns lease and transaction primitive interfaces. SQ-TX owns callback orchestration. | SQ-EXPR, SQ-SELECT, SQ-DML and SQ-DDL exercise their real compiler plus local rows before record mapping exists. SQ-MAPPING and SQ-GEN prove the corresponding typed objects. Repeat every positive signature on a package. |
+| SQ-PORTS | Supply the managed contract, fake bindings, scripted failures and public API snapshot. The managed build can include empty SQL projects at bootstrap. No completed SQL implementation or Worker build is required for these traces. | SQ-BRIDGE replays the scripts on SharpFlare. SQ-D1 and SQ-DO test SQL policy independently, then require that real bridge for acceptance. |
 | SQ-BRIDGE, SQ-D1, SQ-DO and SQ-LOCAL | Qualify actual raw provider operations and errors with prepared plans and a disposable source-referenced host. Reuse the bridge fixture for early hosted tests. | SQ-TX tests the integrated callback API. SQ-CONSUMER and SQ-WORKER qualify the packaged AOT binaries. A source fixture cannot satisfy these jobs. |
 | SQ-DIFF and SQ-CONSUMER | Publish descriptors and shared sources before local/native runs. The Worker can consume the same immutable inputs concurrently. | SQ-WORKER joins both completed comparisons with the two actual HTTP reports. SQ-ACCEPT starts early only to build the checker. It signs off last. |
 
-On the first implementation checkpoint run `python3 eng/ci/graph.py --ready SQ-BUILD SQ-CI SQ-SURFACE SQ-ORACLE` from Plan. Expect SQ-SCHEMA, SQ-CORE and SQ-BRIDGE to have all inputs. SQ-PACKAGE and SQ-ACCEPT can prepare harnesses only. Run the exact `dotnet run --project eng/Kx.Build -- VerifySqlite` invocation in each packet from the Kx root after SQ-CI implements the target. Record the accepting command, required upstream report hashes and newly unblocked tasks before moving on.
+On the first implementation checkpoint run `python3 eng/ci/graph.py --ready SQ-BUILD SQ-CI SQ-SURFACE SQ-ORACLE` from Plan. Expect SQ-SCHEMA, SQ-CORE and SQ-PORTS to have all inputs. After SQ-CORE and SQ-PORTS also pass, SQ-BRIDGE, SQ-D1 and SQ-DO can start together. Only SQ-BRIDGE has all its inputs among those three. SQ-PACKAGE and SQ-ACCEPT can prepare harnesses only. Run the exact `dotnet run --project eng/Kx.Build -- VerifySqlite` invocation in each packet from the Kx root after SQ-CI implements the target. Record the accepting command, required upstream report hashes and newly unblocked tasks before moving on.
 
 ## 3. Work one packet
 

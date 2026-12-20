@@ -1,6 +1,6 @@
 # SQ-CI · Build the parallel verification runner and result gate
 
-Design commit `98f0b7876532362b132cc12b0acb64f40df80789`
+Design commit `27e69111ccb108d48d5b69e37b7b8e5b9f190861`
 
 Start dependencies `none`
 
@@ -8,11 +8,11 @@ Additional acceptance dependencies `SQ-BUILD`
 
 ## Inputs
 
-- [ARCH revision 4](https://github.com/NeuSharp/Design/blob/98f0b7876532362b132cc12b0acb64f40df80789/docs/sqlite/contracts/architecture.md)
-- [SCOPE revision 2](https://github.com/NeuSharp/Design/blob/98f0b7876532362b132cc12b0acb64f40df80789/docs/sqlite/surface/README.md)
-- [NUKE revision 1](https://github.com/NeuSharp/Design/blob/98f0b7876532362b132cc12b0acb64f40df80789/docs/sqlite/contracts/nuke.md)
-- [VERIFY revision 1](https://github.com/NeuSharp/Design/blob/98f0b7876532362b132cc12b0acb64f40df80789/docs/sqlite/contracts/local-verification.md)
-- [QUAL revision 1](https://github.com/NeuSharp/Design/blob/98f0b7876532362b132cc12b0acb64f40df80789/docs/sqlite/contracts/qualifications.md)
+- [ARCH revision 5](https://github.com/NeuSharp/Design/blob/27e69111ccb108d48d5b69e37b7b8e5b9f190861/docs/sqlite/contracts/architecture.md)
+- [SCOPE revision 2](https://github.com/NeuSharp/Design/blob/27e69111ccb108d48d5b69e37b7b8e5b9f190861/docs/sqlite/surface/README.md)
+- [NUKE revision 2](https://github.com/NeuSharp/Design/blob/27e69111ccb108d48d5b69e37b7b8e5b9f190861/docs/sqlite/contracts/nuke.md)
+- [VERIFY revision 2](https://github.com/NeuSharp/Design/blob/27e69111ccb108d48d5b69e37b7b8e5b9f190861/docs/sqlite/contracts/local-verification.md)
+- [QUAL revision 1](https://github.com/NeuSharp/Design/blob/27e69111ccb108d48d5b69e37b7b8e5b9f190861/docs/sqlite/contracts/qualifications.md)
 
 Read the [execution rules](../README.md) and [product CI contract](../product-ci.md). Apply [oracle](../acceptance/oracle.md).
 
@@ -54,10 +54,12 @@ Validate local-controls.json and the full key sets before any launch. Exercise i
 ## Implementation sequence
 
 1. Implement `VerifySqlite` and its NUKE parameters in `eng/Kx.Build/Build.cs`, keeping `Verify` as the default and preserving the hook entry point. Validate raw arguments [before NUKE binding](../product-ci.md#fail-closed-on-argument-and-result-errors). Deliver the [C# runner](../product-ci.md#runner-and-evidence), case listing, test discovery and an adapter contract to SQ-BUILD first. Exercise the planner with isolated synthetic inputs in `eng/Kx.Build.Tests/Sqlite/ci/`. A synthetic bundle can test reconciliation only.
-2. Update `Projects.cs` and `Selection.cs` with the [exact shared-test rule](../product-ci.md#project-discovery-and-selection). Validate each SQLite source's evaluated Release and rehearsal properties. Test fixture templates, missing references, unpaired projects, new and removed sources, title edits, both sides of renames, shared inputs, test-only changes and the Markdown-only path. Preserve ordinary project pairing, downstream selection and existing release resolution.
+2. Update `Projects.cs` and `Selection.cs` with the [exact shared-test rule](../product-ci.md#project-discovery-and-selection). Validate all seven sources' evaluated Release and rehearsal properties. Check the six direct shared references and the separate guest fixture pairing. A change to Abstractions must select both adapter branches. An edit to either branch schedules their integrated Worker checks. Preserve the two distinct project keys `cloudflare-abstractions` and `cloudflare-sharpflare`. Test fixture templates, missing references, unpaired projects, new and removed sources, title edits, both sides of renames, shared inputs, test-only changes and the Markdown-only path. Preserve ordinary project pairing, downstream selection and existing release resolution.
 3. Route the resulting plan in `Pipeline.cs` before ordinary package checks. Make `Verify` and `SelectProjects` use the same partition. The shared SQLite route runs once. Guard `Packages.cs` and `PackageVerifier.cs` against sending SQLite candidates to the net11-only verifier or skipping them because their default `IsPackable` is false. Keep `package.yml` and historical-source checks for ordinary modules. Exercise [snapshot and receipt behavior](../product-ci.md#integration-base-and-hooks) with the real build adapter in an isolated Git fixture.
-4. Implement validation, process control, artifact verification and reconciliation in `eng/Kx.Build/Sqlite/Runner/`. Validate packet, mode, target, case roster, toolchain and declared producer digests before launching. Use the same C# implementation in hooks, local verification and Actions. Keep SQL expectations and product data in the owning corpus. Integrate SQ-BUILD's real suite before closing this packet.
+4. Implement validation, process control, artifact verification and reconciliation in `eng/Kx.Build/Sqlite/Runner/`. Validate packet, mode, target, case roster, toolchain and declared producer digests before launching. Use the same C# implementation in hooks, local verification and Actions. Keep SQL expectations and product data in the owning corpus. Integrate SQ-BUILD's real suite before closing this packet. Keep one adapter per [packet](../implementation-graph.json), including `ports`. Implement `portable` as a separate aggregate in Runner, with its own result namespace.
 5. Extend `ci.yml` with the [job graph](../product-ci.md#jobs-and-acceptance). Preserve existing triggers and add pushes to `sqlite`. Keep the Markdown fast path, security, pinned Actions, ordinary platform checks and required verdict. Add the reusable `sqlite-pack.yml` call in the same integration as SQ-PACKAGE supplies the file. Compare selected keys locally, in simulated Actions events and on the implementation PR.
+6. Stage the [portable proof](../product-ci.md#portable-proof) with SQ-BUILD in a fresh Linux x64 environment. Register `--suite ci --shard portable-source` for source-only subchecks before the later producer inputs exist. Route `--suite ports` through the same early isolated discovery, without requiring complete portable acceptance. Require `--suite portable` to fail while that roster is incomplete. When real ports, executors, package and consumer checks land, enable the complete command and independent job. Require its same-revision proof in the final join. Never make this route call the full solution planner, package producer or Worker.
+7. Separate the pre-SDK `route` job from `SelectProjects` as specified in the [workflow proof](../product-ci.md#independent-ci-trigger). Verify the isolated job still runs when full provider discovery fails, using actual job conclusions. Enforce the [controlled source](../product-ci.md#portable-source-policy) from the very first restore. Prove a denied package cannot install through the build host or a staged consumer. Record tested SHA, configuration digests and mirror logs.
 
 ### Fault controls
 
@@ -70,6 +72,9 @@ Validate local-controls.json and the full key sets before any launch. Exercise i
 | One cancelled, timed-out, missing or failed job surrounded by successful jobs, or a planned job skipped | Final check fails independently of completion order |
 | Commit a broken index with a repaired working copy in a throwaway hook test, then try a broken outgoing revision | Each isolated snapshot fails. No new success receipt is accepted. |
 | Resolve a candidate for publication, feed a tool to the ordinary library verifier or remove an enabled adapter | Fail discovery or routing before giving credit |
+| Add the host project to shared tests, reverse the provider edge or omit the SharpFlare fixture after activation | Reject the graph before any eligible result |
+| Request portable with empty caches and an unavailable provider SDK | The isolated graph still compiles. In an independent, deliberately broken full-build copy the required host check fails at SDK resolution. |
+| Submit portable archives as candidates, use a full candidate in portable, or offer either proof as the other | Reject the scope, roster or digest mismatch |
 | Restore the original inputs and reverse completion order | Same successful case set and summary counts |
 
 ## Exit
@@ -78,4 +83,4 @@ Validate local-controls.json and the full key sets before any launch. Exercise i
 dotnet run --project eng/Kx.Build -- VerifySqlite --suite ci
 ```
 
-Retain the real BUILD report, the selected job plan, a verified hook snapshot and each injected fault's gate. Passing the runner controls leaves every unimplemented product suite pending.
+Retain the real BUILD report, portable source isolation evidence, the selected job plan, the actual workflow results with the broken and restored provider SDK, a verified hook snapshot and each injected fault's gate. Passing the runner controls leaves every unimplemented product suite pending.

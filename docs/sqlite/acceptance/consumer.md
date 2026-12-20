@@ -5,8 +5,11 @@ The product runner must establish that a package consumer gets the correct gener
 ## Fixture ownership
 
 At the [reviewed Kx revision](https://github.com/NeuSharp/Kx/blob/cc7271ba1f76bded94879bd1c0ef5a6f3ae78ac8/AGENTS.md)
-NUKE and C# own build automation. Keep the five SQLite source projects
-and their shared test project in the solution. Follow the [discovery
+NUKE and C# own build automation. Keep all seven source projects and the shared test project in the solution.
+The shared test project directly references the six portable sources, including
+`Kx.Cloudflare.Abstractions` and `Kx.Sqlite.Cloudflare`. It never references
+`Kx.Cloudflare.SharpFlare`. Compile the concrete runtime only in the full
+graph and exercise it through the [staged host](wrangler.md). Follow the [discovery
 rules](../product-ci.md#project-discovery-and-selection) for the independent
 consumer apps. Track their `.csproj.in` templates and reviewed locks.
 The C# adapter copies the templates to a disposable root outside the
@@ -30,6 +33,10 @@ project to the solution or to release selection.
 | `eng/Kx.Build.Tests/Sqlite/consumer/` | MSTest coverage of adapter behavior, including lock mismatches, stale artifacts and missing diagnostics |
 
 Reference the shared files from the [corpus](oracle.md) and [Worker](wrangler.md) by path and digest. Stage a byte-identical copy when building outside the checkout. Each test lane gets a private database, generated-source directory, NuGet cache, build directory and report. Keep Java artifacts and the schema export tool out of runtime projects.
+
+### Prove the assembly boundary
+
+Run [SQ-PORTS](../tasks/SQ-PORTS.md) first against managed bindings. When the SQL executors exist, inject the same test doubles via `CloudflareContexts.D1` and `CloudflareContexts.DurableObject`. Stage the digest-checked `tests/Kx.Sqlite.Tests/Ports/Doubles/` sources without referencing the test assembly, MSTest or workspace binaries. In a clean package consumer, reference core and the SQL adapter, with the abstractions resolved transitively. Compile the generated query sources unchanged. Fail if evaluation or restore attempts to resolve any SharpFlare or NetWasm SDK or package ID, if the consumer must mention an SDK type, or if a bridge build target runs. Record the resolved closure and public symbols. Repeat with the real implementation through the Worker fixture. The five-package portable rehearsal and the six-package integrated candidate have separate manifests. Only the latter provides final product evidence.
 
 ### 0001_shop.sql
 

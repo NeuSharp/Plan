@@ -1,6 +1,6 @@
 # SQ-WORKER · Exercise both Cloudflare bindings through the packaged AOT Worker
 
-Design commit `98f0b7876532362b132cc12b0acb64f40df80789`
+Design commit `27e69111ccb108d48d5b69e37b7b8e5b9f190861`
 
 Start dependencies `SQ-BRIDGE, SQ-ORACLE`
 
@@ -8,13 +8,13 @@ Additional acceptance dependencies `SQ-D1, SQ-DO, SQ-TX, SQ-GEN, SQ-SELECT, SQ-P
 
 ## Inputs
 
-- [CF revision 4](https://github.com/NeuSharp/Design/blob/98f0b7876532362b132cc12b0acb64f40df80789/docs/sqlite/runtime/cloudflare.md)
-- [TX revision 3](https://github.com/NeuSharp/Design/blob/98f0b7876532362b132cc12b0acb64f40df80789/docs/sqlite/runtime/transactions.md)
-- [GEN revision 3](https://github.com/NeuSharp/Design/blob/98f0b7876532362b132cc12b0acb64f40df80789/docs/sqlite/api/codegen.md)
-- [MAP revision 3](https://github.com/NeuSharp/Design/blob/98f0b7876532362b132cc12b0acb64f40df80789/docs/sqlite/api/mapping.md)
-- [NUKE revision 1](https://github.com/NeuSharp/Design/blob/98f0b7876532362b132cc12b0acb64f40df80789/docs/sqlite/contracts/nuke.md)
-- [VERIFY revision 1](https://github.com/NeuSharp/Design/blob/98f0b7876532362b132cc12b0acb64f40df80789/docs/sqlite/contracts/local-verification.md)
-- [QUAL revision 1](https://github.com/NeuSharp/Design/blob/98f0b7876532362b132cc12b0acb64f40df80789/docs/sqlite/contracts/qualifications.md)
+- [CF revision 5](https://github.com/NeuSharp/Design/blob/27e69111ccb108d48d5b69e37b7b8e5b9f190861/docs/sqlite/runtime/cloudflare.md)
+- [TX revision 3](https://github.com/NeuSharp/Design/blob/27e69111ccb108d48d5b69e37b7b8e5b9f190861/docs/sqlite/runtime/transactions.md)
+- [GEN revision 3](https://github.com/NeuSharp/Design/blob/27e69111ccb108d48d5b69e37b7b8e5b9f190861/docs/sqlite/api/codegen.md)
+- [MAP revision 3](https://github.com/NeuSharp/Design/blob/27e69111ccb108d48d5b69e37b7b8e5b9f190861/docs/sqlite/api/mapping.md)
+- [NUKE revision 2](https://github.com/NeuSharp/Design/blob/27e69111ccb108d48d5b69e37b7b8e5b9f190861/docs/sqlite/contracts/nuke.md)
+- [VERIFY revision 2](https://github.com/NeuSharp/Design/blob/27e69111ccb108d48d5b69e37b7b8e5b9f190861/docs/sqlite/contracts/local-verification.md)
+- [QUAL revision 1](https://github.com/NeuSharp/Design/blob/27e69111ccb108d48d5b69e37b7b8e5b9f190861/docs/sqlite/contracts/qualifications.md)
 
 Read the [execution rules](../README.md) and [product CI contract](../product-ci.md). Apply [wrangler](../acceptance/wrangler.md).
 
@@ -36,15 +36,16 @@ From Plan print the frozen work for this packet. Apply the [local protocol](../a
 python3 eng/ci/matrix.py --design ../Design --packet SQ-WORKER
 ```
 
-Replay all raw controls and typed equivalents on each binding. Join trajectories, semantic mutations, payload cells and cost trials to one verified package and Wasm digest.
+Replay all raw controls and typed equivalents on each binding. Join trajectories, semantic mutations, payload cells and cost trials to one verified package set and one Wasm digest.
 
 [binding controls](../research/binding-controls.md) · [edge hosts](../research/edge-hosts.md) · [compositions](../research/compositions.md) · [transport controls](../research/transport-controls.md) · [local costs](../research/local-costs.md)
 
 ## Implementation sequence
 
-1. Register the `wrangler` suite in the C# adapter at `eng/Kx.Build/Sqlite/Suites/worker/`. Reuse SQ-BRIDGE's Wrangler supervisor and HTTP helpers. Stage `tests/sqlite/worker/Worker.csproj.in` as `Worker.csproj` outside Kx. Restore the reviewed host lock and isolated candidate packages. Build once in Release with SharpFlare. Map each route to a compiled C# delegate and corpus case.
-2. Use the pinned Node runtime for the installed Wrangler CLI. Start local D1 and the SQLite-backed object class with its migration. Verify readiness against the build, schema and launch identity. Execute the shared corpus through C# query construction, both host matrices and all applicable transaction, session, cursor and precision cases. Use fresh state per shard, stable object IDs within cases and independent reads across restart. Keep JS-only controls separate.
-3. Test the adapter under `eng/Kx.Build.Tests/Sqlite/worker/` and product behavior under `tests/Kx.Sqlite.Tests/Worker/`. Run negative controls for a broken route, skipped database, stale build, missing Wasm, incorrect compatibility date and failed SQL. Exercise cancellation and timeout. Stop every owned server and child process and remove disposable state on any outcome. Return the full case and evidence set to the NUKE runner.
+1. Register the `wrangler` suite in `eng/Kx.Build/Sqlite/Suites/worker/`. Reuse SQ-BRIDGE's Wrangler supervisor and HTTP helpers. Stage `tests/sqlite/worker/Worker.csproj.in` as `Worker.csproj` outside Kx. Restore the reviewed host lock and the [four Worker libraries](../acceptance/wrangler.md#build-one-immutable-worker) from the same six-package candidate. Verify a single transitive `Kx.Cloudflare.Abstractions` identity and guest asset selection in `Kx.Cloudflare.SharpFlare`.
+2. Wire `SharpFlareBindings` to `CloudflareContexts` only at the [Worker entry points](../acceptance/wrangler.md#compose-the-worker). Map each route to a compiled C# delegate and corpus case. Build once in Release with SharpFlare. Keep query construction, mapping and SQL tests identical to the portable sources for the shared cases.
+3. Use the pinned Node runtime for the installed Wrangler CLI. Start local D1 and the SQLite-backed object class with its migration. Verify readiness against the build, schema and launch identity. Execute the shared corpus through C# query construction, both host matrices and all applicable transaction, session, cursor and precision cases. Use fresh state per shard, stable object IDs within cases and independent reads across restart. Keep JS-only controls separate.
+4. Test the adapter under `eng/Kx.Build.Tests/Sqlite/worker/` and managed assertions under `tests/Kx.Sqlite.Tests/Worker/`. Put host-only code in the staged guest. Test a broken route, skipped database, stale build, missing Wasm, incompatible bridge, mixed abstraction versions, incorrect compatibility date and failed SQL. Exercise cancellation and timeout. Stop every owned server and child process and remove disposable state on any outcome. Return the full case and evidence set to the NUKE runner.
 
 ## Exit
 

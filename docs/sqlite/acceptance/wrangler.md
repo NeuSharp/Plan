@@ -8,9 +8,9 @@ dotnet run --project eng/Kx.Build -- VerifySqlite --suite bridge
 dotnet run --project eng/Kx.Build -- VerifySqlite --suite wrangler
 ```
 
-This is an acceptance test of the compiled public packages. The [earlier
-research](../research/wrangler-probe.md) established that the toolchain and
-bindings work. It cannot count as a package result.
+Only the packaged Worker can establish end-to-end product compatibility.
+The [earlier research](../research/wrangler-probe.md) established that
+the pinned toolchain and bindings work. Retain those independent controls.
 
 Use the [Kx build rules](https://github.com/NeuSharp/Kx/blob/cc7271ba1f76bded94879bd1c0ef5a6f3ae78ac8/AGENTS.md)
 and [product CI contract](../product-ci.md). NUKE owns selection, execution
@@ -21,38 +21,70 @@ Use `--inputs` once for the producer bundle root, `--shard` for a planned
 assignment and `--output-dir` for the private report directory. Compare
 `--list-cases` with the frozen roster. A `--case-id` run is diagnostic.
 
-## Build one immutable Worker
+## Stage the bridge fixture
 
 | Future Kx path | Implement once |
 | --- | --- |
 | `tests/sqlite/corpus/` | Shared fixtures, schema snapshots, named scenarios and independent expected observations from the [oracle](oracle.md). Every expanded case has an ID, profile, expected capability and explicit success or rejection result. |
-| `tests/sqlite/bridge/` | `Bridge.csproj.in`, its locked tool inputs, local bindings and a minimal guest for the earlier SQ-BRIDGE checks. |
+| `tests/sqlite/bridge/` | SQ-BRIDGE owns `Bridge.csproj.in`, its locked tool inputs, local bindings, registration hook and adapter-specific guest tests. |
 | `tests/sqlite/worker/` | `Worker.csproj.in`, `wrangler.jsonc`, named request handlers, generated table consumers and the two real adapters. Use the same public DSL builders as the native consumer. Never send SQL from the driver. |
 | `tests/sqlite/wrangler/` | Exact `package.json`, `package-lock.json` and independent direct binding fixtures. Keep JavaScript for the Worker host, guest interop and direct binding controls. |
 | `eng/Kx.Build/Sqlite/Suites/bridge/` | C# bridge suite and reusable Wrangler process and HTTP helpers. Use the shared `eng/Kx.Build/Sqlite/Runner/` process services. |
 | `eng/Kx.Build/Sqlite/Suites/worker/` | C# adapter for `--suite wrangler`. Stage the packaged guest, drive the HTTP protocol, compare expected observations and return evidence to the runner. |
-| `eng/Kx.Build.Tests/Sqlite/bridge/`, `eng/Kx.Build.Tests/Sqlite/worker/` | MSTest coverage of the build adapters, including process and report failures. Keep product tests in the shared `tests/Kx.Sqlite.Tests/` project. |
+| `eng/Kx.Build.Tests/Sqlite/bridge/`, `eng/Kx.Build.Tests/Sqlite/worker/` | MSTest coverage of build adapters, including process and report failures. Keep portable product assertions in `tests/Kx.Sqlite.Tests/`. |
 
 Track the project templates and reviewed locks. Materialize `Bridge.csproj`
 and `Worker.csproj` only in fresh directories outside the checkout.
 The [MSBuild discovery checks](https://github.com/NeuSharp/Kx/blob/cc7271ba1f76bded94879bd1c0ef5a6f3ae78ac8/eng/Kx.Build/Projects.cs)
-must still account for all tracked projects. Keep the five SQLite source
-projects and their one shared test project in the solution. Evaluate the
-staged apps independently. Require the same SDK and central settings
-as the [other external consumers](consumer.md).
+must still account for seven source projects and one shared test project in
+the solution. The shared tests directly reference only the six ordinary
+SDK projects. Keep the real SharpFlare probes in external fixtures. Check
+their evaluated inputs and central package settings as strictly as the
+[other external consumers](consumer.md).
 
-For the first bridge run, stage the source references using the evaluated
-project paths. Use separate locks for that build and the package-only
-replay by SQ-PACKAGE. The following requirements apply to the packaged
-guest. A source build cannot satisfy them.
+SQ-BRIDGE owns three modes of the same bridge template. Choose a mode
+during staging, record it with the lock digest in the run inputs and
+reject a mix of project and package references to Kx. All modes reference
+the pinned `SharpFlare` package and resolve `Kx.Cloudflare.Abstractions`
+transitively, exactly once.
 
-1. Restore the candidate core and Cloudflare packages from the isolated
-   product feed, including core analyzers and the packaged JS bridge. Verify
-   NuGet package identity, content hashes and `obj/project.assets.json`. Core
-   must resolve its net10.0 asset, Cloudflare the netwasm asset. Reject
-   workspace substitutes, provider binaries, a desktop fake and missing or
-   duplicated bridge exports. Compare candidate digests with the input
-   manifest and all other dependencies with the reviewed host lock.
+| Mode | Direct Kx references | Required evidence |
+| --- | --- | --- |
+| `source` | Project reference to `Kx.Cloudflare.SharpFlare` | SQ-BRIDGE runs the port operations in a minimal guest with no SQL product or table generator. Compare the observed values and lifetimes to the SQ-PORTS contract. |
+| `source-sql` | Same project plus `Kx.Sqlite` and `Kx.Sqlite.Cloudflare` projects | SQ-D1, SQ-DO and SQ-TX each stage a fresh copy. Import only that packet's reviewed test sources from `tests/sqlite/d1/`, `durable/` or `transactions/` under the same root. Register its named cases at the fixture hook and require the declared HTTP inventory. |
+| `package` | Package reference to `Kx.Cloudflare.SharpFlare` | SQ-PACKAGE replays the minimal guest with the two platform packages from the sealed feed. Check that the generated bridge and imports come from the package and the graph contains no SQL product. |
+
+Resolve source paths from evaluated projects. In the two project modes
+explicitly import the bridge targets from the adapter project if project
+references do not import those build assets. Require exactly one active
+import. In each guest build inspect the MSBuild log for
+`SharpFlareBuildWorker` followed by exactly one companion generation
+via `AfterTargets="SharpFlareBuildWorker"`. Delete the shim and rename
+the upstream target separately in clean negative fixtures. Both must
+fail the artifact gate before Wrangler starts. Package runs must use the `buildTransitive/Kx.Cloudflare.SharpFlare.targets`
+asset without a local override. A missing asset or shim must fail even
+if the same file exists in the checkout. Keep locks in separate
+`source/`, `source-sql/` and `package/` directories under the bridge fixture.
+SQ-BRIDGE freezes the source lock for its own exit, the source-sql lock
+before the first SQL integration and the package lock with SQ-PACKAGE
+using a disposable rehearsal feed before candidate verification. Track
+each lock in the same change that enables its mode. Repeat the locked
+build on the integrated revision. Do not make early source qualification
+wait for a final package. Keep direct controls separate from all three
+runs. None of these results can replace SQ-WORKER.
+
+## Build one immutable Worker
+
+1. Consume the same six-package candidate as the other suites. Four Kx
+   libraries enter the Worker. Require the `net10.0` assets of `Kx.Sqlite`,
+   `Kx.Sqlite.Cloudflare` and transitive `Kx.Cloudflare.Abstractions`, plus
+   the guest asset of `Kx.Cloudflare.SharpFlare`. Verify the core analyzer
+   assets and the adapter's packaged JS bridge. Inspect `obj/project.assets.json`,
+   actual compiler inputs, NuGet identities and content hashes. Fail a
+   desktop adapter, multiple abstraction versions, missing or duplicate
+   exports, workspace substitute, Local, Tool or native provider binary.
+   Compare candidate digests with the input manifest and all other
+   dependencies with the reviewed host lock.
 2. Use Kx SDK 11.0.101, C# 15 and the following Worker settings. Add the
    exact `SharpFlare` 0.2.1 package version plus the candidate package versions
    to the consuming central package file. The [SDK
@@ -61,8 +93,8 @@ guest. A source build cannot satisfy them.
    Preserve Kx warnings, analyzers and central package management.
 3. Lock the resolved NetWasm 0.16.1 toolchain for each build host. Create
    each `packages.<host-rid>.lock.json` by restoring on that host, inspect it
-   and commit the locks alongside the template, separating the bridge
-   source and package locks by directory. Include linux-x64 for
+   and commit the locks alongside the template, separating bridge modes
+   and the packaged Worker. Include linux-x64 for
    Linux CI and osx-arm64 for the research host. Allow the [candidate
    identity substitution](../product-ci.md#build-one-candidate-set) only
    in the staged lock. Restore locked in a fresh cache. Pin Node 24.23.0,
@@ -86,11 +118,40 @@ guest. A source build cannot satisfy them.
   </PropertyGroup>
   <ItemGroup>
     <PackageReference Include="SharpFlare" />
+    <PackageReference Include="Kx.Cloudflare.SharpFlare" />
     <PackageReference Include="Kx.Sqlite" />
     <PackageReference Include="Kx.Sqlite.Cloudflare" />
   </ItemGroup>
 </Project>
 ```
+
+## Compose the Worker
+
+Only the Worker entry points see both the SharpFlare implementation
+and the SQL adapter. Use the same composition in the `source-sql` runs.
+The shared request handlers take a `DslContext` and complete all work
+before their borrowed binding expires.
+
+```csharp
+// Inside the D1 request handler
+using var db = env.GetD1("DB");
+using var d1 = SharpFlareBindings.D1(db);
+var ctx = CloudflareContexts.D1(d1);
+return await RunD1CaseAsync(ctx, caseId);
+```
+
+```csharp
+// Inside the addressed Durable Object
+using var storage = SharpFlareBindings.DurableObject(State.Storage);
+var ctx = CloudflareContexts.DurableObject(storage);
+return await RunDurableCaseAsync(ctx, caseId);
+```
+
+Require one disposal per owned child, then the wrapper, then the D1
+database. The Worker borrows DO storage from its object. Verify a
+captured context fails after its wrapper closes. No request-scoped
+objects may remain in static state. Reject a consumer passing the raw
+SDK value directly into a SQL factory with the intended type mismatch.
 
 ## Start and stop a run
 
@@ -282,6 +343,30 @@ and [DO storage transactions](https://developers.cloudflare.com/durable-objects/
 define the host controls. Run command counts, tracing and rollback checks
 through the packaged bridge too. Do not infer Worker capabilities from a
 desktop SQLite version.
+
+## Qualify a host upgrade
+
+For the current pin, replay the [managed port cases](../tasks/SQ-PORTS.md)
+against the real adapter and prove build rejection of a modified
+`kx.cf.sqlite.v1` marker and an incompatible import in separate runs.
+Suppress a single optional capability in a test fixture, verify the
+dependent operation fails before dispatch and execute an unaffected
+operation. Report that fixture separately from positive coverage.
+Include the [portable proof](../product-ci.md#portable-proof) with every
+host change. Only the pinned SharpFlare implementation is required now.
+
+Before changing a compiler, SDK or adapter, preserve the last passing
+host and run a second isolated build with its own locks, toolchain and
+bundle hashes. Keep the core, SQL adapter and abstraction package bytes,
+query source, schema, inputs and case IDs fixed. Rebuild each guest,
+changing only host wiring and packaging. Inspect resolved SDK imports
+and assets even if only the target framework changed. Replay the port
+cases and W01–W10 on both builds. For each case compare SQL fingerprints,
+bind order, tagged values, effects after restart, failure stages, callback
+counts and resource lifetimes. Compare the same [cost controls](local.md)
+and review trimming and AOT diagnostics. Requalify changed capabilities
+through updated controls before switching the pin. A missing
+case or failed replacement leaves the known-good configuration selected.
 
 ## Finish
 

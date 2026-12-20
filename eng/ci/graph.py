@@ -53,7 +53,8 @@ def bindings(data):
     require({c["path"]: c["rows"] for c in data["catalogs"]} == {
         "docs/sqlite/surface/api.tsv": 25679, "docs/sqlite/contracts/features.tsv": 117,
         "docs/sqlite/surface/manual.tsv": 1334, "docs/sqlite/surface/tooling.tsv": 4719,
-        "docs/sqlite/contracts/qualifications.tsv": 64, "docs/sqlite/contracts/experiments.tsv": 126}, "Catalogs")
+        "docs/sqlite/contracts/qualifications.tsv": 64, "docs/sqlite/contracts/experiments.tsv": 127,
+        "docs/sqlite/contracts/projects.tsv": 7}, "Catalogs")
     for item in data["files"]:
         keys(item, "path sha256")
     require({s["path"] for s in data["files"]} == {
@@ -95,6 +96,16 @@ def cross_check(directory, inputs):
     require(index["product"] == inputs["product"], "Kx and Design disagree")
     require(index["catalogs"] == inputs["catalogs"], "Catalog drift")
     require(index["review"] == inputs["review"], "Review owner or digest drift")
+    projects = list(csv.DictReader(io.StringIO(read("docs/sqlite/contracts/projects.tsv").decode()),
+                                   delimiter="\t"))
+    nodes = {n["id"]: n for n in load(GRAPH)["nodes"]}
+    build = set(nodes["SQ-BUILD"]["write_scopes"])
+    examples = {p for p in nodes["SQ-PACKAGE"]["write_scopes"] if p.startswith("tests/consumers/")}
+    require(examples == {f"tests/consumers/{r['project']}.cs" for r in projects
+                         if r["candidate"] != "analyzer"}, "Candidate consumer drift")
+    expected = {f"src/{r['project']}/{leaf}" for r in projects
+                for leaf in (r["project"] + ".csproj", "packages.lock.json")}
+    require({p for p in build if p.startswith("src/")} == expected, "Project or lock roster drift")
     rows = list(csv.DictReader(io.StringIO(read("docs/sqlite/contracts/features.tsv").decode()), delimiter="\t"))
     for row in rows:
         uid = row["packet"]
@@ -175,6 +186,33 @@ def dependencies(nodes):
             queue.extend(parents[task])
     require(required == set(nodes), f"Disconnected tasks {nodes.keys() - required}")
     return parents
+
+
+def platform(nodes):
+    """Keep the provider implementation independent of the SQL executors."""
+    require({"SQ-PORTS", "SQ-BRIDGE", "SQ-D1", "SQ-DO"} <= nodes.keys(), "Platform roster")
+    for uid, start, extra in (
+        ("SQ-PORTS", {"SQ-BUILD"}, {"SQ-CI"}),
+        ("SQ-BRIDGE", {"SQ-PORTS"}, {"SQ-CI"}),
+        ("SQ-D1", {"SQ-CORE", "SQ-PORTS"}, {"SQ-CI", "SQ-BRIDGE"}),
+        ("SQ-DO", {"SQ-CORE", "SQ-PORTS"}, {"SQ-CI", "SQ-BRIDGE"}),
+    ):
+        require(set(nodes[uid]["start_dependencies"]) == start and
+                set(nodes[uid]["acceptance_dependencies"]) == extra, f"{uid} platform handoff")
+    expected = {
+        "SQ-PORTS": {"src/Kx.Cloudflare.Abstractions/Bindings/"},
+        "SQ-BRIDGE": {"src/Kx.Cloudflare.SharpFlare/" + folder + "/"
+                      for folder in ("Bindings", "Bridge", "buildTransitive")},
+        "SQ-D1": {"src/Kx.Sqlite.Cloudflare/D1/"},
+        "SQ-DO": {"src/Kx.Sqlite.Cloudflare/Durable/"},
+    }
+    for uid, node in nodes.items():
+        sources = {p for p in node["write_scopes"] if p.startswith("src/")}
+        if uid in expected:
+            require(sources == expected[uid], f"{uid} platform scope")
+        elif uid != "SQ-BUILD":
+            require(not any(p.startswith(("src/Kx.Cloudflare", "src/Kx.Sqlite.Cloudflare"))
+                            for p in sources), f"{uid} platform scope")
 
 
 def assignment(stats):
@@ -267,7 +305,8 @@ def validate(graph, inputs):
             "Input pin drift")
     contracts = bindings(inputs)
     nodes = {n["id"]: n for n in graph["nodes"]}
-    require(len(nodes) == len(graph["nodes"]) == 26 and "SQ-ACCEPT" in nodes, "Packet roster")
+    require(len(nodes) == len(graph["nodes"]) == 27 and "SQ-ACCEPT" in nodes, "Packet roster")
+    platform(nodes)
     parents = dependencies(nodes)
     check_scopes(nodes)
     require({str(p) for p in (ROOT / "tasks").glob("*.md")} == {n["packet"] for n in nodes.values()},

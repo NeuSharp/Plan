@@ -20,6 +20,26 @@ class PlanChecks(unittest.TestCase):
         with self.assertRaises(CycleError):
             graph.dependencies(self.nodes)
 
+    def test_platform_and_executors_start_together_but_need_host_proof(self):
+        done = {"SQ-BUILD", "SQ-CI", "SQ-SURFACE", "SQ-PORTS", "SQ-CORE"}
+        start, ready = graph.ready(self.nodes, graph.dependencies(self.nodes), done)
+        group = {"SQ-BRIDGE", "SQ-D1", "SQ-DO"}
+        self.assertTrue(group <= set(start))
+        self.assertEqual(group.intersection(ready), {"SQ-BRIDGE"})
+        self.nodes["SQ-DO"]["acceptance_dependencies"].remove("SQ-BRIDGE")
+        with self.assertRaisesRegex(ValueError, "platform handoff"):
+            graph.platform(self.nodes)
+
+    def test_platform_does_not_own_sql_or_future_socket_sources(self):
+        for uid, path in (("SQ-BRIDGE", "src/Kx.Sqlite.Cloudflare/Bridge/"),
+                          ("SQ-PORTS", "src/Kx.Cloudflare.Abstractions/WebSockets/"),
+                          ("SQ-D1", "src/Kx.Cloudflare.SharpFlare/Interop/")):
+            with self.subTest(uid=uid):
+                self.nodes[uid]["write_scopes"].append(path)
+                with self.assertRaisesRegex(ValueError, "platform scope"):
+                    graph.platform(self.nodes)
+                self.nodes[uid]["write_scopes"].pop()
+
     def test_unknown_dependency(self):
         self.nodes["SQ-CORE"]["start_dependencies"].append("SQ-NOPE")
         with self.assertRaisesRegex(ValueError, "invalid dependency"):
