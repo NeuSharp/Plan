@@ -1,10 +1,12 @@
 # NeuSharp Plan · SQLite
 
-[Implementation runbook](docs/sqlite/README.md) · [Current phase](CURRENT-PHASE.md) · [Evidence and handoff](ledger/evidence/sqlite/handoff.md) · [Pinned Design](https://github.com/NeuSharp/Design/tree/7bf0635d69f874d2d14e07ab4a8568dd630b81da/docs/sqlite)
+[Implementation runbook](docs/sqlite/README.md) · [Current phase](CURRENT-PHASE.md) · [Evidence and handoff](ledger/evidence/sqlite/handoff.md) · [Pinned Design](https://github.com/NeuSharp/Design/tree/98f0b7876532362b132cc12b0acb64f40df80789/docs/sqlite)
 
 Plan a C# SQLite library with the jOOQ query experience on SharpFlare D1, SQLite Durable Objects and local SQLite. **Kx.Sqlite** is the proposed name. This repository contains research, implementation instructions, test controls and Python document CI. The [Kx sqlite branch](https://github.com/NeuSharp/Kx/tree/sqlite) is the implementation base. The proposed SQLite suites extend its existing NUKE build. This PR only changes the plan and its Python validation. Review this branch against `sqlite`.
 
 ## 从这里开始
+
+先看[全本地执行规程](docs/sqlite/acceptance/local.md)。下方命令以 SQ-SELECT 为例，替换成派发的任务 ID，就能查看本任务的对照、输入、断言、宿主分支和验收命令。实际部署与线上观测留给后续阶段。
 
 1. 先读[交接记录](ledger/evidence/sqlite/handoff.md)，区分本次实测、宿主限制和产品验收。原型的 19 项测试没有可核对的原始报告，本次证据单独计算。
 2. 运行下方命令，核对[设计版本](docs/sqlite/design-inputs.json)和[任务图](docs/sqlite/implementation-graph.json)。首次可以同时启动工程、CI、上游 API 清单、Java 对照四条任务。每个任务的入口文件、独占目录、步骤和验收命令都在[任务表](docs/sqlite/README.md)。
@@ -13,6 +15,7 @@ Plan a C# SQLite library with the jOOQ query experience on SharpFlare D1, SQLite
 ```sh
 python3 eng/ci/run.py --all
 python3 eng/ci/graph.py --ready
+python3 eng/ci/matrix.py --design ../Design --packet SQ-SELECT
 python3 eng/ci/run.py --event pull_request --base origin/sqlite --head HEAD --list
 ```
 

@@ -1,6 +1,6 @@
 # SQ-BRIDGE · Qualify the SharpFlare and workerd interop boundary
 
-Design commit `7bf0635d69f874d2d14e07ab4a8568dd630b81da`
+Design commit `98f0b7876532362b132cc12b0acb64f40df80789`
 
 Start dependencies `SQ-BUILD`
 
@@ -8,10 +8,12 @@ Additional acceptance dependencies `SQ-CI`
 
 ## Inputs
 
-- [CF revision 3](https://github.com/NeuSharp/Design/blob/7bf0635d69f874d2d14e07ab4a8568dd630b81da/docs/sqlite/runtime/cloudflare.md)
-- [TX revision 2](https://github.com/NeuSharp/Design/blob/7bf0635d69f874d2d14e07ab4a8568dd630b81da/docs/sqlite/runtime/transactions.md)
-- [ARCH revision 3](https://github.com/NeuSharp/Design/blob/7bf0635d69f874d2d14e07ab4a8568dd630b81da/docs/sqlite/contracts/architecture.md)
-- [NUKE revision 1](https://github.com/NeuSharp/Design/blob/7bf0635d69f874d2d14e07ab4a8568dd630b81da/docs/sqlite/contracts/nuke.md)
+- [CF revision 4](https://github.com/NeuSharp/Design/blob/98f0b7876532362b132cc12b0acb64f40df80789/docs/sqlite/runtime/cloudflare.md)
+- [TX revision 3](https://github.com/NeuSharp/Design/blob/98f0b7876532362b132cc12b0acb64f40df80789/docs/sqlite/runtime/transactions.md)
+- [ARCH revision 4](https://github.com/NeuSharp/Design/blob/98f0b7876532362b132cc12b0acb64f40df80789/docs/sqlite/contracts/architecture.md)
+- [NUKE revision 1](https://github.com/NeuSharp/Design/blob/98f0b7876532362b132cc12b0acb64f40df80789/docs/sqlite/contracts/nuke.md)
+- [VERIFY revision 1](https://github.com/NeuSharp/Design/blob/98f0b7876532362b132cc12b0acb64f40df80789/docs/sqlite/contracts/local-verification.md)
+- [QUAL revision 1](https://github.com/NeuSharp/Design/blob/98f0b7876532362b132cc12b0acb64f40df80789/docs/sqlite/contracts/qualifications.md)
 
 Read the [execution rules](../README.md) and [product CI contract](../product-ci.md). Apply [wrangler](../acceptance/wrangler.md).
 
@@ -25,6 +27,18 @@ Read the [execution rules](../README.md) and [product CI contract](../product-ci
 - `tests/sqlite/corpus/SQ-BRIDGE/`
 - `eng/Kx.Build/Sqlite/Suites/bridge/`
 - `eng/Kx.Build.Tests/Sqlite/bridge/`
+
+## Local controls
+
+From Plan print the frozen work for this packet. Apply the [local protocol](../acceptance/local.md) and stage `tests/sqlite/corpus/SQ-BRIDGE/local-controls.json` in Kx. This read-only command verifies inputs. The Exit command separately tests the implementation.
+
+```sh
+python3 eng/ci/matrix.py --design ../Design --packet SQ-BRIDGE
+```
+
+Implement BC01 through BC08 as direct controls. Reproduce the 81 raw cases, 41 transport cells and 52 HTTP shapes independently of the packaged guest.
+
+[binding controls](../research/binding-controls.md) · [transport controls](../research/transport-controls.md) · [local costs](../research/local-costs.md) · [edge hosts](../research/edge-hosts.md)
 
 ## Implementation sequence
 

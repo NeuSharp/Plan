@@ -1,6 +1,8 @@
 # Kx.Sqlite implementation runbook
 
-Start with the [evidence ledger](../../ledger/evidence/sqlite/handoff.md), the [pinned Design chapters](https://github.com/NeuSharp/Design/tree/7bf0635d69f874d2d14e07ab4a8568dd630b81da/docs/sqlite) and [product CI](product-ci.md). This batch plans the product. Commands inside packets describe the Kx code and test runner to build. Commands below against Plan already run.
+Start with the [evidence ledger](../../ledger/evidence/sqlite/handoff.md), the [pinned Design chapters](https://github.com/NeuSharp/Design/tree/98f0b7876532362b132cc12b0acb64f40df80789/docs/sqlite) and [product CI](product-ci.md). This batch plans the product. Commands inside packets describe the Kx code and test runner to build. Commands below against Plan already run.
+
+Read [local execution and optimization](acceptance/local.md) before dispatch. All local fixtures and decisions apply now. Deployed service measurements belong to a later phase.
 
 ## 1. Verify the starting point
 
@@ -11,6 +13,7 @@ git -C ../Design fetch origin sqlite refs/pull/1/head
 git -C ../Kx fetch origin sqlite
 python3 eng/ci/run.py --all
 python3 eng/ci/graph.py --design ../Design --kx ../Kx --ready
+python3 eng/ci/matrix.py --design ../Design --packet SQ-SELECT
 pin="$(python3 -c 'import json; print(json.load(open("docs/sqlite/design-inputs.json"))["commit"])')"
 review="$(mktemp -d)"
 git -C ../Design archive "$pin" eng/surface docs/sqlite/surface docs/sqlite/contracts/index.json | tar -xf - -C "$review"
@@ -23,12 +26,13 @@ Check [design-inputs.json](design-inputs.json) for the complete pin, revision, S
 
 ### Read the build contract before the first code change
 
-Read [Kx AGENTS.md](https://github.com/NeuSharp/Kx/blob/cc7271ba1f76bded94879bd1c0ef5a6f3ae78ac8/AGENTS.md), the [Design NUKE contract](https://github.com/NeuSharp/Design/blob/7bf0635d69f874d2d14e07ab4a8568dd630b81da/docs/sqlite/contracts/nuke.md) and [product CI](product-ci.md). Use the current `origin/sqlite` instructions and compare them to the reviewed revision. The optional `--kx` check verifies baseline ancestry, SDK, NUKE package, existing targets and the required check name by reading Git objects. It never executes Kx.
+Read [Kx AGENTS.md](https://github.com/NeuSharp/Kx/blob/cc7271ba1f76bded94879bd1c0ef5a6f3ae78ac8/AGENTS.md), the [Design NUKE contract](https://github.com/NeuSharp/Design/blob/98f0b7876532362b132cc12b0acb64f40df80789/docs/sqlite/contracts/nuke.md) and [product CI](product-ci.md). Use the current `origin/sqlite` instructions and compare them to the reviewed revision. The optional `--kx` check verifies baseline ancestry, SDK, NUKE package, existing targets and the required check name by reading Git objects. It never executes Kx.
 
 | Where to run | Existing command | What it verifies |
 | --- | --- | --- |
 | Plan or Design | `python3 eng/ci/run.py --all` | Document checks only. No .NET, Java or Worker required. |
-| Plan | `python3 eng/ci/graph.py --design ../Design --kx ../Kx --ready` | Immutable Design inputs, Kx build baseline and ready tasks. |
+| Plan | `python3 eng/ci/graph.py --design ../Design --kx ../Kx --ready
+python3 eng/ci/matrix.py --design ../Design --packet SQ-SELECT` | Immutable Design inputs, Kx build baseline and ready tasks. |
 | Kx | `dotnet run --project eng/Kx.Build -- InstallHooks` | Install and verify the three Git hook registrations once per clone with Git 2.54+. |
 | Kx | `dotnet run --project eng/Kx.Build -- Verify` | Existing C# build host, tests and applicable package rehearsals. |
 
@@ -102,6 +106,6 @@ On the first implementation checkpoint run `python3 eng/ci/graph.py --ready SQ-B
 
 Apply the [oracle and generated-composition rules](acceptance/oracle.md), [compile and AOT matrix](acceptance/consumer.md) and [Wrangler protocol](acceptance/wrangler.md). Replay [vectors.json](acceptance/vectors.json) from a fresh copy of its fixture per case. Execute setup in order with SQLite autocommit enabled, bind the values in array order, compare ordered rows and exact storage classes. Translate transaction vectors to the provider's legal mechanism for positive cases and keep direct SQL denials as explicit negative cases. Link the resulting product manifests by vector ID. Independently constructed Kx queries must drive final product tests.
 
-Replay the [32 multi-step scenarios](acceptance/edge-cases.md) from independent fixtures. The matching packet owns the C# witness, SQ-ORACLE owns the independent baseline and SQ-WORKER owns the adapted execution or demonstrated refusal on each hosted profile. Require an outcome for all 117 steps including post-failure checks. These controls are local evidence until that actual host replay.
+Replay the [32 multi-step scenarios](acceptance/edge-cases.md) from independent fixtures. The matching packet owns the C# witness, SQ-ORACLE owns the independent baseline and SQ-WORKER owns the adapted execution or demonstrated refusal on each hosted profile. Require an outcome for all 117 steps including post-failure checks. Use the [recorded host controls](research/edge-hosts.md) as the independent reference. Require actual packaged replays before product credit.
 
 Only SQ-ACCEPT reconciles all required results and closes the [surface ledger](acceptance/surface.md). Record remaining gaps by member, feature, provider and observed behavior. An unresolved SQLite-capable API, unsafe approximation, edition mismatch with no equivalent control, skipped required target or untested behavior blocks the corresponding parity claim.

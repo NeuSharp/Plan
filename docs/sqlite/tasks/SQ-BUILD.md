@@ -1,6 +1,6 @@
 # SQ-BUILD · Establish the Kx solution and restore boundaries
 
-Design commit `7bf0635d69f874d2d14e07ab4a8568dd630b81da`
+Design commit `98f0b7876532362b132cc12b0acb64f40df80789`
 
 Start dependencies `none`
 
@@ -8,11 +8,13 @@ Additional acceptance dependencies `none`
 
 ## Inputs
 
-- [ARCH revision 3](https://github.com/NeuSharp/Design/blob/7bf0635d69f874d2d14e07ab4a8568dd630b81da/docs/sqlite/contracts/architecture.md)
-- [API revision 2](https://github.com/NeuSharp/Design/blob/7bf0635d69f874d2d14e07ab4a8568dd630b81da/docs/sqlite/api/csharp.md)
-- [CF revision 3](https://github.com/NeuSharp/Design/blob/7bf0635d69f874d2d14e07ab4a8568dd630b81da/docs/sqlite/runtime/cloudflare.md)
-- [GEN revision 3](https://github.com/NeuSharp/Design/blob/7bf0635d69f874d2d14e07ab4a8568dd630b81da/docs/sqlite/api/codegen.md)
-- [NUKE revision 1](https://github.com/NeuSharp/Design/blob/7bf0635d69f874d2d14e07ab4a8568dd630b81da/docs/sqlite/contracts/nuke.md)
+- [ARCH revision 4](https://github.com/NeuSharp/Design/blob/98f0b7876532362b132cc12b0acb64f40df80789/docs/sqlite/contracts/architecture.md)
+- [API revision 3](https://github.com/NeuSharp/Design/blob/98f0b7876532362b132cc12b0acb64f40df80789/docs/sqlite/api/csharp.md)
+- [CF revision 4](https://github.com/NeuSharp/Design/blob/98f0b7876532362b132cc12b0acb64f40df80789/docs/sqlite/runtime/cloudflare.md)
+- [GEN revision 3](https://github.com/NeuSharp/Design/blob/98f0b7876532362b132cc12b0acb64f40df80789/docs/sqlite/api/codegen.md)
+- [NUKE revision 1](https://github.com/NeuSharp/Design/blob/98f0b7876532362b132cc12b0acb64f40df80789/docs/sqlite/contracts/nuke.md)
+- [VERIFY revision 1](https://github.com/NeuSharp/Design/blob/98f0b7876532362b132cc12b0acb64f40df80789/docs/sqlite/contracts/local-verification.md)
+- [QUAL revision 1](https://github.com/NeuSharp/Design/blob/98f0b7876532362b132cc12b0acb64f40df80789/docs/sqlite/contracts/qualifications.md)
 
 Read the [execution rules](../README.md) and [product CI contract](../product-ci.md). Apply [consumer](../acceptance/consumer.md).
 
@@ -41,6 +43,18 @@ Read the [execution rules](../README.md) and [product CI contract](../product-ci
 - `Directory.Build.targets`
 - `eng/Kx.Build/Sqlite/Suites/build/`
 - `eng/Kx.Build.Tests/Sqlite/build/`
+
+## Local controls
+
+From Plan print the frozen work for this packet. Apply the [local protocol](../acceptance/local.md) and stage `tests/sqlite/corpus/SQ-BUILD/local-controls.json` in Kx. This read-only command verifies inputs. The Exit command separately tests the implementation.
+
+```sh
+python3 eng/ci/matrix.py --design ../Design --packet SQ-BUILD
+```
+
+Compare cold and warm Release graphs and six new lock inputs. Make a wrong-TFM reference and missing analyzer fail independently.
+
+[Product CI](../product-ci.md)
 
 ## Implementation sequence
 

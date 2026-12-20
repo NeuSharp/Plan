@@ -1,6 +1,6 @@
 # SQLite state and error controls
 
-Run from Plan with Python 3.11+ and SQLite 3.45.0+. The [32 scenarios](edge-cases.json) check 117 ordered steps on the SQLite library linked to Python. They complement the [37 single-result controls](vectors.json). These are independent local SQL expectations. Product acceptance still needs compiled C# calls, provider traces and the corresponding [host decisions](wrangler.md).
+Run from Plan with Python 3.11+ and SQLite 3.45.0+. The [32 scenarios](edge-cases.json) check 117 ordered steps on the SQLite library linked to Python. They complement the [37 single-result controls](vectors.json). These are independent local SQL expectations. [Direct Worker trajectories](../research/edge-hosts.md) supply the two local host controls and fresh reads. Product acceptance still needs compiled C# calls, provider traces and the corresponding [host decisions](wrangler.md).
 
 ```sh
 python3 eng/ci/edges.py

@@ -18,6 +18,15 @@ uses the shared runner in `eng/Kx.Build/Sqlite/Runner/` for both local and
 CI checks once implemented. Preserve [Kx selection rules](https://github.com/NeuSharp/Kx/blob/cc7271ba1f76bded94879bd1c0ef5a6f3ae78ac8/eng/Kx.Build/Selection.cs)
 for affected projects, shared changes and Markdown-only edits.
 
+Start from the [measured call controls](../research/call-controls.md) and
+[their data](../research/call-controls.json). Import that JSON alongside the
+review queues into `tests/sqlite/surface/inventory/` with SHA-256
+`bb8f43abbfd028675ae26d03e971b03324937cb1500d0149e00c0823520a5d5d`.
+SQ-SURFACE owns the IDs, compiler trace and owner joins. SQ-ORACLE owns the
+independent results. A feature owner should receive a pre-expanded queue,
+including relevant manual keys and counterexamples. No discovery of a
+substitute reference library, renderer or benchmark is required.
+
 ## 1. Freeze the denominator
 
 **Prepare or update the baseline in Plan and Design.** Verify the exact
@@ -150,6 +159,49 @@ Keep method type parameters distinct from enclosing type parameters.
   resulting `surfaceIds` array on each [oracle case](oracle.md). Preserve
   repetitions. A bytecode invocation can name an inheriting interface.
   Resolving only the receiver's declared members loses valid calls.
+
+### Deterministic expansion and handoff
+
+1. Reproduce the 14 queue fingerprints, 257,588 receiver/method projections,
+   35 overridden hidden declarations and 92 overlap witnesses using the
+   [local procedure](../research/call-controls.md). Keep the 31,732 declaration,
+   tooling and manual keys separate from projections. An extra way to call a
+   member adds an obligation to its existing row. Never divide successful
+   calls by the number of baseline keys.
+2. Attach a projected method to the queue of its **declaration** until an
+   explicit transfer. Resolve the 695 positive-ordinal rows by
+   `manual:<anchor>:<ordinal>`, preserving the order and multiplicity of
+   `ids` from the control. Build the reverse index from each ID to all
+   calling examples. The published marker, observed OSS output and each
+   raw engine outcome are distinct fields. The 639 headings without a
+   dialect table keep separate owners and require independent behavior
+   witnesses. An empty source trace cannot close a manual item.
+3. For each eligible receiver, sort candidate declaration IDs ordinally.
+   Give each positional type variable an independent slot. Use alternating
+   long/string projections of degrees 1–22, the dynamic 23-item control,
+   then a heterogeneous control with distinct generated fields per position.
+   Repeat with equal types and different labels to catch positional swaps.
+   Use a generated record and an alias in constrained table slots. Exercise
+   scalar, field, single-column query, quantified query and typed NULL for
+   comparisons. Include arrays, single-use sequences, expanded arguments,
+   repeated values, zero and one rest argument wherever legal. Keep a
+   compiler-negative case for each illegal neighbor and rejected inference.
+4. Compute shortest paths by breadth-first traversal in both directions.
+   Sort roots and equal-length paths by qualified receiver, declaration ID,
+   degree and role in ordinal order. Preserve substitutions on each edge.
+   Keep one executable witness per distinct legal transition and its role,
+   even when another witness shares the same underlying declaration or SQL.
+   Materialize a key for each eligible adjacent pair and prohibited neighbor.
+   For legal loops retain paths of lengths 0, 1 and 2 plus the composition
+   corpus. Missing prefixes, missing terminals and substituted generics
+   with no equivalent C# role stay open.
+5. Emit a sorted per-owner roster of keys, projected edges, compiler cases,
+   manual references, controls and required profile results in the suite
+   artifact. Before closure remove one receiver, delete a duplicate trace
+   occurrence, swap an overlapping ID, merge two equal-name overloads,
+   change a projected descriptor and substitute a guide success for an OSS
+   error in six separate copies. Each mutation must trigger its own mismatch.
+   Rerun against the unchanged inputs to exclude compiler or fixture failure.
 
 ### Reproduce the method-resolution control
 

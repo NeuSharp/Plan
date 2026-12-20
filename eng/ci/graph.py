@@ -43,7 +43,7 @@ def bindings(data):
             and re.fullmatch("[a-f0-9]{40}", data["commit"]), "Design binding")
     contracts = data["contracts"]
     ids = distinct([s["id"] for s in contracts], "contract IDs")
-    require(len(ids) == 14 and "NUKE" in ids, "Contract count or NUKE contract")
+    require(len(ids) == 16 and {"NUKE", "QUAL", "VERIFY"} <= ids, "Contract count or NUKE contract")
     require(data["product"] == PRODUCT, "Kx baseline drift")
     for s in contracts:
         keys(s, "id revision path sha256")
@@ -52,7 +52,8 @@ def bindings(data):
         keys(c, "path rows sha256")
     require({c["path"]: c["rows"] for c in data["catalogs"]} == {
         "docs/sqlite/surface/api.tsv": 25679, "docs/sqlite/contracts/features.tsv": 117,
-        "docs/sqlite/surface/manual.tsv": 1334, "docs/sqlite/surface/tooling.tsv": 4719}, "Catalogs")
+        "docs/sqlite/surface/manual.tsv": 1334, "docs/sqlite/surface/tooling.tsv": 4719,
+        "docs/sqlite/contracts/qualifications.tsv": 64, "docs/sqlite/contracts/experiments.tsv": 126}, "Catalogs")
     for item in data["files"]:
         keys(item, "path sha256")
     require({s["path"] for s in data["files"]} == {
@@ -102,6 +103,11 @@ def cross_check(directory, inputs):
         require(expected in section(doc, "Required behavior").splitlines(),
                 f"{uid} Design check drift for {row['id']}")
     require({r["id"]: [r["contract"], r["packet"]] for r in rows} == inputs["features"], "Feature drift")
+    matrix = list(csv.DictReader((ROOT / "acceptance/local-matrix.tsv").read_text().splitlines(),
+                                 delimiter="\t"))
+    fields = ("id", "packet", "local", "d1", "do")
+    require([[r[k] for k in fields] for r in matrix] == [[r[k] for k in fields] for r in rows],
+            "Per-host matrix differs from pinned Design")
     if inputs["state"] == "integrated":
         subprocess.run(["git", "-C", directory, "merge-base", "--is-ancestor", pin, "origin/sqlite"],
                        check=True)
@@ -201,7 +207,7 @@ def check_packet(n, inputs, contracts, vectors, edges):
     suite = {"SQ-DIFF": "differential", "SQ-WORKER": "wrangler",
              "SQ-SURFACE": "surface --mode inventory"}.get(uid, suffix)
     require(n["command"] == f"{CLI} {suite}", f"{uid} NUKE suite")
-    require("NUKE" in refs and {f"{HOST}/Sqlite/Suites/{suffix}/",
+    require({"NUKE", "QUAL", "VERIFY"} <= refs and {f"{HOST}/Sqlite/Suites/{suffix}/",
             f"{HOST}.Tests/Sqlite/{suffix}/"} <= set(n["write_scopes"]), f"{uid} NUKE ownership")
     if uid == "SQ-CI":
         require({f"{HOST}/{name}.cs" for name in ("Build", "Projects", "Selection", "Pipeline", "GitHooks")}

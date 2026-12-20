@@ -1,6 +1,6 @@
 # SQ-SERVICES · Implement loader, formats, metadata and migration operations
 
-Design commit `7bf0635d69f874d2d14e07ab4a8568dd630b81da`
+Design commit `98f0b7876532362b132cc12b0acb64f40df80789`
 
 Start dependencies `SQ-MODEL`
 
@@ -8,11 +8,13 @@ Additional acceptance dependencies `SQ-PARSER, SQ-TX, SQ-GEN, SQ-DDL`
 
 ## Inputs
 
-- [SERV revision 2](https://github.com/NeuSharp/Design/blob/7bf0635d69f874d2d14e07ab4a8568dd630b81da/docs/sqlite/contracts/services.md)
-- [MAP revision 2](https://github.com/NeuSharp/Design/blob/7bf0635d69f874d2d14e07ab4a8568dd630b81da/docs/sqlite/api/mapping.md)
-- [GEN revision 3](https://github.com/NeuSharp/Design/blob/7bf0635d69f874d2d14e07ab4a8568dd630b81da/docs/sqlite/api/codegen.md)
-- [DDL revision 2](https://github.com/NeuSharp/Design/blob/7bf0635d69f874d2d14e07ab4a8568dd630b81da/docs/sqlite/sql/ddl.md)
-- [NUKE revision 1](https://github.com/NeuSharp/Design/blob/7bf0635d69f874d2d14e07ab4a8568dd630b81da/docs/sqlite/contracts/nuke.md)
+- [SERV revision 2](https://github.com/NeuSharp/Design/blob/98f0b7876532362b132cc12b0acb64f40df80789/docs/sqlite/contracts/services.md)
+- [MAP revision 3](https://github.com/NeuSharp/Design/blob/98f0b7876532362b132cc12b0acb64f40df80789/docs/sqlite/api/mapping.md)
+- [GEN revision 3](https://github.com/NeuSharp/Design/blob/98f0b7876532362b132cc12b0acb64f40df80789/docs/sqlite/api/codegen.md)
+- [DDL revision 2](https://github.com/NeuSharp/Design/blob/98f0b7876532362b132cc12b0acb64f40df80789/docs/sqlite/sql/ddl.md)
+- [NUKE revision 1](https://github.com/NeuSharp/Design/blob/98f0b7876532362b132cc12b0acb64f40df80789/docs/sqlite/contracts/nuke.md)
+- [VERIFY revision 1](https://github.com/NeuSharp/Design/blob/98f0b7876532362b132cc12b0acb64f40df80789/docs/sqlite/contracts/local-verification.md)
+- [QUAL revision 1](https://github.com/NeuSharp/Design/blob/98f0b7876532362b132cc12b0acb64f40df80789/docs/sqlite/contracts/qualifications.md)
 
 Read the [execution rules](../README.md) and [product CI contract](../product-ci.md). Apply [oracle](../acceptance/oracle.md) and [consumer](../acceptance/consumer.md).
 
@@ -24,6 +26,18 @@ Read the [execution rules](../README.md) and [product CI contract](../product-ci
 - `tests/sqlite/corpus/SQ-SERVICES/`
 - `eng/Kx.Build/Sqlite/Suites/services/`
 - `eng/Kx.Build.Tests/Sqlite/services/`
+
+## Local controls
+
+From Plan print the frozen work for this packet. Apply the [local protocol](../acceptance/local.md) and stage `tests/sqlite/corpus/SQ-SERVICES/local-controls.json` in Kx. This read-only command verifies inputs. The Exit command separately tests the implementation.
+
+```sh
+python3 eng/ci/matrix.py --design ../Design --packet SQ-SERVICES
+```
+
+Compare row, bulk and batch error accounting, frozen versus live metadata and journal recovery. Verify exact counters, trigger effects and unchanged data after injected failures.
+
+[services probe](../research/services-probe.md) · [edge hosts](../research/edge-hosts.md)
 
 ## Implementation sequence
 

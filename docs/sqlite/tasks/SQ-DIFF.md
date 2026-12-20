@@ -1,6 +1,6 @@
 # SQ-DIFF · Differentially test generated complex compositions
 
-Design commit `7bf0635d69f874d2d14e07ab4a8568dd630b81da`
+Design commit `98f0b7876532362b132cc12b0acb64f40df80789`
 
 Start dependencies `SQ-ORACLE, SQ-CORE`
 
@@ -8,12 +8,14 @@ Additional acceptance dependencies `SQ-SERVICES, SQ-TX, SQ-SELECT, SQ-PACKAGE`
 
 ## Inputs
 
-- [QUERY revision 2](https://github.com/NeuSharp/Design/blob/7bf0635d69f874d2d14e07ab4a8568dd630b81da/docs/sqlite/sql/queries.md)
-- [EXPR revision 2](https://github.com/NeuSharp/Design/blob/7bf0635d69f874d2d14e07ab4a8568dd630b81da/docs/sqlite/sql/expressions.md)
-- [DML revision 2](https://github.com/NeuSharp/Design/blob/7bf0635d69f874d2d14e07ab4a8568dd630b81da/docs/sqlite/sql/mutations.md)
-- [DDL revision 2](https://github.com/NeuSharp/Design/blob/7bf0635d69f874d2d14e07ab4a8568dd630b81da/docs/sqlite/sql/ddl.md)
-- [MAP revision 2](https://github.com/NeuSharp/Design/blob/7bf0635d69f874d2d14e07ab4a8568dd630b81da/docs/sqlite/api/mapping.md)
-- [NUKE revision 1](https://github.com/NeuSharp/Design/blob/7bf0635d69f874d2d14e07ab4a8568dd630b81da/docs/sqlite/contracts/nuke.md)
+- [QUERY revision 3](https://github.com/NeuSharp/Design/blob/98f0b7876532362b132cc12b0acb64f40df80789/docs/sqlite/sql/queries.md)
+- [EXPR revision 2](https://github.com/NeuSharp/Design/blob/98f0b7876532362b132cc12b0acb64f40df80789/docs/sqlite/sql/expressions.md)
+- [DML revision 3](https://github.com/NeuSharp/Design/blob/98f0b7876532362b132cc12b0acb64f40df80789/docs/sqlite/sql/mutations.md)
+- [DDL revision 2](https://github.com/NeuSharp/Design/blob/98f0b7876532362b132cc12b0acb64f40df80789/docs/sqlite/sql/ddl.md)
+- [MAP revision 3](https://github.com/NeuSharp/Design/blob/98f0b7876532362b132cc12b0acb64f40df80789/docs/sqlite/api/mapping.md)
+- [NUKE revision 1](https://github.com/NeuSharp/Design/blob/98f0b7876532362b132cc12b0acb64f40df80789/docs/sqlite/contracts/nuke.md)
+- [VERIFY revision 1](https://github.com/NeuSharp/Design/blob/98f0b7876532362b132cc12b0acb64f40df80789/docs/sqlite/contracts/local-verification.md)
+- [QUAL revision 1](https://github.com/NeuSharp/Design/blob/98f0b7876532362b132cc12b0acb64f40df80789/docs/sqlite/contracts/qualifications.md)
 
 Read the [execution rules](../README.md) and [product CI contract](../product-ci.md). Apply [oracle](../acceptance/oracle.md).
 
@@ -26,6 +28,18 @@ Read the [execution rules](../README.md) and [product CI contract](../product-ci
 - `tests/sqlite/corpus/SQ-DIFF/`
 - `eng/Kx.Build/Sqlite/Suites/diff/`
 - `eng/Kx.Build.Tests/Sqlite/diff/`
+
+## Local controls
+
+From Plan print the frozen work for this packet. Apply the [local protocol](../acceptance/local.md) and stage `tests/sqlite/corpus/SQ-DIFF/local-controls.json` in Kx. This read-only command verifies inputs. The Exit command separately tests the implementation.
+
+```sh
+python3 eng/ci/matrix.py --design ../Design --packet SQ-DIFF
+```
+
+Generate the 256 frozen descriptors and specified wrong rewrites, then cover feasible axis pairs. Save the minimized counterexample per template and exact post-state.
+
+[compositions](../research/compositions.md) · [compositions jvm](../research/compositions-jvm.md)
 
 ## Implementation sequence
 

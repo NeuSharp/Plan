@@ -1,6 +1,6 @@
 # SQ-API · Generate C# signatures, overloads and step transitions
 
-Design commit `7bf0635d69f874d2d14e07ab4a8568dd630b81da`
+Design commit `98f0b7876532362b132cc12b0acb64f40df80789`
 
 Start dependencies `SQ-CORE, SQ-SURFACE`
 
@@ -8,11 +8,13 @@ Additional acceptance dependencies `SQ-CI`
 
 ## Inputs
 
-- [API revision 2](https://github.com/NeuSharp/Design/blob/7bf0635d69f874d2d14e07ab4a8568dd630b81da/docs/sqlite/api/csharp.md)
-- [SCOPE revision 2](https://github.com/NeuSharp/Design/blob/7bf0635d69f874d2d14e07ab4a8568dd630b81da/docs/sqlite/surface/README.md)
-- [ARCH revision 3](https://github.com/NeuSharp/Design/blob/7bf0635d69f874d2d14e07ab4a8568dd630b81da/docs/sqlite/contracts/architecture.md)
-- [MAP revision 2](https://github.com/NeuSharp/Design/blob/7bf0635d69f874d2d14e07ab4a8568dd630b81da/docs/sqlite/api/mapping.md)
-- [NUKE revision 1](https://github.com/NeuSharp/Design/blob/7bf0635d69f874d2d14e07ab4a8568dd630b81da/docs/sqlite/contracts/nuke.md)
+- [API revision 3](https://github.com/NeuSharp/Design/blob/98f0b7876532362b132cc12b0acb64f40df80789/docs/sqlite/api/csharp.md)
+- [SCOPE revision 2](https://github.com/NeuSharp/Design/blob/98f0b7876532362b132cc12b0acb64f40df80789/docs/sqlite/surface/README.md)
+- [ARCH revision 4](https://github.com/NeuSharp/Design/blob/98f0b7876532362b132cc12b0acb64f40df80789/docs/sqlite/contracts/architecture.md)
+- [MAP revision 3](https://github.com/NeuSharp/Design/blob/98f0b7876532362b132cc12b0acb64f40df80789/docs/sqlite/api/mapping.md)
+- [NUKE revision 1](https://github.com/NeuSharp/Design/blob/98f0b7876532362b132cc12b0acb64f40df80789/docs/sqlite/contracts/nuke.md)
+- [VERIFY revision 1](https://github.com/NeuSharp/Design/blob/98f0b7876532362b132cc12b0acb64f40df80789/docs/sqlite/contracts/local-verification.md)
+- [QUAL revision 1](https://github.com/NeuSharp/Design/blob/98f0b7876532362b132cc12b0acb64f40df80789/docs/sqlite/contracts/qualifications.md)
 
 Read the [execution rules](../README.md) and [product CI contract](../product-ci.md). Apply [surface](../acceptance/surface.md) and [consumer](../acceptance/consumer.md).
 
@@ -25,6 +27,18 @@ Read the [execution rules](../README.md) and [product CI contract](../product-ci
 - `eng/Kx.Build/Sqlite/Degrees/`
 - `eng/Kx.Build/Sqlite/Suites/api/`
 - `eng/Kx.Build.Tests/Sqlite/api/`
+
+## Local controls
+
+From Plan print the frozen work for this packet. Apply the [local protocol](../acceptance/local.md) and stage `tests/sqlite/corpus/SQ-API/local-controls.json` in Kx. This read-only command verifies inputs. The Exit command separately tests the implementation.
+
+```sh
+python3 eng/ci/matrix.py --design ../Design --packet SQ-API
+```
+
+Compile the 105 call groups and receiver variants. Pin scalar versus field and named versus unnamed array inference. Reject accidental query-part capture.
+
+[call controls](../research/call-controls.md)
 
 ## Implementation sequence
 

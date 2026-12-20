@@ -24,14 +24,17 @@ CHECKS = {
     "ci-self-test": Check(("python3", "-m", "unittest", "discover", "-s", "eng/ci/tests", "-v")),
     "graph": Check(("python3", "eng/ci/graph.py")),
     "edges": Check(("python3", "eng/ci/edges.py")),
+    "matrix": Check(("python3", "eng/ci/matrix.py")),
+    "compositions": Check(("python3", "eng/ci/compositions.py")),
     "vectors": Check(("python3", "eng/ci/vectors.py")),
 }
 TYPES = {
     "prose": DocumentType(),
-    "graph": DocumentType(("graph",)),
+    "graph": DocumentType(("graph", "matrix")),
+    "compositions": DocumentType(("compositions",), ("graph",)),
     "edges": DocumentType(("edges",), ("graph",)),
     "vectors": DocumentType(("vectors",), ("graph",)),
-    "infrastructure": DocumentType(("ci-self-test",), ("vectors", "edges")),
+    "infrastructure": DocumentType(("ci-self-test",), ("vectors", "edges", "compositions")),
 }
 REGISTRATIONS = (
     Registration(("LICENSE", ".gitignore", ".gitattributes", "eng/ci/LICENSE", "docs/*.md"), ("prose",)),
@@ -40,5 +43,10 @@ REGISTRATIONS = (
     Registration(("docs/sqlite/tasks/*.md", "docs/sqlite/implementation-graph.json",
                   "docs/sqlite/design-inputs.json", "ledger/evidence/sqlite/handoff.md"), ("graph",)),
     Registration(("docs/sqlite/acceptance/edge-cases.json", "docs/sqlite/design-inputs.json"), ("edges",)),
+    Registration(("docs/sqlite/acceptance/local-matrix.tsv", "docs/sqlite/research/edge-hosts.json",
+                  "docs/sqlite/research/costs.json", "docs/sqlite/research/call-controls.json",
+                  "docs/sqlite/research/binding-cases.json"), ("graph",)),
+    Registration(("docs/sqlite/research/compositions.json", "docs/sqlite/research/compositions*.md",
+                  "docs/sqlite/acceptance/oracle.md"), ("compositions",)),
     Registration(("docs/sqlite/acceptance/vectors.json",), ("vectors",)),
 )

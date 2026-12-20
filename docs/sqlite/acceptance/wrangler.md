@@ -199,7 +199,12 @@ committed state and instrument dispatch and callback traces. A batch
 rollback cannot stand in for a successful partial-effect test. Compare
 observed host error categories and effects separately from native extended
 SQLite codes. Preserve any unsupported distinction as a negative case.
-The original Wrangler run did not replay these 32 additional scripts.
+The [local state replay](../research/edge-hosts.md) covers all 32 scripts
+with 42 D1 and 38 DO variants. Retain each separate read. Follow the
+[local protocol](local.md), [BC01–BC08](../research/binding-controls.md),
+[direct SQL and HTTP costs](../research/local-costs.md) and [payload
+sweep](../research/transport-controls.md). SQ-WORKER must repeat these on
+the package even where the earlier raw binding succeeded.
 
 | Group | Exercise and verdict |
 | --- | --- |

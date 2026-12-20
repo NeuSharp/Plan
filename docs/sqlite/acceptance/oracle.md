@@ -148,7 +148,7 @@ table instances. On the Java side, pin a jOOQ generator forced type of
 `BIGINT` for this fixture's `user.id` and assert the resulting field
 type is `Long` before compiling the call. SQLite's declared `INTEGER`
 can otherwise produce a 32-bit Java field, as measured in the
-[pinned generator experiment](https://github.com/NeuSharp/Design/blob/7bf0635d69f874d2d14e07ab4a8568dd630b81da/docs/sqlite/api/codegen.md).
+[pinned generator experiment](https://github.com/NeuSharp/Design/blob/98f0b7876532362b132cc12b0acb64f40df80789/docs/sqlite/api/codegen.md).
 Keep the default generator as a separate regression control. Here is
 the complete input for this case.
 
@@ -284,8 +284,66 @@ the [Worker protocol](wrangler.md).
 
 Use the following initial regression budget in addition to the full receiver, manual and feature obligations. These numbers define a reproducible first corpus. They do not estimate the fraction of possible SQL programs covered.
 
+Start with the [frozen 256 descriptors and answers](../research/compositions.json),
+[replay and eight fault definitions](../research/compositions.md) and
+[384 JVM observations](../research/compositions-jvm.md). At the Plan root
+run `python3 eng/ci/compositions.py` to check the SQLite controls. Keep the
+32 direct DISTINCT ON plus seek discrepancies as mandatory counterexamples.
+Apply seek to the winning rows, including the unique cursor component.
+Check the returned row and post-trigger state independently on INSERT SELECT.
+The reference controls already have fixed inputs. SQ-ORACLE ports the
+witnesses, SQ-DIFF builds both typed call chains under the same identities
+and SQ-WORKER repeats the packaged C# cases through both bindings.
+
 1. Freeze a manifest of all legal adjacent receiver edges and of applicable axis pairs within each family. Axes are construction route (attached, detached, mutable, parsed), argument role (value, field, row, subquery), degree (1, 2, 22, 23), data shape (empty, singleton, all NULL, duplicate, mixed), order (none, total, ties, NULL first or last) and host. Derive legality from compiled signatures, SQL grammar and host capabilities. Each excluded pair needs a cited reason. Require a witness for every legal pair and a witnessed refusal for a prohibited next step in each restricted state. A pair count without the actual set fails.
 2. Start with eight templates. Use correlated aggregate under an outer join, recursive CTE with a cycle guard, nested set operands with independent limits, GROUP BY plus a window then QUALIFY, DISTINCT ON with mixed-direction seek, nested MULTISET over zero or repeated children, UPSERT with RETURNING and an AFTER trigger, and limited joined DELETE with a duplicate source. Give each a separate relational or post-state control. Vary nesting at legal depths 1, 2, 4 and 8 using transparent derived tables or nested predicates. Keep explicit aliases and a total order where the control requires one.
 3. Produce **32 distinct descriptors per template** before comparing any result. For template numbers 0–7, depth indices 0–3 and samples 0–7 use seed `(template * 4 + depthIndex) * 8 + sample`. For draw i take the big-endian first 8 bytes of SHA-256 over UTF-8 `kx-sqlite/v1/<seed>/<i>` with decimal integers starting at 0. Reduce modulo the length of a fixed ordered choice list recorded in the fixture. Include the sample ordinal as a unique sentinel in the seed data. Require identical descriptor bytes on repeat generation and a nonempty assertion on each. Keep all 256 descriptors, then add witnesses until every required pair is covered. If a host limit is hit, retain the exact negative and add an in-budget positive for the same operation when possible.
 4. Exercise each configured limit at one below, exactly at and one above the measured bound. For failures check the error stage, dispatch count and unmodified sentinel. Do this after lowering as well as on the input tree. In a separate fault lane change one observable at a time. All nine mutations in expansion step 6 and every mutation in [surface closure](surface.md) must be detected for the correct reason. A setup or toolchain failure cannot count as a detection. Restore the input and require a clean pass.
 5. Start with [37 local vectors](vectors.json), [32 state controls](edge-cases.md), the [service observations](../research/services-probe.md), all previously minimized failures and the manual queues. Keep control IDs stable. Map `edgeId` and one-based `step` to the exact setup, SQL, binds, columns, expected rows or extended error and post-step transaction state. Do not flatten multi-step scenarios into independent requests. Generate an equivalent typed call sequence and the host-specific observations in [Wrangler acceptance](wrangler.md). Reproduce default and native-returning settings separately whenever they change the result. Reconcile the full roster including legitimate failures, with zero unexpected skips, missing keys or unreviewed differences.
+
+### Resolve the remaining pair set
+
+For each applicable family enumerate the six axes in the order in step 1.
+Split NULL first and NULL last into separate values. With axis lengths
+4, 4, 4, 5, 5 and 3 there are 4,800 raw tuples and 259 cross-axis pairs
+before eligibility checks. Verify these input numbers separately from the
+eligible denominator. Apply the receiver, grammar, role and host rules to
+**whole tuples**. A pair is eligible when at least one complete legal tuple
+contains it. Retain the rule IDs and rejected witness for exclusions. Keep
+a non-applicable axis or family explicit and continue to check its applicable
+subsets. Do not classify a missing implementation as an exclusion.
+
+1. Construct keys `(family,axis1,value1,axis2,value2)` with axis1 before
+   axis2. Project all legal tuples onto their 15 two-axis subsets. Record
+   legal adjacent receiver edges separately. Neither set implies the other.
+2. Remove only the pairs witnessed in the original corpus by an actual
+   matching call, data shape and host. For remaining pairs, choose the legal
+   tuple covering the most uncovered keys. Break ties by the listed axis
+   order, listed value order and then ordinal case ID. Add a fresh fixture,
+   both typed call paths and independent control. Repeat until no pair remains.
+   If progress stops, fail with the uncovered keys and their candidate tuples.
+3. Store the mapping from each key to its witnessing case IDs in the frozen
+   selection. At reconciliation recompute the witnessed set from successful
+   eligible executions. Require exact equality, uniqueness of the case roster
+   and no missing edges. A failed or skipped case cannot cover a pair.
+
+### Fault-lane witnesses
+
+SQ-ORACLE freezes one passing trace per row. SQ-DIFF tests the comparison
+rules with one injected change at a time. SQ-CONSUMER supplies the real
+generated-symbol witness and SQ-CI exercises the two runner mutations.
+Repeat on a restored input. Record the exact failed assertion, the untouched
+input digest and the restored pass. These are additional to the eight SQL
+mutants and the [catalog and receiver mutations](surface.md).
+
+| Key | Single change | Required detection |
+| --- | --- | --- |
+| M01 | Remove one terminal `[base+4,2]` from `compose.cycle.1.0`. | The result loses one occurrence of the tied tuple. |
+| M02 | On the direct `compose.seek.1.0` control exchange slots 2 and 3, one-based, in `[-6,-6,1,3]`. | Reject the physical value-to-slot map before comparing rows. Apply the equivalent mix-up to the candidate's own slot map. |
+| M03 | Remove only the final ORDER BY on `compose.qualify.1.0`. Leave the window order intact. | Reject the missing outer order in the parsed render trace even if the engine happens to emit the same rows. |
+| M04 | Collapse the three x labels of V-BIND to one name as in an object map. | Reject the projection width or ordinal labels before mapping. |
+| M05 | Apply [C11](consumer.md#drift-and-negative-controls) to the copied schema and rebuild the consumer with the old property access. | Require CS1061 at User.Name, then a clean build with User.Title. |
+| M06 | Change the typed cell for `SELECT x'4142'` from BLOB bytes 41 42 to text AB. | Reject the storage tag even though the UTF-8 bytes match. |
+| M07 | Substitute id 7 for 2 in the returned row of `compose.upsert.1.0`, retaining the original n and post-trigger state. | Reject the wrong returned primary key even though the final table matches. |
+| M08 | Remove one expected `compose.delete.8.7` result from the staged report while keeping its planned key. | Report the precise missing key at reconciliation. |
+| M09 | Keep that key and change its successful status to skipped. | Fail on the inadmissible verdict even though planned and observed ID sets match. |

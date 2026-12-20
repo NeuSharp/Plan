@@ -11,8 +11,8 @@
     "project": "eng/Kx.Build",
     "suite_target": "VerifySqlite"
   },
-  "design_commit": "7bf0635d69f874d2d14e07ab4a8568dd630b81da",
-  "inputs_sha256": "f1ead0ff8666ea37eaa25697f168a64f9f4d698877b3555eea56a19957779fde",
+  "design_commit": "98f0b7876532362b132cc12b0acb64f40df80789",
+  "inputs_sha256": "9dc8a55f81b7ae0c2cbe3a616aea27e1317c54e73f9f4dcad47c6c538e71c2d3",
   "nodes": [
     {
       "id": "SQ-BUILD",
@@ -25,7 +25,9 @@
         "API",
         "CF",
         "GEN",
-        "NUKE"
+        "NUKE",
+        "VERIFY",
+        "QUAL"
       ],
       "features": [],
       "vectors": [],
@@ -71,7 +73,9 @@
       "contracts": [
         "ARCH",
         "SCOPE",
-        "NUKE"
+        "NUKE",
+        "VERIFY",
+        "QUAL"
       ],
       "features": [],
       "vectors": [],
@@ -115,7 +119,9 @@
         "SCOPE",
         "API",
         "SERV",
-        "NUKE"
+        "NUKE",
+        "VERIFY",
+        "QUAL"
       ],
       "features": [],
       "vectors": [],
@@ -150,7 +156,9 @@
         "EXPR",
         "DML",
         "TX",
-        "NUKE"
+        "NUKE",
+        "VERIFY",
+        "QUAL"
       ],
       "features": [],
       "vectors": [],
@@ -183,7 +191,9 @@
         "GEN",
         "DDL",
         "LOCAL",
-        "NUKE"
+        "NUKE",
+        "VERIFY",
+        "QUAL"
       ],
       "features": [
         "snapshot"
@@ -222,7 +232,9 @@
         "API",
         "LOCAL",
         "CF",
-        "NUKE"
+        "NUKE",
+        "VERIFY",
+        "QUAL"
       ],
       "features": [
         "tree",
@@ -268,7 +280,9 @@
         "CF",
         "TX",
         "ARCH",
-        "NUKE"
+        "NUKE",
+        "VERIFY",
+        "QUAL"
       ],
       "features": [
         "transport",
@@ -309,7 +323,9 @@
         "SCOPE",
         "ARCH",
         "MAP",
-        "NUKE"
+        "NUKE",
+        "VERIFY",
+        "QUAL"
       ],
       "features": [
         "dsl",
@@ -350,7 +366,9 @@
         "SERV",
         "ARCH",
         "API",
-        "NUKE"
+        "NUKE",
+        "VERIFY",
+        "QUAL"
       ],
       "features": [
         "qom",
@@ -389,7 +407,9 @@
         "LOCAL",
         "ARCH",
         "TX",
-        "NUKE"
+        "NUKE",
+        "VERIFY",
+        "QUAL"
       ],
       "features": [
         "provider",
@@ -430,7 +450,9 @@
         "CF",
         "TX",
         "MAP",
-        "NUKE"
+        "NUKE",
+        "VERIFY",
+        "QUAL"
       ],
       "features": [
         "d1",
@@ -467,7 +489,9 @@
         "CF",
         "TX",
         "MAP",
-        "NUKE"
+        "NUKE",
+        "VERIFY",
+        "QUAL"
       ],
       "features": [
         "durable",
@@ -504,7 +528,9 @@
         "EXPR",
         "API",
         "ARCH",
-        "NUKE"
+        "NUKE",
+        "VERIFY",
+        "QUAL"
       ],
       "features": [
         "boolean",
@@ -581,7 +607,9 @@
         "EXPR",
         "ARCH",
         "API",
-        "NUKE"
+        "NUKE",
+        "VERIFY",
+        "QUAL"
       ],
       "features": [
         "select",
@@ -658,7 +686,9 @@
         "QUERY",
         "MAP",
         "TX",
-        "NUKE"
+        "NUKE",
+        "VERIFY",
+        "QUAL"
       ],
       "features": [
         "insert",
@@ -726,7 +756,9 @@
         "DDL",
         "GEN",
         "QUERY",
-        "NUKE"
+        "NUKE",
+        "VERIFY",
+        "QUAL"
       ],
       "features": [
         "create",
@@ -780,7 +812,9 @@
         "ARCH",
         "EXPR",
         "DDL",
-        "NUKE"
+        "NUKE",
+        "VERIFY",
+        "QUAL"
       ],
       "features": [
         "parser",
@@ -822,7 +856,9 @@
         "MAP",
         "API",
         "TX",
-        "NUKE"
+        "NUKE",
+        "VERIFY",
+        "QUAL"
       ],
       "features": [
         "fetch",
@@ -867,7 +903,9 @@
         "GEN",
         "MAP",
         "API",
-        "NUKE"
+        "NUKE",
+        "VERIFY",
+        "QUAL"
       ],
       "features": [
         "generator",
@@ -909,7 +947,9 @@
         "TX",
         "LOCAL",
         "CF",
-        "NUKE"
+        "NUKE",
+        "VERIFY",
+        "QUAL"
       ],
       "features": [
         "transaction",
@@ -964,7 +1004,9 @@
         "MAP",
         "GEN",
         "DDL",
-        "NUKE"
+        "NUKE",
+        "VERIFY",
+        "QUAL"
       ],
       "features": [
         "loader",
@@ -1008,7 +1050,9 @@
         "GEN",
         "MAP",
         "LOCAL",
-        "NUKE"
+        "NUKE",
+        "VERIFY",
+        "QUAL"
       ],
       "features": [],
       "vectors": [],
@@ -1050,7 +1094,9 @@
         "TX",
         "GEN",
         "MAP",
-        "NUKE"
+        "NUKE",
+        "VERIFY",
+        "QUAL"
       ],
       "features": [],
       "vectors": [],
@@ -1086,7 +1132,9 @@
         "GEN",
         "CF",
         "LOCAL",
-        "NUKE"
+        "NUKE",
+        "VERIFY",
+        "QUAL"
       ],
       "features": [],
       "vectors": [],
@@ -1130,7 +1178,9 @@
         "DML",
         "DDL",
         "MAP",
-        "NUKE"
+        "NUKE",
+        "VERIFY",
+        "QUAL"
       ],
       "features": [],
       "vectors": [],
@@ -1176,7 +1226,9 @@
         "CF",
         "TX",
         "SERV",
-        "NUKE"
+        "NUKE",
+        "VERIFY",
+        "QUAL"
       ],
       "features": [],
       "vectors": [],
