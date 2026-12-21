@@ -1,26 +1,40 @@
 # Kx.Sqlite implementation runbook
 
-Start with the [evidence ledger](../../ledger/evidence/sqlite/handoff.md), the [pinned Design chapters](https://github.com/NeuSharp/Design/tree/2fcb1e64213602c7bb4c759c9892acbbdc5a6be0/docs/sqlite) and [product CI](product-ci.md). This batch plans the product. Commands inside packets describe the Kx code and test runner to build. Commands below against Plan already run.
+Start with the [evidence ledger](../../ledger/evidence/sqlite/handoff.md), the [pinned Design chapters](https://github.com/NeuSharp/Design/tree/39af68a0a210f1db219cc61973c9b991b40e5bfa/docs/sqlite) and [product CI](product-ci.md). This batch plans the product. Commands inside packets describe the Kx code and test runner to build. Commands below against Plan already run.
 
 Read [local execution and optimization](acceptance/local.md) before dispatch. All local fixtures and decisions apply now. Deployed service measurements belong to a later phase.
 
 ## Boundary for this batch
 
-[The seven-project contract](https://github.com/NeuSharp/Design/blob/2fcb1e64213602c7bb4c759c9892acbbdc5a6be0/docs/sqlite/contracts/projects.tsv) keeps the two platform packages independent of SQL. Only the application joins the SQL executor to the concrete runtime. The [binding specification](https://github.com/NeuSharp/Design/blob/2fcb1e64213602c7bb4c759c9892acbbdc5a6be0/docs/sqlite/runtime/cloudflare.md#binding-contracts) defines the handoff. Start with local SQLite, D1 and Durable Object SQLite only. Defer WebSocket and SignalR work until the Java implementation matures. A transport feasibility note grants no implementation scope.
+[The seven-project contract](https://github.com/NeuSharp/Design/blob/39af68a0a210f1db219cc61973c9b991b40e5bfa/docs/sqlite/contracts/projects.tsv) keeps the two platform packages independent of SQL. Only the application joins the SQL executor to the concrete runtime. The [binding specification](https://github.com/NeuSharp/Design/blob/39af68a0a210f1db219cc61973c9b991b40e5bfa/docs/sqlite/runtime/cloudflare.md#binding-contracts) defines the handoff. Start with local SQLite, D1 and Durable Object SQLite only. Defer WebSocket and SignalR work until the Java implementation matures. A transport feasibility note grants no implementation scope.
 
 The [portable proof](product-ci.md#portable-proof) uses only the six managed projects and five portable packages. Full verification also requires the separate SharpFlare package, source probes and the installed Worker. A future compiler change must pass the same SQL cases without changing the consumer.
 
 ## 1. Verify the starting point
 
-Use Git, Python 3.11+ linked to SQLite 3.45.0+ with JSON, and adjacent full Git checkouts of Plan, Design and Kx for the cross-check. Ordinary document CI runs in Plan alone with Python. From Plan, fetch the proposed Design commit via its PR while the review is open. The verifier reads Git objects directly and ignores dirty working files in the sibling checkout.
+Use Git, Python 3.11+ linked to SQLite 3.45.0+ with JSON, and adjacent full Git checkouts of Plan, Design and Kx for the cross-check. Ordinary document CI runs in Plan alone with Python. Start in a new working directory on the SSH machine with HTTPS credentials configured. Use the three `sqlite` branches. The verifier reads Git objects directly. Keep the document checkouts clean. Use the selected Plan revision's Design pin even if Design has advanced.
 
 ```sh
-git -C ../Design fetch origin sqlite refs/pull/1/head
-git -C ../Kx fetch origin sqlite
+git clone --branch sqlite https://github.com/NeuSharp/Plan.git Plan
+git clone --branch sqlite https://github.com/NeuSharp/Design.git Design
+git clone --branch sqlite https://github.com/NeuSharp/Kx.git Kx
+```
+
+In an existing assignment, retain the verified Plan revision and local Kx work. For a new assignment select the current Plan `origin/sqlite` in a clean checkout. Run the following from the Plan root. Keep the printed Plan and Design SHAs with the handoff. For offline document replay omit the network fetches and verify both bundled `origin/sqlite` refs. Omit `--kx ../Kx` only when replaying documents without the product checkout.
+
+```sh
+git fetch origin sqlite
+git merge-base --is-ancestor HEAD origin/sqlite
+git rev-parse HEAD
+git -C ../Design fetch origin sqlite
+git -C ../Kx fetch origin main sqlite
+pin="$(python3 -c 'import json; print(json.load(open("docs/sqlite/design-inputs.json"))["commit"])')"
+git -C ../Design merge-base --is-ancestor "$pin" origin/sqlite
+git -C ../Design switch --detach "$pin"
+git -C ../Design rev-parse HEAD
 python3 eng/ci/run.py --all
 python3 eng/ci/graph.py --design ../Design --kx ../Kx --ready
 python3 eng/ci/matrix.py --design ../Design --packet SQ-SELECT
-pin="$(python3 -c 'import json; print(json.load(open("docs/sqlite/design-inputs.json"))["commit"])')"
 review="$(mktemp -d)"
 git -C ../Design archive "$pin" eng/surface docs/sqlite/surface docs/sqlite/contracts/index.json | tar -xf - -C "$review"
 python3 "$review/eng/surface/queue_index.py"
@@ -28,11 +42,11 @@ python3 "$review/eng/surface/queue_index.py"
 
 Keep `$review` for this shell. The archive reads the exact verified Git tree. Each assigned packet prints its initial rows with the command under **Review inputs**. The three sources contain 25,679 runtime, 4,719 tooling and 1,334 manual keys. They belong to 14 initial review queues. The other packets own infrastructure, provider integration and independent verification. Use the [assignment protocol](acceptance/surface.md) to resolve actual owners and account for extensions. No design task is accepted by merely routing the keys.
 
-Check [design-inputs.json](design-inputs.json) for the complete pin, revision, SHA-256 of each document, extractor and inventory, and the 117 feature → contract and packet assignments. The pin is a candidate. On integration, fetch `origin/sqlite`, compare all input hashes and use a full integrated commit. After a squash, choose the integrated object and verify it again. Update the pin, status, graph digest, links, packet inputs and handoff together. An integrated binding must be an ancestor of `origin/sqlite`. Requalify changed semantics before accepting dependent work. The product branch is [Kx sqlite](https://github.com/NeuSharp/Kx/tree/sqlite), created at [this baseline](https://github.com/NeuSharp/Kx/tree/cc7271ba1f76bded94879bd1c0ef5a6f3ae78ac8). Inspect its current instructions and diff before implementation. This review creates only documentation PRs.
+Check [design-inputs.json](design-inputs.json) for the complete pin, revision, SHA-256 of each document, extractor and inventory, and the 117 feature → contract and packet assignments. The binding has state `integrated`. For a future change fetch the Design `sqlite` branch, compare all input hashes and use its reviewed integration commit. Update the pin, status, graph digest, links, packet inputs and handoff together. An integrated binding must be an ancestor of `origin/sqlite`. Requalify changed semantics before accepting dependent work. The product branch is [Kx sqlite](https://github.com/NeuSharp/Kx/tree/sqlite), created at [this baseline](https://github.com/NeuSharp/Kx/tree/cc7271ba1f76bded94879bd1c0ef5a6f3ae78ac8). Inspect its current instructions and diff before implementation. This handoff covers documentation only.
 
 ### Read the build contract before the first code change
 
-Read [Kx AGENTS.md](https://github.com/NeuSharp/Kx/blob/cc7271ba1f76bded94879bd1c0ef5a6f3ae78ac8/AGENTS.md), the [Design NUKE contract](https://github.com/NeuSharp/Design/blob/2fcb1e64213602c7bb4c759c9892acbbdc5a6be0/docs/sqlite/contracts/nuke.md) and [product CI](product-ci.md). Use the current `origin/sqlite` instructions and compare them to the reviewed revision. The optional `--kx` check verifies baseline ancestry, SDK, NUKE package, existing targets and the required check name by reading Git objects. It never executes Kx.
+Read [Kx AGENTS.md](https://github.com/NeuSharp/Kx/blob/cc7271ba1f76bded94879bd1c0ef5a6f3ae78ac8/AGENTS.md), the [Design NUKE contract](https://github.com/NeuSharp/Design/blob/39af68a0a210f1db219cc61973c9b991b40e5bfa/docs/sqlite/contracts/nuke.md) and [product CI](product-ci.md). Use the current `origin/sqlite` instructions and compare them to the reviewed revision. The optional `--kx` check verifies baseline ancestry, SDK, NUKE package, existing targets and the required check name by reading Git objects. It never executes Kx.
 
 | Where to run | Existing command | What it verifies |
 | --- | --- | --- |

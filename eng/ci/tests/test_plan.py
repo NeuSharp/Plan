@@ -55,6 +55,11 @@ class PlanChecks(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "Overlapping"):
             graph.check_scopes(self.nodes)
 
+    def test_dispatch_requires_an_integrated_design(self):
+        self.inputs["state"] = "candidate"
+        with self.assertRaisesRegex(ValueError, "Design binding"):
+            graph.bindings(self.inputs)
+
     def test_reject_stale_or_orphaned_inputs(self):
         self.plan["design_commit"] = "0" * 40
         with self.assertRaisesRegex(ValueError, "pin drift"):

@@ -11,8 +11,8 @@
     "project": "eng/Kx.Build",
     "suite_target": "VerifySqlite"
   },
-  "design_commit": "2fcb1e64213602c7bb4c759c9892acbbdc5a6be0",
-  "inputs_sha256": "1b6b64850693ea10b089980ecff88e26baf66752829221274848465b67cd4bcf",
+  "design_commit": "39af68a0a210f1db219cc61973c9b991b40e5bfa",
+  "inputs_sha256": "f8af652ae3c1845b27d950b2206580bf76683ad703d6a65d0ab3389e1ab0e608",
   "nodes": [
     {
       "id": "SQ-BUILD",

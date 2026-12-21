@@ -39,7 +39,7 @@ def digest(path):
 def bindings(data):
     keys(data, "schema_version repository branch state commit contracts catalogs files features review product")
     require(data["schema_version"] == 1 and data["repository"] == "NeuSharp/Design"
-            and data["branch"] == "sqlite" and data["state"] in {"candidate", "integrated"}
+            and data["branch"] == "sqlite" and data["state"] == "integrated"
             and re.fullmatch("[a-f0-9]{40}", data["commit"]), "Design binding")
     contracts = data["contracts"]
     ids = distinct([s["id"] for s in contracts], "contract IDs")
@@ -123,9 +123,10 @@ def cross_check(directory, inputs):
     fields = ("id", "packet", "local", "d1", "do")
     require([[r[k] for k in fields] for r in matrix] == [[r[k] for k in fields] for r in rows],
             "Per-host matrix differs from pinned Design")
-    if inputs["state"] == "integrated":
-        subprocess.run(["git", "-C", directory, "merge-base", "--is-ancestor", pin, "origin/sqlite"],
-                       check=True)
+    require(index["status"] == inputs["state"] and index["implementation_authorized"] is False,
+            "Expected integrated documentation only")
+    subprocess.run(["git", "-C", directory, "merge-base", "--is-ancestor", pin, "origin/sqlite"],
+                   check=True)
     print(f"Verified {inputs['state']} Design objects at {pin}")
 
 

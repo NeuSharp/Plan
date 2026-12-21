@@ -1,10 +1,12 @@
 # NeuSharp Plan · SQLite
 
-[Implementation runbook](docs/sqlite/README.md) · [Current phase](CURRENT-PHASE.md) · [Evidence and handoff](ledger/evidence/sqlite/handoff.md) · [Pinned Design](https://github.com/NeuSharp/Design/tree/2fcb1e64213602c7bb4c759c9892acbbdc5a6be0/docs/sqlite)
+[Implementation runbook](docs/sqlite/README.md) · [Current phase](CURRENT-PHASE.md) · [Evidence and handoff](ledger/evidence/sqlite/handoff.md) · [Pinned Design](https://github.com/NeuSharp/Design/tree/39af68a0a210f1db219cc61973c9b991b40e5bfa/docs/sqlite)
 
-Plan a C# SQLite library with the jOOQ query experience on SharpFlare D1, SQLite Durable Objects and local SQLite. **Kx.Sqlite** is the proposed name. This repository contains research, implementation instructions, test controls and Python document CI. The [Kx sqlite branch](https://github.com/NeuSharp/Kx/tree/sqlite) is the implementation base. The proposed SQLite suites extend its existing NUKE build. This PR only changes the plan and its Python validation. Review this branch against `sqlite`.
+Plan a C# SQLite library with the jOOQ query experience on SharpFlare D1, SQLite Durable Objects and local SQLite. **Kx.Sqlite** is the proposed name. This repository contains research, implementation instructions, test controls and Python document CI. The [Kx sqlite branch](https://github.com/NeuSharp/Kx/tree/sqlite) is the implementation base. The proposed SQLite suites extend its existing NUKE build. Use the `sqlite` branch of Plan and Design. [The input manifest](docs/sqlite/design-inputs.json) selects a specific integrated Design revision for each Plan checkout.
 
 ## 从这里开始
+
+在 SSH 工作机上，通过 HTTPS 从三个仓库的 `sqlite` 分支检出。先按[启动步骤](docs/sqlite/README.md#1-verify-the-starting-point)核对 Plan 锁定的 Design 提交。保留完整 Git 历史，以便检查祖先关系。文档集成不代表 Kx 已实现或验收。
 
 本轮把 `Kx.Cloudflare` 分成独立的抽象包和 SharpFlare 实现包，只交付 SQLite 所需的接口。新增 [SQ-PORTS](docs/sqlite/tasks/SQ-PORTS.md)，共 27 条任务。其验收后，底层适配与上层 SQL 执行器可以并行。WebSocket 仅记录未来接入的可行性，待 Java 版本成熟后再单独规划 SignalR。
 

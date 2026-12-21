@@ -2,8 +2,8 @@
   "schema_version": 1,
   "repository": "NeuSharp/Design",
   "branch": "sqlite",
-  "state": "candidate",
-  "commit": "2fcb1e64213602c7bb4c759c9892acbbdc5a6be0",
+  "state": "integrated",
+  "commit": "39af68a0a210f1db219cc61973c9b991b40e5bfa",
   "contracts": [
     {
       "id": "ARCH",
@@ -153,7 +153,7 @@
   "files": [
     {
       "path": "docs/sqlite/contracts/index.json",
-      "sha256": "10f2e9b1969521964828a266d94d613565abb71c7339ca03874f90f506262d4c"
+      "sha256": "0cab125591db61f243c3b38b40a9fe6777dad7266edaa2fb8ad959abf0bfc7d8"
     },
     {
       "path": "docs/sqlite/README.md",
