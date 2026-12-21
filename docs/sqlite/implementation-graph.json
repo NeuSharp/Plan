@@ -1,0 +1,1308 @@
+{
+  "schema_version": 1,
+  "implementation_authorized": false,
+  "product": {
+    "repository": "NeuSharp/Kx",
+    "branch": "sqlite",
+    "reviewed_commit": "cc7271ba1f76bded94879bd1c0ef5a6f3ae78ac8",
+    "sdk": "11.0.101",
+    "nuke": "10.1.0",
+    "minimum_git": "2.54",
+    "project": "eng/Kx.Build",
+    "suite_target": "VerifySqlite"
+  },
+  "design_commit": "39af68a0a210f1db219cc61973c9b991b40e5bfa",
+  "inputs_sha256": "f8af652ae3c1845b27d950b2206580bf76683ad703d6a65d0ab3389e1ab0e608",
+  "nodes": [
+    {
+      "id": "SQ-BUILD",
+      "title": "Establish the Kx solution and restore boundaries",
+      "packet": "docs/sqlite/tasks/SQ-BUILD.md",
+      "start_dependencies": [],
+      "acceptance_dependencies": [],
+      "contracts": [
+        "ARCH",
+        "API",
+        "CF",
+        "GEN",
+        "NUKE",
+        "VERIFY",
+        "QUAL",
+        "UPGRADE"
+      ],
+      "features": [],
+      "vectors": [],
+      "write_scopes": [
+        "Kx.slnx",
+        "Directory.Build.props",
+        "Directory.Packages.props",
+        "global.json",
+        "NuGet.config",
+        "src/Kx.Sqlite/Kx.Sqlite.csproj",
+        "src/Kx.Sqlite.Generator/Kx.Sqlite.Generator.csproj",
+        "src/Kx.Sqlite.Local/Kx.Sqlite.Local.csproj",
+        "src/Kx.Sqlite.Cloudflare/Kx.Sqlite.Cloudflare.csproj",
+        "src/Kx.Sqlite.Tool/Kx.Sqlite.Tool.csproj",
+        "tests/Kx.Sqlite.Tests/Kx.Sqlite.Tests.csproj",
+        "src/Kx.Sqlite/packages.lock.json",
+        "src/Kx.Sqlite.Generator/packages.lock.json",
+        "src/Kx.Sqlite.Local/packages.lock.json",
+        "src/Kx.Sqlite.Tool/packages.lock.json",
+        "tests/Kx.Sqlite.Tests/packages.lock.json",
+        "tests/Kx.Sqlite.Tests/Build/",
+        "tests/sqlite/surface/bindings/SQ-BUILD.json",
+        "tests/sqlite/corpus/SQ-BUILD/",
+        "src/Kx.Sqlite.Cloudflare/packages.lock.json",
+        "Directory.Build.targets",
+        "eng/Kx.Build/Sqlite/Suites/build/",
+        "eng/Kx.Build.Tests/Sqlite/build/",
+        "src/Kx.Cloudflare.Abstractions/Kx.Cloudflare.Abstractions.csproj",
+        "src/Kx.Cloudflare.Abstractions/packages.lock.json",
+        "src/Kx.Cloudflare.SharpFlare/Kx.Cloudflare.SharpFlare.csproj",
+        "src/Kx.Cloudflare.SharpFlare/packages.lock.json"
+      ],
+      "validation": [
+        "consumer"
+      ],
+      "command": "dotnet run --project eng/Kx.Build -- VerifySqlite --suite build",
+      "edges": []
+    },
+    {
+      "id": "SQ-CI",
+      "title": "Build the parallel verification runner and result gate",
+      "packet": "docs/sqlite/tasks/SQ-CI.md",
+      "start_dependencies": [],
+      "acceptance_dependencies": [
+        "SQ-BUILD"
+      ],
+      "contracts": [
+        "ARCH",
+        "SCOPE",
+        "NUKE",
+        "VERIFY",
+        "QUAL",
+        "UPGRADE"
+      ],
+      "features": [],
+      "vectors": [],
+      "write_scopes": [
+        "tests/Kx.Sqlite.Tests/Ci/",
+        "tests/sqlite/surface/bindings/SQ-CI.json",
+        "tests/sqlite/corpus/SQ-CI/",
+        ".github/workflows/ci.yml",
+        ".github/workflows/package.yml",
+        "eng/Kx.Build/Build.cs",
+        "eng/Kx.Build/Projects.cs",
+        "eng/Kx.Build/Selection.cs",
+        "eng/Kx.Build/Pipeline.cs",
+        "eng/Kx.Build/GitHooks.cs",
+        "eng/Kx.Build/Packages.cs",
+        "eng/Kx.Build/PackageVerifier.cs",
+        "eng/Kx.Build.Tests/ProjectsTests.cs",
+        "eng/Kx.Build.Tests/SelectionTests.cs",
+        "eng/Kx.Build.Tests/GitHooksTests.cs",
+        "eng/Kx.Build.Tests/PackageVerifierTests.cs",
+        "eng/Kx.Build/Sqlite/Runner/",
+        "eng/Kx.Build.Tests/Sqlite/Runner/",
+        "eng/Kx.Build/Sqlite/Suites/ci/",
+        "eng/Kx.Build.Tests/Sqlite/ci/"
+      ],
+      "validation": [
+        "oracle"
+      ],
+      "command": "dotnet run --project eng/Kx.Build -- VerifySqlite --suite ci",
+      "edges": []
+    },
+    {
+      "id": "SQ-SURFACE",
+      "title": "Resolve every JVM declaration and legal fluent transition",
+      "packet": "docs/sqlite/tasks/SQ-SURFACE.md",
+      "start_dependencies": [],
+      "acceptance_dependencies": [
+        "SQ-CI"
+      ],
+      "contracts": [
+        "SCOPE",
+        "API",
+        "SERV",
+        "NUKE",
+        "VERIFY",
+        "QUAL"
+      ],
+      "features": [],
+      "vectors": [],
+      "write_scopes": [
+        "tests/sqlite/surface/inventory/",
+        "tests/sqlite/surface/owners.json",
+        "tests/sqlite/surface/resolver/",
+        "tests/Kx.Sqlite.Tests/Surface/",
+        "tests/sqlite/surface/bindings/SQ-SURFACE.json",
+        "tests/sqlite/corpus/SQ-SURFACE/",
+        "eng/Kx.Build/Sqlite/Suites/surface/",
+        "eng/Kx.Build.Tests/Sqlite/surface/"
+      ],
+      "validation": [
+        "surface"
+      ],
+      "command": "dotnet run --project eng/Kx.Build -- VerifySqlite --suite surface --mode inventory",
+      "edges": []
+    },
+    {
+      "id": "SQ-ORACLE",
+      "title": "Establish independent Java and SQLite expected outcomes",
+      "packet": "docs/sqlite/tasks/SQ-ORACLE.md",
+      "start_dependencies": [],
+      "acceptance_dependencies": [
+        "SQ-CI",
+        "SQ-SURFACE"
+      ],
+      "contracts": [
+        "SCOPE",
+        "QUERY",
+        "EXPR",
+        "DML",
+        "TX",
+        "NUKE",
+        "VERIFY",
+        "QUAL"
+      ],
+      "features": [],
+      "vectors": [],
+      "write_scopes": [
+        "tests/sqlite/oracle/",
+        "tests/sqlite/corpus/reference/",
+        "tests/Kx.Sqlite.Tests/Oracle/",
+        "tests/sqlite/surface/bindings/SQ-ORACLE.json",
+        "tests/sqlite/corpus/SQ-ORACLE/",
+        "eng/Kx.Build/Sqlite/Suites/oracle/",
+        "eng/Kx.Build.Tests/Sqlite/oracle/"
+      ],
+      "validation": [
+        "oracle"
+      ],
+      "command": "dotnet run --project eng/Kx.Build -- VerifySqlite --suite oracle",
+      "edges": []
+    },
+    {
+      "id": "SQ-SCHEMA",
+      "title": "Capture canonical SQLite schemas and migration history",
+      "packet": "docs/sqlite/tasks/SQ-SCHEMA.md",
+      "start_dependencies": [
+        "SQ-BUILD"
+      ],
+      "acceptance_dependencies": [
+        "SQ-CI"
+      ],
+      "contracts": [
+        "GEN",
+        "DDL",
+        "LOCAL",
+        "NUKE",
+        "VERIFY",
+        "QUAL"
+      ],
+      "features": [
+        "snapshot"
+      ],
+      "vectors": [],
+      "write_scopes": [
+        "src/Kx.Sqlite.Tool/Commands/",
+        "src/Kx.Sqlite.Tool/Program.cs",
+        "src/Kx.Sqlite.Tool/Snapshot/",
+        "tests/sqlite/schema/",
+        "tests/Kx.Sqlite.Tests/Schema/",
+        "tests/sqlite/surface/bindings/SQ-SCHEMA.json",
+        "tests/sqlite/corpus/SQ-SCHEMA/",
+        "eng/Kx.Build/Sqlite/Suites/schema/",
+        "eng/Kx.Build.Tests/Sqlite/schema/"
+      ],
+      "validation": [
+        "consumer"
+      ],
+      "command": "dotnet run --project eng/Kx.Build -- VerifySqlite --suite schema",
+      "edges": []
+    },
+    {
+      "id": "SQ-CORE",
+      "title": "Implement the immutable query model and SQLite compiler",
+      "packet": "docs/sqlite/tasks/SQ-CORE.md",
+      "start_dependencies": [
+        "SQ-BUILD"
+      ],
+      "acceptance_dependencies": [
+        "SQ-CI",
+        "SQ-SURFACE"
+      ],
+      "contracts": [
+        "ARCH",
+        "API",
+        "LOCAL",
+        "CF",
+        "NUKE",
+        "VERIFY",
+        "QUAL"
+      ],
+      "features": [
+        "tree",
+        "scope",
+        "render",
+        "bind",
+        "profile",
+        "rebinding",
+        "statement"
+      ],
+      "vectors": [
+        "V-SCOPE",
+        "V-BIND"
+      ],
+      "write_scopes": [
+        "src/Kx.Sqlite/Core/",
+        "src/Kx.Sqlite/Rendering/",
+        "tests/Kx.Sqlite.Tests/Core/",
+        "tests/sqlite/surface/bindings/SQ-CORE.json",
+        "tests/sqlite/corpus/SQ-CORE/",
+        "eng/Kx.Build/Sqlite/Suites/core/",
+        "eng/Kx.Build.Tests/Sqlite/core/"
+      ],
+      "validation": [
+        "oracle"
+      ],
+      "command": "dotnet run --project eng/Kx.Build -- VerifySqlite --suite core",
+      "edges": [
+        "E-REPEAT-SLOTS"
+      ]
+    },
+    {
+      "id": "SQ-PORTS",
+      "title": "Define the portable Cloudflare database ports",
+      "packet": "docs/sqlite/tasks/SQ-PORTS.md",
+      "start_dependencies": [
+        "SQ-BUILD"
+      ],
+      "acceptance_dependencies": [
+        "SQ-CI"
+      ],
+      "contracts": [
+        "CF",
+        "ARCH",
+        "TX",
+        "NUKE",
+        "VERIFY",
+        "QUAL",
+        "UPGRADE"
+      ],
+      "features": [],
+      "vectors": [],
+      "write_scopes": [
+        "src/Kx.Cloudflare.Abstractions/Bindings/",
+        "tests/Kx.Sqlite.Tests/Ports/",
+        "tests/sqlite/surface/bindings/SQ-PORTS.json",
+        "tests/sqlite/corpus/SQ-PORTS/",
+        "eng/Kx.Build/Sqlite/Suites/ports/",
+        "eng/Kx.Build.Tests/Sqlite/ports/"
+      ],
+      "validation": [
+        "consumer"
+      ],
+      "command": "dotnet run --project eng/Kx.Build -- VerifySqlite --suite ports",
+      "edges": []
+    },
+    {
+      "id": "SQ-BRIDGE",
+      "title": "Qualify the SharpFlare and workerd interop boundary",
+      "packet": "docs/sqlite/tasks/SQ-BRIDGE.md",
+      "start_dependencies": [
+        "SQ-PORTS"
+      ],
+      "acceptance_dependencies": [
+        "SQ-CI"
+      ],
+      "contracts": [
+        "CF",
+        "TX",
+        "ARCH",
+        "NUKE",
+        "VERIFY",
+        "QUAL",
+        "UPGRADE"
+      ],
+      "features": [
+        "transport",
+        "numeric"
+      ],
+      "vectors": [
+        "V-TRANSPORT"
+      ],
+      "write_scopes": [
+        "src/Kx.Cloudflare.SharpFlare/Bindings/",
+        "src/Kx.Cloudflare.SharpFlare/Bridge/",
+        "src/Kx.Cloudflare.SharpFlare/buildTransitive/",
+        "tests/sqlite/bridge/",
+        "tests/Kx.Sqlite.Tests/Bridge/",
+        "tests/sqlite/surface/bindings/SQ-BRIDGE.json",
+        "tests/sqlite/corpus/SQ-BRIDGE/",
+        "eng/Kx.Build/Sqlite/Suites/bridge/",
+        "eng/Kx.Build.Tests/Sqlite/bridge/"
+      ],
+      "validation": [
+        "wrangler"
+      ],
+      "command": "dotnet run --project eng/Kx.Build -- VerifySqlite --suite bridge",
+      "edges": []
+    },
+    {
+      "id": "SQ-API",
+      "title": "Generate C# signatures, overloads and step transitions",
+      "packet": "docs/sqlite/tasks/SQ-API.md",
+      "start_dependencies": [
+        "SQ-CORE",
+        "SQ-SURFACE"
+      ],
+      "acceptance_dependencies": [
+        "SQ-CI"
+      ],
+      "contracts": [
+        "API",
+        "SCOPE",
+        "ARCH",
+        "MAP",
+        "NUKE",
+        "VERIFY",
+        "QUAL"
+      ],
+      "features": [
+        "dsl",
+        "steps",
+        "degree",
+        "overloads",
+        "dynamic",
+        "continuation"
+      ],
+      "vectors": [],
+      "write_scopes": [
+        "src/Kx.Sqlite/Api/",
+        "tests/Kx.Sqlite.Tests/Api/",
+        "tests/sqlite/surface/bindings/SQ-API.json",
+        "tests/sqlite/corpus/SQ-API/",
+        "eng/Kx.Build/Sqlite/Degrees/",
+        "eng/Kx.Build/Sqlite/Suites/api/",
+        "eng/Kx.Build.Tests/Sqlite/api/"
+      ],
+      "validation": [
+        "surface",
+        "consumer"
+      ],
+      "command": "dotnet run --project eng/Kx.Build -- VerifySqlite --suite api",
+      "edges": []
+    },
+    {
+      "id": "SQ-MODEL",
+      "title": "Provide model editing, settings, diagnostics and mocks",
+      "packet": "docs/sqlite/tasks/SQ-MODEL.md",
+      "start_dependencies": [
+        "SQ-CORE"
+      ],
+      "acceptance_dependencies": [
+        "SQ-API"
+      ],
+      "contracts": [
+        "SERV",
+        "ARCH",
+        "API",
+        "NUKE",
+        "VERIFY",
+        "QUAL"
+      ],
+      "features": [
+        "qom",
+        "settings",
+        "mock",
+        "guards",
+        "events"
+      ],
+      "vectors": [],
+      "write_scopes": [
+        "src/Kx.Sqlite/Model/",
+        "src/Kx.Sqlite/Diagnostics/",
+        "tests/Kx.Sqlite.Tests/Model/",
+        "tests/sqlite/surface/bindings/SQ-MODEL.json",
+        "tests/sqlite/corpus/SQ-MODEL/",
+        "eng/Kx.Build/Sqlite/Suites/model/",
+        "eng/Kx.Build.Tests/Sqlite/model/"
+      ],
+      "validation": [
+        "oracle"
+      ],
+      "command": "dotnet run --project eng/Kx.Build -- VerifySqlite --suite model",
+      "edges": []
+    },
+    {
+      "id": "SQ-LOCAL",
+      "title": "Implement the Microsoft.Data.Sqlite executor",
+      "packet": "docs/sqlite/tasks/SQ-LOCAL.md",
+      "start_dependencies": [
+        "SQ-CORE"
+      ],
+      "acceptance_dependencies": [
+        "SQ-CI"
+      ],
+      "contracts": [
+        "LOCAL",
+        "ARCH",
+        "TX",
+        "NUKE",
+        "VERIFY",
+        "QUAL"
+      ],
+      "features": [
+        "provider",
+        "completion"
+      ],
+      "vectors": [],
+      "write_scopes": [
+        "src/Kx.Sqlite.Local/Execution/",
+        "src/Kx.Sqlite.Local/SqliteContexts.cs",
+        "tests/sqlite/local/",
+        "tests/Kx.Sqlite.Tests/Local/",
+        "tests/sqlite/surface/bindings/SQ-LOCAL.json",
+        "tests/sqlite/corpus/SQ-LOCAL/",
+        "eng/Kx.Build/Sqlite/Suites/local/",
+        "eng/Kx.Build.Tests/Sqlite/local/"
+      ],
+      "validation": [
+        "oracle"
+      ],
+      "command": "dotnet run --project eng/Kx.Build -- VerifySqlite --suite local",
+      "edges": [
+        "E-STRICT-LOSS",
+        "E-STRICT-ANY"
+      ]
+    },
+    {
+      "id": "SQ-D1",
+      "title": "Execute prepared commands, atomic batches and sessions on D1",
+      "packet": "docs/sqlite/tasks/SQ-D1.md",
+      "start_dependencies": [
+        "SQ-CORE",
+        "SQ-PORTS"
+      ],
+      "acceptance_dependencies": [
+        "SQ-CI",
+        "SQ-BRIDGE"
+      ],
+      "contracts": [
+        "CF",
+        "TX",
+        "MAP",
+        "NUKE",
+        "VERIFY",
+        "QUAL",
+        "UPGRADE"
+      ],
+      "features": [
+        "d1",
+        "session"
+      ],
+      "vectors": [],
+      "write_scopes": [
+        "src/Kx.Sqlite.Cloudflare/D1/",
+        "tests/sqlite/d1/",
+        "tests/Kx.Sqlite.Tests/D1/",
+        "tests/sqlite/surface/bindings/SQ-D1.json",
+        "tests/sqlite/corpus/SQ-D1/",
+        "eng/Kx.Build/Sqlite/Suites/d1/",
+        "eng/Kx.Build.Tests/Sqlite/d1/"
+      ],
+      "validation": [
+        "wrangler"
+      ],
+      "command": "dotnet run --project eng/Kx.Build -- VerifySqlite --suite d1",
+      "edges": []
+    },
+    {
+      "id": "SQ-DO",
+      "title": "Execute object-local commands and callback transactions",
+      "packet": "docs/sqlite/tasks/SQ-DO.md",
+      "start_dependencies": [
+        "SQ-CORE",
+        "SQ-PORTS"
+      ],
+      "acceptance_dependencies": [
+        "SQ-CI",
+        "SQ-BRIDGE"
+      ],
+      "contracts": [
+        "CF",
+        "TX",
+        "MAP",
+        "NUKE",
+        "VERIFY",
+        "QUAL",
+        "UPGRADE"
+      ],
+      "features": [
+        "durable",
+        "objectscope"
+      ],
+      "vectors": [],
+      "write_scopes": [
+        "src/Kx.Sqlite.Cloudflare/Durable/",
+        "tests/sqlite/durable/",
+        "tests/Kx.Sqlite.Tests/Do/",
+        "tests/sqlite/surface/bindings/SQ-DO.json",
+        "tests/sqlite/corpus/SQ-DO/",
+        "eng/Kx.Build/Sqlite/Suites/do/",
+        "eng/Kx.Build.Tests/Sqlite/do/"
+      ],
+      "validation": [
+        "wrangler"
+      ],
+      "command": "dotnet run --project eng/Kx.Build -- VerifySqlite --suite do",
+      "edges": []
+    },
+    {
+      "id": "SQ-EXPR",
+      "title": "Build typed expressions, functions, aggregates and windows",
+      "packet": "docs/sqlite/tasks/SQ-EXPR.md",
+      "start_dependencies": [
+        "SQ-API"
+      ],
+      "acceptance_dependencies": [
+        "SQ-LOCAL",
+        "SQ-ORACLE"
+      ],
+      "contracts": [
+        "EXPR",
+        "API",
+        "ARCH",
+        "NUKE",
+        "VERIFY",
+        "QUAL"
+      ],
+      "features": [
+        "boolean",
+        "optional",
+        "comparison",
+        "range",
+        "lists",
+        "patterns",
+        "regexp",
+        "arithmetic",
+        "case",
+        "cast",
+        "scalar",
+        "math",
+        "date",
+        "rows",
+        "json",
+        "jsontable",
+        "aggregate",
+        "synthetic",
+        "percentile",
+        "window",
+        "xor",
+        "jsonedge",
+        "volatile"
+      ],
+      "vectors": [
+        "V-BOOLEAN",
+        "V-COMPARISON",
+        "V-LISTS",
+        "V-PATTERNS",
+        "V-ARITHMETIC",
+        "V-CAST",
+        "V-CASE",
+        "V-ROWS",
+        "V-JSON",
+        "V-JSONTABLE",
+        "V-AGGREGATE",
+        "V-WINDOW"
+      ],
+      "write_scopes": [
+        "src/Kx.Sqlite/Expressions/",
+        "src/Kx.Sqlite/Functions/",
+        "src/Kx.Sqlite/Windows/",
+        "tests/Kx.Sqlite.Tests/Expr/",
+        "tests/sqlite/surface/bindings/SQ-EXPR.json",
+        "tests/sqlite/corpus/SQ-EXPR/",
+        "eng/Kx.Build/Sqlite/Suites/expr/",
+        "eng/Kx.Build.Tests/Sqlite/expr/"
+      ],
+      "validation": [
+        "oracle"
+      ],
+      "command": "dotnet run --project eng/Kx.Build -- VerifySqlite --suite expr",
+      "edges": [
+        "E-EMPTY-FILTER",
+        "E-WINDOW-PEERS"
+      ]
+    },
+    {
+      "id": "SQ-SELECT",
+      "title": "Compose nested SELECT, CTE, grouping, set and pagination queries",
+      "packet": "docs/sqlite/tasks/SQ-SELECT.md",
+      "start_dependencies": [
+        "SQ-API"
+      ],
+      "acceptance_dependencies": [
+        "SQ-EXPR",
+        "SQ-LOCAL",
+        "SQ-ORACLE"
+      ],
+      "contracts": [
+        "QUERY",
+        "EXPR",
+        "ARCH",
+        "API",
+        "NUKE",
+        "VERIFY",
+        "QUAL"
+      ],
+      "features": [
+        "select",
+        "shape",
+        "join",
+        "path",
+        "semi",
+        "subquery",
+        "values",
+        "cte",
+        "compound",
+        "bag",
+        "grouping",
+        "postwindow",
+        "ordering",
+        "seek",
+        "ties",
+        "nested",
+        "apply",
+        "locking",
+        "readonly",
+        "into",
+        "recursive"
+      ],
+      "vectors": [
+        "V-JOIN",
+        "V-SEMI",
+        "V-SUBQUERY",
+        "V-CTE",
+        "V-COMPOUND",
+        "V-BAG",
+        "V-POSTWINDOW",
+        "V-ORDERING",
+        "V-SEEK",
+        "V-TIES",
+        "V-NESTED"
+      ],
+      "write_scopes": [
+        "src/Kx.Sqlite/Select/",
+        "src/Kx.Sqlite/Relations/",
+        "tests/Kx.Sqlite.Tests/Select/",
+        "tests/sqlite/surface/bindings/SQ-SELECT.json",
+        "tests/sqlite/corpus/SQ-SELECT/",
+        "eng/Kx.Build/Sqlite/Suites/select/",
+        "eng/Kx.Build.Tests/Sqlite/select/"
+      ],
+      "validation": [
+        "oracle"
+      ],
+      "command": "dotnet run --project eng/Kx.Build -- VerifySqlite --suite select",
+      "edges": [
+        "E-GROUPING-NULL",
+        "E-SEEK-NULL-LAST",
+        "E-SEEK-BEFORE",
+        "E-TIES-BOUNDARY",
+        "E-BAG-NULL"
+      ]
+    },
+    {
+      "id": "SQ-DML",
+      "title": "Implement mutations, conflict behavior and returned records",
+      "packet": "docs/sqlite/tasks/SQ-DML.md",
+      "start_dependencies": [
+        "SQ-API"
+      ],
+      "acceptance_dependencies": [
+        "SQ-EXPR",
+        "SQ-SELECT",
+        "SQ-LOCAL",
+        "SQ-ORACLE"
+      ],
+      "contracts": [
+        "DML",
+        "QUERY",
+        "MAP",
+        "TX",
+        "NUKE",
+        "VERIFY",
+        "QUAL"
+      ],
+      "features": [
+        "insert",
+        "insertselect",
+        "upsert",
+        "conflict",
+        "duplicate",
+        "update",
+        "delete",
+        "limited",
+        "returning",
+        "delta",
+        "joinwrite"
+      ],
+      "vectors": [
+        "V-INSERTSELECT",
+        "V-UPSERT",
+        "V-RETURNING",
+        "V-UPDATE",
+        "V-DELETE",
+        "V-LIMITED"
+      ],
+      "write_scopes": [
+        "src/Kx.Sqlite/Mutations/",
+        "tests/Kx.Sqlite.Tests/Dml/",
+        "tests/sqlite/surface/bindings/SQ-DML.json",
+        "tests/sqlite/corpus/SQ-DML/",
+        "eng/Kx.Build/Sqlite/Suites/dml/",
+        "eng/Kx.Build.Tests/Sqlite/dml/"
+      ],
+      "validation": [
+        "oracle"
+      ],
+      "command": "dotnet run --project eng/Kx.Build -- VerifySqlite --suite dml",
+      "edges": [
+        "E-OR-FAIL",
+        "E-OR-ABORT",
+        "E-OR-ROLLBACK",
+        "E-OR-IGNORE",
+        "E-REPLACE",
+        "E-UPSERT-ABORT",
+        "E-AFTER-INSERT",
+        "E-AFTER-UPDATE",
+        "E-UPSERT-ID",
+        "E-FK-FAIL",
+        "E-NOT-NULL-CHECK",
+        "E-SKIPPED-RETURNING",
+        "E-DELETE-CASCADE"
+      ]
+    },
+    {
+      "id": "SQ-DDL",
+      "title": "Implement SQLite schema, maintenance and extension statements",
+      "packet": "docs/sqlite/tasks/SQ-DDL.md",
+      "start_dependencies": [
+        "SQ-API"
+      ],
+      "acceptance_dependencies": [
+        "SQ-EXPR",
+        "SQ-SELECT",
+        "SQ-LOCAL",
+        "SQ-SCHEMA"
+      ],
+      "contracts": [
+        "DDL",
+        "GEN",
+        "QUERY",
+        "NUKE",
+        "VERIFY",
+        "QUAL"
+      ],
+      "features": [
+        "create",
+        "index",
+        "schema",
+        "alter",
+        "virtual",
+        "temp",
+        "attach",
+        "maintenance",
+        "pragma",
+        "extension",
+        "rebuild"
+      ],
+      "vectors": [
+        "V-CREATE",
+        "V-SCHEMA"
+      ],
+      "write_scopes": [
+        "src/Kx.Sqlite/Schema/",
+        "tests/Kx.Sqlite.Tests/Ddl/",
+        "tests/sqlite/surface/bindings/SQ-DDL.json",
+        "tests/sqlite/corpus/SQ-DDL/",
+        "eng/Kx.Build/Sqlite/Suites/ddl/",
+        "eng/Kx.Build.Tests/Sqlite/ddl/"
+      ],
+      "validation": [
+        "oracle"
+      ],
+      "command": "dotnet run --project eng/Kx.Build -- VerifySqlite --suite ddl",
+      "edges": [
+        "E-DDL-ROLLBACK"
+      ]
+    },
+    {
+      "id": "SQ-PARSER",
+      "title": "Parse SQL, templates and custom query parts",
+      "packet": "docs/sqlite/tasks/SQ-PARSER.md",
+      "start_dependencies": [
+        "SQ-CORE"
+      ],
+      "acceptance_dependencies": [
+        "SQ-EXPR",
+        "SQ-SELECT",
+        "SQ-DML",
+        "SQ-DDL",
+        "SQ-MODEL"
+      ],
+      "contracts": [
+        "SERV",
+        "ARCH",
+        "EXPR",
+        "DDL",
+        "NUKE",
+        "VERIFY",
+        "QUAL"
+      ],
+      "features": [
+        "parser",
+        "templates",
+        "parseparams",
+        "multicommand"
+      ],
+      "vectors": [
+        "V-TEMPLATES"
+      ],
+      "write_scopes": [
+        "src/Kx.Sqlite/Parsing/",
+        "src/Kx.Sqlite/Templates/",
+        "tests/Kx.Sqlite.Tests/Parser/",
+        "tests/sqlite/surface/bindings/SQ-PARSER.json",
+        "tests/sqlite/corpus/SQ-PARSER/",
+        "eng/Kx.Build/Sqlite/Suites/parser/",
+        "eng/Kx.Build.Tests/Sqlite/parser/"
+      ],
+      "validation": [
+        "oracle"
+      ],
+      "command": "dotnet run --project eng/Kx.Build -- VerifySqlite --suite parser",
+      "edges": []
+    },
+    {
+      "id": "SQ-MAPPING",
+      "title": "Map results and implement record lifecycle operations",
+      "packet": "docs/sqlite/tasks/SQ-MAPPING.md",
+      "start_dependencies": [
+        "SQ-API"
+      ],
+      "acceptance_dependencies": [
+        "SQ-DML",
+        "SQ-LOCAL",
+        "SQ-MODEL"
+      ],
+      "contracts": [
+        "MAP",
+        "API",
+        "TX",
+        "NUKE",
+        "VERIFY",
+        "QUAL"
+      ],
+      "features": [
+        "fetch",
+        "project",
+        "stream",
+        "active",
+        "cardinality",
+        "changes"
+      ],
+      "vectors": [],
+      "write_scopes": [
+        "src/Kx.Sqlite/Mapping/",
+        "src/Kx.Sqlite/Records/",
+        "tests/Kx.Sqlite.Tests/Mapping/",
+        "tests/sqlite/surface/bindings/SQ-MAPPING.json",
+        "tests/sqlite/corpus/SQ-MAPPING/",
+        "eng/Kx.Build/Sqlite/Suites/mapping/",
+        "eng/Kx.Build.Tests/Sqlite/mapping/"
+      ],
+      "validation": [
+        "consumer",
+        "oracle"
+      ],
+      "command": "dotnet run --project eng/Kx.Build -- VerifySqlite --suite mapping",
+      "edges": [
+        "E-DUPLICATE-ALIASES",
+        "E-EMPTY-ALIASES"
+      ]
+    },
+    {
+      "id": "SQ-GEN",
+      "title": "Emit incremental schema types, analyzers and AOT readers",
+      "packet": "docs/sqlite/tasks/SQ-GEN.md",
+      "start_dependencies": [
+        "SQ-SCHEMA",
+        "SQ-API"
+      ],
+      "acceptance_dependencies": [
+        "SQ-MAPPING"
+      ],
+      "contracts": [
+        "GEN",
+        "MAP",
+        "API",
+        "NUKE",
+        "VERIFY",
+        "QUAL"
+      ],
+      "features": [
+        "generator",
+        "aot",
+        "generatednames"
+      ],
+      "vectors": [],
+      "write_scopes": [
+        "src/Kx.Sqlite.Generator/Generation/",
+        "src/Kx.Sqlite.Generator/Analysis/",
+        "tests/sqlite/generator/",
+        "tests/Kx.Sqlite.Tests/Gen/",
+        "tests/sqlite/surface/bindings/SQ-GEN.json",
+        "tests/sqlite/corpus/SQ-GEN/",
+        "eng/Kx.Build/Sqlite/Suites/gen/",
+        "eng/Kx.Build.Tests/Sqlite/gen/"
+      ],
+      "validation": [
+        "consumer"
+      ],
+      "command": "dotnet run --project eng/Kx.Build -- VerifySqlite --suite gen",
+      "edges": []
+    },
+    {
+      "id": "SQ-TX",
+      "title": "Compose transaction scopes, result callbacks and batch APIs",
+      "packet": "docs/sqlite/tasks/SQ-TX.md",
+      "start_dependencies": [
+        "SQ-CORE"
+      ],
+      "acceptance_dependencies": [
+        "SQ-LOCAL",
+        "SQ-D1",
+        "SQ-DO",
+        "SQ-DML",
+        "SQ-MAPPING"
+      ],
+      "contracts": [
+        "TX",
+        "LOCAL",
+        "CF",
+        "NUKE",
+        "VERIFY",
+        "QUAL"
+      ],
+      "features": [
+        "transaction",
+        "savepoint",
+        "control",
+        "batch",
+        "isolation",
+        "partial"
+      ],
+      "vectors": [
+        "V-SAVEPOINT",
+        "V-TRANSACTION"
+      ],
+      "write_scopes": [
+        "src/Kx.Sqlite/Transactions/",
+        "tests/sqlite/transactions/",
+        "tests/Kx.Sqlite.Tests/Tx/",
+        "tests/sqlite/surface/bindings/SQ-TX.json",
+        "tests/sqlite/corpus/SQ-TX/",
+        "eng/Kx.Build/Sqlite/Suites/tx/",
+        "eng/Kx.Build.Tests/Sqlite/tx/"
+      ],
+      "validation": [
+        "wrangler",
+        "oracle"
+      ],
+      "command": "dotnet run --project eng/Kx.Build -- VerifySqlite --suite tx",
+      "edges": [
+        "E-FK-ROLLBACK",
+        "E-FK-REPAIR",
+        "E-FK-RELEASE",
+        "E-SAVEPOINT-SHADOW",
+        "E-CHILD-COMMIT",
+        "E-TRIGGER-ABORT"
+      ]
+    },
+    {
+      "id": "SQ-SERVICES",
+      "title": "Implement loader, formats, metadata and migration operations",
+      "packet": "docs/sqlite/tasks/SQ-SERVICES.md",
+      "start_dependencies": [
+        "SQ-MODEL"
+      ],
+      "acceptance_dependencies": [
+        "SQ-PARSER",
+        "SQ-TX",
+        "SQ-GEN",
+        "SQ-DDL"
+      ],
+      "contracts": [
+        "SERV",
+        "MAP",
+        "GEN",
+        "DDL",
+        "NUKE",
+        "VERIFY",
+        "QUAL"
+      ],
+      "features": [
+        "loader",
+        "formats",
+        "meta",
+        "loadererrors",
+        "introspection"
+      ],
+      "vectors": [],
+      "write_scopes": [
+        "src/Kx.Sqlite/Services/",
+        "tests/Kx.Sqlite.Tests/Services/",
+        "tests/sqlite/surface/bindings/SQ-SERVICES.json",
+        "tests/sqlite/corpus/SQ-SERVICES/",
+        "eng/Kx.Build/Sqlite/Suites/services/",
+        "eng/Kx.Build.Tests/Sqlite/services/"
+      ],
+      "validation": [
+        "oracle",
+        "consumer"
+      ],
+      "command": "dotnet run --project eng/Kx.Build -- VerifySqlite --suite services",
+      "edges": []
+    },
+    {
+      "id": "SQ-CONSUMER",
+      "title": "Qualify real consumers, schema drift and NativeAOT",
+      "packet": "docs/sqlite/tasks/SQ-CONSUMER.md",
+      "start_dependencies": [
+        "SQ-SCHEMA",
+        "SQ-API"
+      ],
+      "acceptance_dependencies": [
+        "SQ-GEN",
+        "SQ-MAPPING",
+        "SQ-TX",
+        "SQ-PACKAGE"
+      ],
+      "contracts": [
+        "API",
+        "GEN",
+        "MAP",
+        "LOCAL",
+        "NUKE",
+        "VERIFY",
+        "QUAL",
+        "UPGRADE"
+      ],
+      "features": [],
+      "vectors": [],
+      "write_scopes": [
+        "tests/sqlite/consumer/",
+        "tests/sqlite/native/",
+        "tests/Kx.Sqlite.Tests/Consumer/",
+        "tests/sqlite/surface/bindings/SQ-CONSUMER.json",
+        "tests/sqlite/corpus/SQ-CONSUMER/",
+        "eng/Kx.Build/Sqlite/Suites/consumer/",
+        "eng/Kx.Build.Tests/Sqlite/consumer/"
+      ],
+      "validation": [
+        "consumer"
+      ],
+      "command": "dotnet run --project eng/Kx.Build -- VerifySqlite --suite consumer",
+      "edges": []
+    },
+    {
+      "id": "SQ-WORKER",
+      "title": "Exercise both Cloudflare bindings through the packaged AOT Worker",
+      "packet": "docs/sqlite/tasks/SQ-WORKER.md",
+      "start_dependencies": [
+        "SQ-BRIDGE",
+        "SQ-ORACLE"
+      ],
+      "acceptance_dependencies": [
+        "SQ-D1",
+        "SQ-DO",
+        "SQ-TX",
+        "SQ-GEN",
+        "SQ-SELECT",
+        "SQ-PACKAGE",
+        "SQ-CONSUMER",
+        "SQ-DIFF"
+      ],
+      "contracts": [
+        "CF",
+        "TX",
+        "GEN",
+        "MAP",
+        "NUKE",
+        "VERIFY",
+        "QUAL",
+        "UPGRADE"
+      ],
+      "features": [],
+      "vectors": [],
+      "write_scopes": [
+        "tests/sqlite/worker/",
+        "tests/sqlite/wrangler/",
+        "tests/Kx.Sqlite.Tests/Worker/",
+        "tests/sqlite/surface/bindings/SQ-WORKER.json",
+        "tests/sqlite/corpus/SQ-WORKER/",
+        "eng/Kx.Build/Sqlite/Suites/worker/",
+        "eng/Kx.Build.Tests/Sqlite/worker/"
+      ],
+      "validation": [
+        "wrangler"
+      ],
+      "command": "dotnet run --project eng/Kx.Build -- VerifySqlite --suite wrangler",
+      "edges": []
+    },
+    {
+      "id": "SQ-PACKAGE",
+      "title": "Rehearse package consumption and asset selection",
+      "packet": "docs/sqlite/tasks/SQ-PACKAGE.md",
+      "start_dependencies": [
+        "SQ-BUILD"
+      ],
+      "acceptance_dependencies": [
+        "SQ-SERVICES",
+        "SQ-D1",
+        "SQ-DO"
+      ],
+      "contracts": [
+        "ARCH",
+        "GEN",
+        "CF",
+        "LOCAL",
+        "NUKE",
+        "VERIFY",
+        "QUAL",
+        "UPGRADE"
+      ],
+      "features": [],
+      "vectors": [],
+      "write_scopes": [
+        ".github/workflows/sqlite-pack.yml",
+        "tests/consumers/Kx.Sqlite.cs",
+        "tests/consumers/Kx.Sqlite.Local.cs",
+        "tests/consumers/Kx.Sqlite.Cloudflare.cs",
+        "tests/consumers/Kx.Sqlite.Tool.cs",
+        "tests/Kx.Sqlite.Tests/Package/",
+        "tests/sqlite/surface/bindings/SQ-PACKAGE.json",
+        "tests/sqlite/corpus/SQ-PACKAGE/",
+        "eng/Kx.Build/Sqlite/Packaging/",
+        "eng/Kx.Build/Sqlite/Suites/package/",
+        "eng/Kx.Build.Tests/Sqlite/package/",
+        "tests/consumers/Kx.Cloudflare.Abstractions.cs",
+        "tests/consumers/Kx.Cloudflare.SharpFlare.cs"
+      ],
+      "validation": [
+        "consumer",
+        "wrangler"
+      ],
+      "command": "dotnet run --project eng/Kx.Build -- VerifySqlite --suite package",
+      "edges": []
+    },
+    {
+      "id": "SQ-DIFF",
+      "title": "Differentially test generated complex compositions",
+      "packet": "docs/sqlite/tasks/SQ-DIFF.md",
+      "start_dependencies": [
+        "SQ-ORACLE",
+        "SQ-CORE"
+      ],
+      "acceptance_dependencies": [
+        "SQ-SERVICES",
+        "SQ-TX",
+        "SQ-SELECT",
+        "SQ-PACKAGE"
+      ],
+      "contracts": [
+        "QUERY",
+        "EXPR",
+        "DML",
+        "DDL",
+        "MAP",
+        "NUKE",
+        "VERIFY",
+        "QUAL"
+      ],
+      "features": [],
+      "vectors": [],
+      "write_scopes": [
+        "tests/sqlite/differential/",
+        "tests/sqlite/corpus/compositions/",
+        "tests/Kx.Sqlite.Tests/Diff/",
+        "tests/sqlite/surface/bindings/SQ-DIFF.json",
+        "tests/sqlite/corpus/SQ-DIFF/",
+        "eng/Kx.Build/Sqlite/Suites/diff/",
+        "eng/Kx.Build.Tests/Sqlite/diff/"
+      ],
+      "validation": [
+        "oracle"
+      ],
+      "command": "dotnet run --project eng/Kx.Build -- VerifySqlite --suite differential",
+      "edges": []
+    },
+    {
+      "id": "SQ-ACCEPT",
+      "title": "Reconcile all evidence and close the SQLite parity ledger",
+      "packet": "docs/sqlite/tasks/SQ-ACCEPT.md",
+      "start_dependencies": [
+        "SQ-CI",
+        "SQ-SURFACE"
+      ],
+      "acceptance_dependencies": [
+        "SQ-CONSUMER",
+        "SQ-WORKER",
+        "SQ-DIFF"
+      ],
+      "contracts": [
+        "SCOPE",
+        "ARCH",
+        "API",
+        "QUERY",
+        "EXPR",
+        "DML",
+        "DDL",
+        "GEN",
+        "MAP",
+        "LOCAL",
+        "CF",
+        "TX",
+        "SERV",
+        "NUKE",
+        "VERIFY",
+        "QUAL",
+        "UPGRADE"
+      ],
+      "features": [],
+      "vectors": [],
+      "write_scopes": [
+        "tests/sqlite/accept/",
+        "tests/Kx.Sqlite.Tests/Accept/",
+        "tests/sqlite/surface/bindings/SQ-ACCEPT.json",
+        "tests/sqlite/corpus/SQ-ACCEPT/",
+        "eng/Kx.Build/Sqlite/Acceptance/",
+        "eng/Kx.Build/Sqlite/Suites/accept/",
+        "eng/Kx.Build.Tests/Sqlite/accept/"
+      ],
+      "validation": [
+        "surface",
+        "oracle",
+        "consumer",
+        "wrangler"
+      ],
+      "command": "dotnet run --project eng/Kx.Build -- VerifySqlite --suite accept",
+      "edges": []
+    }
+  ],
+  "behavior_sha256": "86e9e480b5b29af4a984e9c96f10e27186a0cdd14dfbff26461f4b7f91cd0ccc"
+}

@@ -1,0 +1,515 @@
+{
+  "schema_version": 1,
+  "source_sha256": "69b67f86597fd09083804e2ae0d081360a7486fdcec74557fe48400ccea645b3",
+  "controls": [
+    {"sql":"BEGIN","d1":"denied","do":"denied"},
+    {"sql":"ROLLBACK","d1":"denied","do":"denied"},
+    {"sql":"COMMIT","d1":"denied","do":"denied"},
+    {"sql":"SAVEPOINT root","d1":"denied","do":"denied"},
+    {"sql":"SAVEPOINT child","d1":"denied","do":"denied"},
+    {"sql":"RELEASE child","d1":"denied","do":"denied"},
+    {"sql":"RELEASE root","d1":"denied","do":"denied"},
+    {"sql":"ROLLBACK TO root","d1":"denied","do":"denied"},
+    {"sql":"SAVEPOINT s","d1":"denied","do":"denied"},
+    {"sql":"ROLLBACK TO s","d1":"denied","do":"denied"},
+    {"sql":"RELEASE s","d1":"denied","do":"denied"}
+  ],
+  "cases": [
+    {
+      "id": "E-OR-FAIL",
+      "d1": {
+        "steps": ["reject-control","failed-batch","failed-batch","unavailable","reject-control","readback"],
+        "traces": {
+          "run": {"got":{"6":{"columns":["id"],"rows":[[1]]},"batch":{"error":"Error: D1_ERROR: UNIQUE constraint failed: t.id: SQLITE_CONSTRAINT (extended: SQLITE_CONSTRAINT_PRIMARYKEY)"}},"read":{"columns":["id"],"rows":[[1]]},"sent":[2,3]},
+          "prefix": {"got":{"6":{"columns":["id"],"rows":[[1],[90]]},"batch":[[],[{"id":1},{"id":90}]]},"read":{"columns":["id"],"rows":[[1],[90]]},"sent":[2,"read-ids"]}
+        }
+      },
+      "do": {
+        "steps": ["reject-control","callback","callback","callback","reject-control","readback"],
+        "traces": {
+          "run": {"got":{"2":{"columns":[],"rows":[]},"3":{"error":"Error: UNIQUE constraint failed: t.id: SQLITE_CONSTRAINT (extended: SQLITE_CONSTRAINT_PRIMARYKEY)"},"4":{"columns":["id"],"rows":[[1],[2],[90]]},"6":{"columns":["id"],"rows":[[1]]},"outer":"threw-sentinel"},"read":{"columns":["id"],"rows":[[1]]}},
+          "escape": {"got":{"2":{"columns":[],"rows":[]},"3":{"error":"Error: UNIQUE constraint failed: t.id: SQLITE_CONSTRAINT (extended: SQLITE_CONSTRAINT_PRIMARYKEY)"},"6":{"columns":["id"],"rows":[[1]]},"outer":{"error":"Error: UNIQUE constraint failed: t.id: SQLITE_CONSTRAINT (extended: SQLITE_CONSTRAINT_PRIMARYKEY)"}},"read":{"columns":["id"],"rows":[[1]]}}
+        }
+      }
+    },
+    {
+      "id": "E-OR-ABORT",
+      "d1": {
+        "steps": ["reject-control","failed-batch","failed-batch","unavailable","reject-control","readback"],
+        "traces": {
+          "run": {"got":{"6":{"columns":["id"],"rows":[[1]]},"batch":{"error":"Error: D1_ERROR: UNIQUE constraint failed: t.id: SQLITE_CONSTRAINT (extended: SQLITE_CONSTRAINT_PRIMARYKEY)"}},"read":{"columns":["id"],"rows":[[1]]},"sent":[2,3]},
+          "prefix": {"got":{"6":{"columns":["id"],"rows":[[1],[90]]},"batch":[[],[{"id":1},{"id":90}]]},"read":{"columns":["id"],"rows":[[1],[90]]},"sent":[2,"read-ids"]}
+        }
+      },
+      "do": {
+        "steps": ["reject-control","callback","callback","callback","reject-control","readback"],
+        "traces": {
+          "run": {"got":{"2":{"columns":[],"rows":[]},"3":{"error":"Error: UNIQUE constraint failed: t.id: SQLITE_CONSTRAINT (extended: SQLITE_CONSTRAINT_PRIMARYKEY)"},"4":{"columns":["id"],"rows":[[1],[90]]},"6":{"columns":["id"],"rows":[[1]]},"outer":"threw-sentinel"},"read":{"columns":["id"],"rows":[[1]]}},
+          "escape": {"got":{"2":{"columns":[],"rows":[]},"3":{"error":"Error: UNIQUE constraint failed: t.id: SQLITE_CONSTRAINT (extended: SQLITE_CONSTRAINT_PRIMARYKEY)"},"6":{"columns":["id"],"rows":[[1]]},"outer":{"error":"Error: UNIQUE constraint failed: t.id: SQLITE_CONSTRAINT (extended: SQLITE_CONSTRAINT_PRIMARYKEY)"}},"read":{"columns":["id"],"rows":[[1]]}}
+        }
+      }
+    },
+    {
+      "id": "E-OR-ROLLBACK",
+      "d1": {
+        "steps": ["reject-control","failed-batch","failed-batch","readback"],
+        "traces": {
+          "run": {"got":{"4":{"columns":["id"],"rows":[[1]]},"batch":{"error":"Error: internal error"}},"read":{"columns":["id"],"rows":[[1]]},"sent":[2,3]},
+          "prefix": {"got":{"4":{"columns":["id"],"rows":[[1],[90]]},"batch":[[],[{"id":1},{"id":90}]]},"read":{"columns":["id"],"rows":[[1],[90]]},"sent":[2,"read-ids"]}
+        }
+      },
+      "do": {
+        "steps": ["reject-control","lost-response","lost-response","readback"],
+        "traces": {
+          "run": {"got":{"error":"Error: internal error"},"read":{"columns":["id"],"rows":[[1]]}}
+        }
+      }
+    },
+    {
+      "id": "E-OR-IGNORE",
+      "d1": {
+        "steps": ["reject-control","failed-batch","failed-batch","failed-batch","reject-control","readback"],
+        "traces": {
+          "run": {"got":{"6":{"columns":["id"],"rows":[[1]]},"batch":{"error":"Error: D1_ERROR: UNIQUE constraint failed: t.id: SQLITE_CONSTRAINT (extended: SQLITE_CONSTRAINT_PRIMARYKEY)"}},"read":{"columns":["id"],"rows":[[1]]},"sent":[2,3,4,"guard"]},
+          "success": {"got":{"6":{"columns":["id"],"rows":[[1],[2],[3],[90]]},"batch":[[],[],[{"id":1},{"id":2},{"id":3},{"id":90}]]},"read":{"columns":["id"],"rows":[[1],[2],[3],[90]]},"sent":[2,3,4]}
+        }
+      },
+      "do": {
+        "steps": ["reject-control","callback","callback","callback","reject-control","readback"],
+        "traces": {
+          "run": {"got":{"2":{"columns":[],"rows":[]},"3":{"columns":[],"rows":[]},"4":{"columns":["id"],"rows":[[1],[2],[3],[90]]},"6":{"columns":["id"],"rows":[[1]]},"outer":"threw-sentinel"},"read":{"columns":["id"],"rows":[[1]]}}
+        }
+      }
+    },
+    {
+      "id": "E-REPLACE",
+      "d1": {
+        "steps": ["batch","batch","readback"],
+        "traces": {
+          "run": {"got":{"3":{"columns":["id","n"],"rows":[[2,"two"],[3,"one"]]},"batch":[[],[{"n":1}]]},"read":{"columns":["id","n"],"rows":[[2,"two"],[3,"one"]]},"sent":[1,2]}
+        }
+      },
+      "do": {
+        "steps": ["ordinal","ordinal","readback"],
+        "traces": {
+          "run": {"got":{"1":{"columns":[],"rows":[]},"2":{"columns":["n"],"rows":[[1]]},"3":{"columns":["id","n"],"rows":[[2,"two"],[3,"one"]]}},"read":{"columns":["id","n"],"rows":[[2,"two"],[3,"one"]]}}
+        }
+      }
+    },
+    {
+      "id": "E-UPSERT-ABORT",
+      "d1": {
+        "steps": ["ordinal","readback"],
+        "traces": {
+          "run": {"got":{"1":{"error":"Error: D1_ERROR: UNIQUE constraint failed: t.n: SQLITE_CONSTRAINT (extended: SQLITE_CONSTRAINT_UNIQUE)"},"2":{"columns":["id","n"],"rows":[[1,"one"],[2,"two"]]}},"read":{"columns":["id","n"],"rows":[[1,"one"],[2,"two"]]}}
+        }
+      },
+      "do": {
+        "steps": ["ordinal","readback"],
+        "traces": {
+          "run": {"got":{"1":{"error":"Error: UNIQUE constraint failed: t.n: SQLITE_CONSTRAINT (extended: SQLITE_CONSTRAINT_UNIQUE)"},"2":{"columns":["id","n"],"rows":[[1,"one"],[2,"two"]]}},"read":{"columns":["id","n"],"rows":[[1,"one"],[2,"two"]]}}
+        }
+      }
+    },
+    {
+      "id": "E-AFTER-INSERT",
+      "d1": {
+        "steps": ["batch","batch","readback"],
+        "traces": {
+          "run": {"got":{"3":{"columns":["stored","original"],"rows":[[12,2]]},"batch":[[{"baseline":15}],[{"id":1,"n":2}],[{"direct":1,"total":18}]]},"read":{"columns":["stored","original"],"rows":[[12,2]]},"sent":["baseline",1,2]}
+        }
+      },
+      "do": {
+        "steps": ["ordinal","ordinal","readback"],
+        "traces": {
+          "run": {"got":{"1":{"columns":["id","n"],"rows":[[1,2]]},"2":{"columns":["direct","total"],"rows":[[1,4]]},"3":{"columns":["stored","original"],"rows":[[12,2]]},"baseline":{"columns":["baseline"],"rows":[[1]]}},"read":{"columns":["stored","original"],"rows":[[12,2]]}}
+        }
+      }
+    },
+    {
+      "id": "E-AFTER-UPDATE",
+      "d1": {
+        "steps": ["ordinal","ordinal","ordinal","readback"],
+        "traces": {
+          "run": {"got":{"1":{"columns":[],"rows":[]},"2":{"columns":[],"rows":[]},"3":{"columns":["n"],"rows":[[13]]},"4":{"columns":["n"],"rows":[[26]]}},"read":{"columns":["n"],"rows":[[26]]}}
+        }
+      },
+      "do": {
+        "steps": ["ordinal","ordinal","ordinal","readback"],
+        "traces": {
+          "run": {"got":{"1":{"columns":[],"rows":[]},"2":{"columns":[],"rows":[]},"3":{"columns":["n"],"rows":[[13]]},"4":{"columns":["n"],"rows":[[26]]}},"read":{"columns":["n"],"rows":[[26]]}}
+        }
+      }
+    },
+    {
+      "id": "E-UPSERT-ID",
+      "d1": {
+        "steps": ["batch","batch","readback"],
+        "traces": {
+          "run": {"got":{"3":{"columns":["id","n"],"rows":[[1,"changed"],[2,"two"]]},"batch":[[],[{"id":1,"n":"changed"}],[{"previous":2,"direct":1}]]},"read":{"columns":["id","n"],"rows":[[1,"changed"],[2,"two"]]},"sent":["insert-seed",1,2]}
+        }
+      },
+      "do": {
+        "steps": ["ordinal","ordinal","readback"],
+        "traces": {
+          "run": {"got":{"1":{"columns":["id","n"],"rows":[[1,"changed"]]},"2":{"columns":["previous","direct"],"rows":[[2,1]]},"3":{"columns":["id","n"],"rows":[[1,"changed"],[2,"two"]]}},"read":{"columns":["id","n"],"rows":[[1,"changed"],[2,"two"]]}}
+        }
+      }
+    },
+    {
+      "id": "E-FK-ROLLBACK",
+      "d1": {
+        "steps": ["reject-control","failed-batch","reject-control","unavailable","reject-control","readback"],
+        "traces": {
+          "run": {"got":{"6":{"columns":["n"],"rows":[[0]]},"batch":{"error":"Error: internal error"}},"read":{"columns":["n"],"rows":[[0]]},"fk":{"columns":["children","parents"],"rows":[[0,0]]},"sent":[2]}
+        }
+      },
+      "do": {
+        "steps": ["reject-control","lost-response","reject-control","lost-response","reject-control","readback"],
+        "traces": {
+          "run": {"got":{"error":"Error: Durable Object was reset and rolled back to its last known good state because the application left the database in a state where constraints were violated: FOREIGN KEY constraint failed: SQLITE_CONSTRAINT (extended: SQLITE_CONSTRAINT_FOREIGNKEY)"},"read":{"columns":["n"],"rows":[[0]]},"fk":{"columns":["children","parents"],"rows":[[0,0]]}},
+          "prefix": {"got":{"2":{"columns":[],"rows":[]},"4":{"columns":["pid"],"rows":[[7]]},"6":{"columns":["n"],"rows":[[0]]},"outer":"threw-sentinel"},"read":{"columns":["n"],"rows":[[0]]},"fk":{"columns":["children","parents"],"rows":[[0,0]]}}
+        }
+      }
+    },
+    {
+      "id": "E-FK-REPAIR",
+      "d1": {
+        "steps": ["reject-control","failed-batch","reject-control","unavailable","reject-control","readback"],
+        "traces": {
+          "run": {"got":{"6":{"columns":["pid"],"rows":[]},"batch":{"error":"Error: internal error"}},"read":{"columns":["pid"],"rows":[]},"fk":{"columns":["children","parents"],"rows":[[0,0]]},"sent":[2]},
+          "success": {"got":{"6":{"columns":["pid"],"rows":[[7]]},"batch":[[],[]]},"read":{"columns":["pid"],"rows":[[7]]},"fk":{"columns":["children","parents"],"rows":[[1,1]]},"sent":[2,4]}
+        }
+      },
+      "do": {
+        "steps": ["reject-control","lost-response","reject-control","lost-response","reject-control","readback"],
+        "traces": {
+          "run": {"got":{"error":"Error: Durable Object was reset and rolled back to its last known good state because the application left the database in a state where constraints were violated: FOREIGN KEY constraint failed: SQLITE_CONSTRAINT (extended: SQLITE_CONSTRAINT_FOREIGNKEY)"},"read":{"columns":["pid"],"rows":[]},"fk":{"columns":["children","parents"],"rows":[[0,0]]}},
+          "success": {"got":{"2":{"columns":[],"rows":[]},"4":{"columns":[],"rows":[]},"outer":"returned"},"read":{"columns":["pid"],"rows":[[7]]},"fk":{"columns":["children","parents"],"rows":[[1,1]]}}
+        }
+      }
+    },
+    {
+      "id": "E-FK-RELEASE",
+      "d1": {
+        "steps": ["reject-control","reject-control","failed-batch","reject-control","reject-control","unavailable","reject-control","reject-control","readback"],
+        "traces": {
+          "run": {"got":{"9":{"columns":["n"],"rows":[[0]]},"batch":{"error":"Error: internal error"}},"read":{"columns":["n"],"rows":[[0]]},"fk":{"columns":["children","parents"],"rows":[[0,0]]},"sent":[3]}
+        }
+      },
+      "do": {
+        "steps": ["reject-control","reject-control","lost-response","reject-control","reject-control","lost-response","reject-control","reject-control","readback"],
+        "traces": {
+          "run": {"got":{"error":"Error: Durable Object was reset and rolled back to its last known good state because the application left the database in a state where constraints were violated: FOREIGN KEY constraint failed: SQLITE_CONSTRAINT (extended: SQLITE_CONSTRAINT_FOREIGNKEY)"},"read":{"columns":["n"],"rows":[[0]]},"fk":{"columns":["children","parents"],"rows":[[0,0]]}},
+          "prefix": {"got":{"3":{"columns":[],"rows":[]},"6":{"columns":["pid"],"rows":[[7]]},"9":{"columns":["n"],"rows":[[0]]},"inner":"returned","outer":"threw-sentinel"},"read":{"columns":["n"],"rows":[[0]]},"fk":{"columns":["children","parents"],"rows":[[0,0]]}}
+        }
+      }
+    },
+    {
+      "id": "E-SAVEPOINT-SHADOW",
+      "d1": {
+        "steps": ["reject-control","reject-control","failed-batch","reject-control","failed-batch","reject-control","unavailable","reject-control","reject-control","reject-control","reject-control","readback"],
+        "traces": {
+          "run": {"got":{"12":{"columns":["id"],"rows":[[1]]},"batch":{"error":"Error: D1_ERROR: UNIQUE constraint failed: t.id: SQLITE_CONSTRAINT (extended: SQLITE_CONSTRAINT_PRIMARYKEY)"}},"read":{"columns":["id"],"rows":[[1]]},"sent":[3,5,"guard"]},
+          "prefix": {"got":{"12":{"columns":["id"],"rows":[[1],[2]]},"batch":[[],[{"id":1},{"id":2}]]},"read":{"columns":["id"],"rows":[[1],[2]]},"sent":[3,7]}
+        }
+      },
+      "do": {
+        "steps": ["reject-control","reject-control","callback","reject-control","callback","reject-control","callback","reject-control","reject-control","reject-control","reject-control","readback"],
+        "traces": {
+          "run": {"got":{"3":{"columns":[],"rows":[]},"5":{"columns":[],"rows":[]},"7":{"columns":["id"],"rows":[[1],[2]]},"12":{"columns":["id"],"rows":[[1]]},"inner":"threw-sentinel","middle":"threw-sentinel","outer":"returned"},"read":{"columns":["id"],"rows":[[1]]}}
+        }
+      }
+    },
+    {
+      "id": "E-CHILD-COMMIT",
+      "d1": {
+        "steps": ["reject-control","reject-control","failed-batch","reject-control","failed-batch","reject-control","readback"],
+        "traces": {
+          "run": {"got":{"7":{"columns":["id"],"rows":[[1]]},"batch":{"error":"Error: D1_ERROR: UNIQUE constraint failed: t.id: SQLITE_CONSTRAINT (extended: SQLITE_CONSTRAINT_PRIMARYKEY)"}},"read":{"columns":["id"],"rows":[[1]]},"sent":[3,5,"guard"]},
+          "prefix": {"got":{"7":{"columns":["id"],"rows":[[1],[2]]},"batch":[[],[{"id":1},{"id":2}]]},"read":{"columns":["id"],"rows":[[1],[2]]},"sent":[3,5]}
+        }
+      },
+      "do": {
+        "steps": ["reject-control","reject-control","callback","reject-control","callback","reject-control","readback"],
+        "traces": {
+          "run": {"got":{"3":{"columns":[],"rows":[]},"5":{"columns":["id"],"rows":[[1],[2]]},"7":{"columns":["id"],"rows":[[1]]},"inner":"returned","outer":"threw-sentinel"},"read":{"columns":["id"],"rows":[[1]]}}
+        }
+      }
+    },
+    {
+      "id": "E-DDL-ROLLBACK",
+      "d1": {
+        "steps": ["reject-control","failed-batch","failed-batch","reject-control","readback"],
+        "traces": {
+          "run": {"got":{"5":{"columns":["id"],"rows":[[1]]},"batch":{"error":"Error: D1_ERROR: UNIQUE constraint failed: t.id: SQLITE_CONSTRAINT (extended: SQLITE_CONSTRAINT_PRIMARYKEY)"}},"read":{"columns":["id"],"rows":[[1]]},"sent":[2,3,"guard"]},
+          "success": {"got":{"5":{"columns":["id","n"],"rows":[[1,"x"]]},"batch":[[],[{"id":1,"n":"x"}]]},"read":{"columns":["id","n"],"rows":[[1,"x"]]},"sent":[2,3]}
+        }
+      },
+      "do": {
+        "steps": ["reject-control","callback","callback","reject-control","readback"],
+        "traces": {
+          "run": {"got":{"2":{"columns":[],"rows":[]},"3":{"columns":["id","n"],"rows":[[1,"x"]]},"5":{"columns":["id"],"rows":[[1]]},"outer":"threw-sentinel"},"read":{"columns":["id"],"rows":[[1]]}}
+        }
+      }
+    },
+    {
+      "id": "E-TRIGGER-ABORT",
+      "d1": {
+        "steps": ["ordinal","reject-control","failed-batch","failed-batch","unavailable","reject-control","readback"],
+        "traces": {
+          "run": {"got":{"1":{"columns":[],"rows":[]},"7":{"columns":["id"],"rows":[[1]]},"batch":{"error":"Error: D1_ERROR: blocked: SQLITE_CONSTRAINT (extended: SQLITE_CONSTRAINT_TRIGGER)"}},"read":{"columns":["id"],"rows":[[1]]},"sent":[3,4]},
+          "prefix": {"got":{"1":{"columns":[],"rows":[]},"7":{"columns":["id"],"rows":[[1],[90]]},"batch":[[],[{"id":1},{"id":90}]]},"read":{"columns":["id"],"rows":[[1],[90]]},"sent":[3,5]}
+        }
+      },
+      "do": {
+        "steps": ["ordinal","reject-control","callback","callback","callback","reject-control","readback"],
+        "traces": {
+          "run": {"got":{"1":{"columns":[],"rows":[]},"3":{"columns":[],"rows":[]},"4":{"error":"Error: blocked: SQLITE_CONSTRAINT (extended: SQLITE_CONSTRAINT_TRIGGER)"},"5":{"columns":["id"],"rows":[[1],[90]]},"7":{"columns":["id"],"rows":[[1],[90]]},"outer":"returned"},"read":{"columns":["id"],"rows":[[1],[90]]}},
+          "escape": {"got":{"1":{"columns":[],"rows":[]},"3":{"columns":[],"rows":[]},"4":{"error":"Error: blocked: SQLITE_CONSTRAINT (extended: SQLITE_CONSTRAINT_TRIGGER)"},"7":{"columns":["id"],"rows":[[1]]},"outer":{"error":"Error: blocked: SQLITE_CONSTRAINT (extended: SQLITE_CONSTRAINT_TRIGGER)"}},"read":{"columns":["id"],"rows":[[1]]}}
+        }
+      }
+    },
+    {
+      "id": "E-FK-FAIL",
+      "d1": {
+        "steps": ["ordinal","ordinal","readback"],
+        "traces": {
+          "run": {"got":{"1":{"columns":[],"rows":[]},"2":{"error":"Error: D1_ERROR: FOREIGN KEY constraint failed: SQLITE_CONSTRAINT (extended: SQLITE_CONSTRAINT_FOREIGNKEY)"},"3":{"columns":["pid"],"rows":[]}},"read":{"columns":["pid"],"rows":[]}}
+        }
+      },
+      "do": {
+        "steps": ["ordinal","ordinal","readback"],
+        "traces": {
+          "run": {"got":{"1":{"columns":[],"rows":[]},"2":{"error":"Error: FOREIGN KEY constraint failed: SQLITE_CONSTRAINT (extended: SQLITE_CONSTRAINT_FOREIGNKEY)"},"3":{"columns":["pid"],"rows":[]}},"read":{"columns":["pid"],"rows":[]}}
+        }
+      }
+    },
+    {
+      "id": "E-NOT-NULL-CHECK",
+      "d1": {
+        "steps": ["ordinal","ordinal","readback"],
+        "traces": {
+          "run": {"got":{"1":{"error":"Error: D1_ERROR: NOT NULL constraint failed: t.n: SQLITE_CONSTRAINT (extended: SQLITE_CONSTRAINT_NOTNULL)"},"2":{"error":"Error: D1_ERROR: CHECK constraint failed: n>0: SQLITE_CONSTRAINT (extended: SQLITE_CONSTRAINT_CHECK)"},"3":{"columns":["id"],"rows":[]}},"read":{"columns":["id"],"rows":[]}}
+        }
+      },
+      "do": {
+        "steps": ["ordinal","ordinal","readback"],
+        "traces": {
+          "run": {"got":{"1":{"error":"Error: NOT NULL constraint failed: t.n: SQLITE_CONSTRAINT (extended: SQLITE_CONSTRAINT_NOTNULL)"},"2":{"error":"Error: CHECK constraint failed: n>0: SQLITE_CONSTRAINT (extended: SQLITE_CONSTRAINT_CHECK)"},"3":{"columns":["id"],"rows":[]}},"read":{"columns":["id"],"rows":[]}}
+        }
+      }
+    },
+    {
+      "id": "E-STRICT-LOSS",
+      "d1": {
+        "steps": ["typed","readback"],
+        "traces": {
+          "run": {"got":{"1":{"error":"Error: D1_ERROR: cannot store REAL value in INTEGER column t.n: SQLITE_CONSTRAINT (extended: SQLITE_CONSTRAINT_DATATYPE)"},"2":{"columns":["n"],"rows":[]}},"read":{"columns":["n"],"rows":[]}}
+        }
+      },
+      "do": {
+        "steps": ["typed","readback"],
+        "traces": {
+          "run": {"got":{"1":{"error":"Error: cannot store REAL value in INTEGER column t.n: SQLITE_CONSTRAINT (extended: SQLITE_CONSTRAINT_DATATYPE)"},"2":{"columns":["n"],"rows":[]}},"read":{"columns":["n"],"rows":[]}}
+        }
+      }
+    },
+    {
+      "id": "E-STRICT-ANY",
+      "d1": {
+        "steps": ["ordinal","readback"],
+        "traces": {
+          "run": {"got":{"1":{"columns":[],"rows":[]},"2":{"columns":["n","v"],"rows":[[7,"007"]]}},"read":{"columns":["n","v"],"rows":[[7,"007"]]}}
+        }
+      },
+      "do": {
+        "steps": ["ordinal","readback"],
+        "traces": {
+          "run": {"got":{"1":{"columns":[],"rows":[]},"2":{"columns":["n","v"],"rows":[[7,"007"]]}},"read":{"columns":["n","v"],"rows":[[7,"007"]]}}
+        }
+      }
+    },
+    {
+      "id": "E-REPEAT-SLOTS",
+      "d1": {
+        "steps": ["typed"],
+        "traces": {
+          "run": {"got":{"1":{"columns":["b","a","b","literal","bytes","txt","nil","blank"],"rows":[[1.25,"9223372036854775807",1.25,"?",{"blob":"00ff"},"吴'?",null,{"blob":""}]]}},"read":{"columns":["b","a","b","literal","bytes","txt","nil","blank"],"rows":[[1.25,"9223372036854775807",1.25,"?",{"blob":"00ff"},"吴'?",null,{"blob":""}]]}}
+        }
+      },
+      "do": {
+        "steps": ["typed"],
+        "traces": {
+          "run": {"got":{"1":{"columns":["b","a","b","literal","bytes","txt","nil","blank"],"rows":[[1.25,"9223372036854775807",1.25,"?",{"blob":"00ff"},"吴'?",null,{"blob":""}]]}},"read":{"columns":["b","a","b","literal","bytes","txt","nil","blank"],"rows":[[1.25,"9223372036854775807",1.25,"?",{"blob":"00ff"},"吴'?",null,{"blob":""}]]}}
+        }
+      }
+    },
+    {
+      "id": "E-DUPLICATE-ALIASES",
+      "d1": {
+        "steps": ["ordinal"],
+        "traces": {
+          "run": {"got":{"1":{"columns":["id","id","id","id"],"rows":[[1,1,null,{"blob":"00ff"}]]},"types":{"columns":["id","id","id","id","k1","k2","k3","k4"],"rows":[[1,1,null,{"blob":"00ff"},"integer","real","null","blob"]]}},"read":{"columns":["id","id","id","id"],"rows":[[1,1,null,{"blob":"00ff"}]]}}
+        }
+      },
+      "do": {
+        "steps": ["ordinal"],
+        "traces": {
+          "run": {"got":{"1":{"columns":["id","id","id","id"],"rows":[[1,1,null,{"blob":"00ff"}]]},"types":{"columns":["id","id","id","id","k1","k2","k3","k4"],"rows":[[1,1,null,{"blob":"00ff"},"integer","real","null","blob"]]}},"read":{"columns":["id","id","id","id"],"rows":[[1,1,null,{"blob":"00ff"}]]}}
+        }
+      }
+    },
+    {
+      "id": "E-EMPTY-ALIASES",
+      "d1": {
+        "steps": ["ordinal"],
+        "traces": {
+          "run": {"got":{"1":{"columns":["x","x"],"rows":[]}},"read":{"columns":["x","x"],"rows":[]}}
+        }
+      },
+      "do": {
+        "steps": ["ordinal"],
+        "traces": {
+          "run": {"got":{"1":{"columns":["x","x"],"rows":[]}},"read":{"columns":["x","x"],"rows":[]}}
+        }
+      }
+    },
+    {
+      "id": "E-GROUPING-NULL",
+      "d1": {
+        "steps": ["ordinal"],
+        "traces": {
+          "run": {"got":{"1":{"columns":["k","rolled","n"],"rows":[[null,0,2],[10,0,2],[20,0,1],[null,1,5]]}},"read":{"columns":["k","rolled","n"],"rows":[[null,0,2],[10,0,2],[20,0,1],[null,1,5]]}}
+        }
+      },
+      "do": {
+        "steps": ["ordinal"],
+        "traces": {
+          "run": {"got":{"1":{"columns":["k","rolled","n"],"rows":[[null,0,2],[10,0,2],[20,0,1],[null,1,5]]}},"read":{"columns":["k","rolled","n"],"rows":[[null,0,2],[10,0,2],[20,0,1],[null,1,5]]}}
+        }
+      }
+    },
+    {
+      "id": "E-SEEK-NULL-LAST",
+      "d1": {
+        "steps": ["typed"],
+        "traces": {
+          "run": {"got":{"1":{"columns":["id","k"],"rows":[[3,10],[4,20],[1,null]]}},"read":{"columns":["id","k"],"rows":[[3,10],[4,20],[1,null]]}}
+        }
+      },
+      "do": {
+        "steps": ["typed"],
+        "traces": {
+          "run": {"got":{"1":{"columns":["id","k"],"rows":[[3,10],[4,20],[1,null]]}},"read":{"columns":["id","k"],"rows":[[3,10],[4,20],[1,null]]}}
+        }
+      }
+    },
+    {
+      "id": "E-SEEK-BEFORE",
+      "d1": {
+        "steps": ["typed"],
+        "traces": {
+          "run": {"got":{"1":{"columns":["id","k"],"rows":[[4,20],[1,null]]}},"read":{"columns":["id","k"],"rows":[[4,20],[1,null]]}}
+        }
+      },
+      "do": {
+        "steps": ["typed"],
+        "traces": {
+          "run": {"got":{"1":{"columns":["id","k"],"rows":[[4,20],[1,null]]}},"read":{"columns":["id","k"],"rows":[[4,20],[1,null]]}}
+        }
+      }
+    },
+    {
+      "id": "E-EMPTY-FILTER",
+      "d1": {
+        "steps": ["ordinal"],
+        "traces": {
+          "run": {"got":{"1":{"columns":["n","total","known"],"rows":[[0,null,3]]}},"read":{"columns":["n","total","known"],"rows":[[0,null,3]]}}
+        }
+      },
+      "do": {
+        "steps": ["ordinal"],
+        "traces": {
+          "run": {"got":{"1":{"columns":["n","total","known"],"rows":[[0,null,3]]}},"read":{"columns":["n","total","known"],"rows":[[0,null,3]]}}
+        }
+      }
+    },
+    {
+      "id": "E-TIES-BOUNDARY",
+      "d1": {
+        "steps": ["typed"],
+        "traces": {
+          "run": {"got":{"1":{"columns":["id","k"],"rows":[[2,10],[3,10]]}},"read":{"columns":["id","k"],"rows":[[2,10],[3,10]]}}
+        }
+      },
+      "do": {
+        "steps": ["typed"],
+        "traces": {
+          "run": {"got":{"1":{"columns":["id","k"],"rows":[[2,10],[3,10]]}},"read":{"columns":["id","k"],"rows":[[2,10],[3,10]]}}
+        }
+      }
+    },
+    {
+      "id": "E-WINDOW-PEERS",
+      "d1": {
+        "steps": ["ordinal"],
+        "traces": {
+          "run": {"got":{"1":{"columns":["id","peers","prefix"],"rows":[[1,null,null],[2,20,10],[3,20,20],[4,40,40],[5,null,null]]}},"read":{"columns":["id","peers","prefix"],"rows":[[1,null,null],[2,20,10],[3,20,20],[4,40,40],[5,null,null]]}}
+        }
+      },
+      "do": {
+        "steps": ["ordinal"],
+        "traces": {
+          "run": {"got":{"1":{"columns":["id","peers","prefix"],"rows":[[1,null,null],[2,20,10],[3,20,20],[4,40,40],[5,null,null]]}},"read":{"columns":["id","peers","prefix"],"rows":[[1,null,null],[2,20,10],[3,20,20],[4,40,40],[5,null,null]]}}
+        }
+      }
+    },
+    {
+      "id": "E-BAG-NULL",
+      "d1": {
+        "steps": ["ordinal"],
+        "traces": {
+          "run": {"got":{"1":{"columns":["k"],"rows":[[null],[10],[20]]}},"read":{"columns":["k"],"rows":[[null],[10],[20]]}}
+        }
+      },
+      "do": {
+        "steps": ["ordinal"],
+        "traces": {
+          "run": {"got":{"1":{"columns":["k"],"rows":[[null],[10],[20]]}},"read":{"columns":["k"],"rows":[[null],[10],[20]]}}
+        }
+      }
+    },
+    {
+      "id": "E-SKIPPED-RETURNING",
+      "d1": {
+        "steps": ["batch","batch","readback"],
+        "traces": {
+          "run": {"got":{"3":{"columns":["id","n"],"rows":[[1,"one"],[2,"two"]]},"batch":[[],[{"n":0}]]},"read":{"columns":["id","n"],"rows":[[1,"one"],[2,"two"]]},"sent":[1,2]},
+          "raw": {"got":{"1":{"columns":["id","n"],"rows":[]},"3":{"columns":["id","n"],"rows":[[1,"one"],[2,"two"]]}},"read":{"columns":["id","n"],"rows":[[1,"one"],[2,"two"]]}}
+        }
+      },
+      "do": {
+        "steps": ["ordinal","ordinal","readback"],
+        "traces": {
+          "run": {"got":{"1":{"columns":["id","n"],"rows":[]},"2":{"columns":["n"],"rows":[[0]]},"3":{"columns":["id","n"],"rows":[[1,"one"],[2,"two"]]}},"read":{"columns":["id","n"],"rows":[[1,"one"],[2,"two"]]}}
+        }
+      }
+    },
+    {
+      "id": "E-DELETE-CASCADE",
+      "d1": {
+        "steps": ["ordinal","ordinal","batch","batch","readback"],
+        "traces": {
+          "run": {"got":{"1":{"columns":[],"rows":[]},"2":{"columns":[],"rows":[]},"5":{"columns":["id"],"rows":[]},"batch":[[{"id":1}],[{"direct":1,"remaining":0}]]},"read":{"columns":["id"],"rows":[]},"sent":[3,4]}
+        }
+      },
+      "do": {
+        "steps": ["ordinal","ordinal","ordinal","ordinal","readback"],
+        "traces": {
+          "run": {"got":{"1":{"columns":[],"rows":[]},"2":{"columns":[],"rows":[]},"3":{"columns":["id"],"rows":[[1]]},"4":{"columns":["direct","remaining"],"rows":[[1,0]]},"5":{"columns":["id"],"rows":[]}},"read":{"columns":["id"],"rows":[]}}
+        }
+      }
+    }
+  ]
+}

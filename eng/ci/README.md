@@ -1,0 +1,21 @@
+# Document CI
+
+Run from the repository root with Python 3.11+ and Git. All checks use the standard library. The optional compatibility flag `--install-dependencies` currently installs nothing.
+
+```sh
+python3 eng/ci/run.py --all
+python3 eng/ci/run.py --event pull_request --base origin/sqlite --head HEAD --list --json
+python3 eng/ci/run.py --event push --base HEAD^ --head HEAD
+```
+
+[registry.py](registry.py) associates paths with types and affected checks. [run.py](run.py) follows those dependencies and runs each selected command once in parallel. Unreferenced prose can select no content checks. Active documents select their consumers. Unknown added paths fail. Changes to the workflow or Python CI run the whole set including temporary Git, damage, concurrency and final-verdict tests. Stage new paths before `--all` to include them in the registration audit.
+
+The graph check validates the schema, dual dependencies, task ownership, contract and feature bindings, acceptance links, handoff and case references. The vectors check executes the independent SQL controls in fresh in-memory databases with SQLite 3.45+ and JSON. The edges check verifies 32 multi-step scenarios with extended errors, column identities, read-back and transaction state. Both select graph validation. The graph binds each case and review queue to a packet. Its behavior digest hashes lexically sorted UTF-8 records `packet TAB full behavior-table row LF`. The cross-repository check also matches the text to the pinned feature catalog and queue digests. To verify immutable Design objects from an existing checkout use `python3 eng/ci/graph.py --design ../Design`. Add `--kx ../Kx` after fetching `origin/sqlite` to compare the Kx baseline, SDK and NUKE targets via Git. No live sibling repository or .NET SDK is needed for ordinary document CI.
+
+Use [dispatch.py](dispatch.py) with the [verified ledger](../../docs/sqlite/README.md#verify-a-dispatch) to check a parallel assignment offline. It reuses the graph check and distinguishes start prerequisites from pending acceptance inputs. No ledger is committed here.
+
+[matrix.py](matrix.py) joins the [117-row matrix](../../docs/sqlite/acceptance/local-matrix.tsv) with all packet inputs, hosted state positions, direct case references, guide outcomes and timing distributions. It checks recorded facts offline. To inspect one packet against pinned Git objects run `python3 eng/ci/matrix.py --design ../Design --packet SQ-CORE`. [compositions.py](compositions.py) independently recomputes the fixed descriptors and row expectations and replays the control, deliberate fault and clean rerun on SQLite. Neither command requires a Worker installation for document CI. The packaged Worker remains mandatory in Kx.
+
+The [workflow](../../.github/workflows/ci.yml) checks out the actual event head. PRs use the merge base. Pushes use the complete before/after range, including an empty tree on branch creation. NUL-separated Git paths with rename detection disabled preserve deleted and added names. Missing endpoints and shallow merge bases use bounded fetches. A final job always evaluates [verification.py](verification.py). Only one successful documents result passes. `CI / Verification` identifies PRs and `Branch verification` identifies pushes. The workflow publishes checks. No repository ruleset change is implied.
+
+The workflow, dispatcher, verification and parts of the registry and self-tests adapt the MIT-licensed [Korda-Plan CI](https://github.com/IzuLoom/Korda-Plan/tree/f46dc25615da8278c73e3d9b2cf6c126688272d8/eng/ci) and [Korda-Design CI](https://github.com/IzuLoom/Korda-Design/tree/07c7798234b10a14c1d8bace16970843af16d057/eng/ci). See the [original license](LICENSE).
