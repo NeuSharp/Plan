@@ -3,19 +3,19 @@
   "repository": "NeuSharp/Design",
   "branch": "sqlite",
   "state": "candidate",
-  "commit": "27e69111ccb108d48d5b69e37b7b8e5b9f190861",
+  "commit": "2fcb1e64213602c7bb4c759c9892acbbdc5a6be0",
   "contracts": [
     {
       "id": "ARCH",
-      "revision": 5,
+      "revision": 6,
       "path": "docs/sqlite/contracts/architecture.md",
-      "sha256": "01a1caa03a0b61a55e4604f1a789ad90f2e1b2e6ba5958d22f2b4bad3f249098"
+      "sha256": "4c55745019768502735d7b1d059af2fe5f73311d131e2090ea3be399fdc23e79"
     },
     {
       "id": "NUKE",
-      "revision": 2,
+      "revision": 3,
       "path": "docs/sqlite/contracts/nuke.md",
-      "sha256": "8bd217da75e40a26de75efb8b4ac8c3fdfe4d5617ac44ba178783ac08b9fcfe3"
+      "sha256": "da7d8a659fc6de35613d5cb3e987f46b153685a569ae9918cd3d07761db9486d"
     },
     {
       "id": "API",
@@ -73,15 +73,15 @@
     },
     {
       "id": "CF",
-      "revision": 5,
+      "revision": 6,
       "path": "docs/sqlite/runtime/cloudflare.md",
-      "sha256": "a201c63201b97813e09b192c10d6f8aa2d00f871d6a1b2c290acefd938899aa9"
+      "sha256": "bdb239fa668996130649ad0761bdfdda1bf8c6293531ca429849e7f4fe07abdf"
     },
     {
       "id": "TX",
-      "revision": 3,
+      "revision": 4,
       "path": "docs/sqlite/runtime/transactions.md",
-      "sha256": "b484f0b0d4cbecf5231bb51ecc96b547d6f9e169faecece41827cd1135f877e4"
+      "sha256": "cf4415b8cc11ba87658701496c5adde93d37e7a6dcd2071c38bf846e284acac9"
     },
     {
       "id": "SCOPE",
@@ -91,15 +91,21 @@
     },
     {
       "id": "VERIFY",
-      "revision": 2,
+      "revision": 3,
       "path": "docs/sqlite/contracts/local-verification.md",
-      "sha256": "45b21f3bb155673211da1457b7e610bbb362196eb0e5a4aee95527cd0f78d782"
+      "sha256": "afdbac6c0c2b01423a75fd74a4381becc2815bdf6a73bc1e4b7a306a80567576"
     },
     {
       "id": "QUAL",
       "revision": 1,
       "path": "docs/sqlite/contracts/qualifications.md",
       "sha256": "0850524b5a88c5924ebb10a7d51ee68751fc3305269b9734803e30c18a77d798"
+    },
+    {
+      "id": "UPGRADE",
+      "revision": 1,
+      "path": "docs/sqlite/runtime/upgrades.md",
+      "sha256": "eca7cc2b2e778be4ed6d66ef98e1cff64e8c2a0639e2564b79a403096cda31dc"
     }
   ],
   "catalogs": [
@@ -137,16 +143,21 @@
       "path": "docs/sqlite/contracts/projects.tsv",
       "rows": 7,
       "sha256": "24e28cb9162a3dff65d156cc31f113e16f0ff923d8f068133c6fc15cf54f8b0d"
+    },
+    {
+      "path": "docs/sqlite/contracts/upgrades.tsv",
+      "rows": 10,
+      "sha256": "be52cc30e67d9b544cbc0df936a3bd51a01051ca2800f1e044c037a7a5870617"
     }
   ],
   "files": [
     {
       "path": "docs/sqlite/contracts/index.json",
-      "sha256": "18b85652cbcfb91d602a9507ee0d075a0fc31d03ee768b8e73ab088defd9d20a"
+      "sha256": "10f2e9b1969521964828a266d94d613565abb71c7339ca03874f90f506262d4c"
     },
     {
       "path": "docs/sqlite/README.md",
-      "sha256": "cb7bf3b693be15ab31f9e330d83f17ccd56426e600d6a78aa9f20657004069a0"
+      "sha256": "b5def8fc637b61160a5979951a784f911bb9fae5d20edb89e0179b2e30672fbb"
     },
     {
       "path": "eng/surface/inventory.py",

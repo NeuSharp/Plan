@@ -148,7 +148,7 @@ table instances. On the Java side, pin a jOOQ generator forced type of
 `BIGINT` for this fixture's `user.id` and assert the resulting field
 type is `Long` before compiling the call. SQLite's declared `INTEGER`
 can otherwise produce a 32-bit Java field, as measured in the
-[pinned generator experiment](https://github.com/NeuSharp/Design/blob/27e69111ccb108d48d5b69e37b7b8e5b9f190861/docs/sqlite/api/codegen.md).
+[pinned generator experiment](https://github.com/NeuSharp/Design/blob/2fcb1e64213602c7bb4c759c9892acbbdc5a6be0/docs/sqlite/api/codegen.md).
 Keep the default generator as a separate regression control. Here is
 the complete input for this case.
 

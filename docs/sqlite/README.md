@@ -1,12 +1,12 @@
 # Kx.Sqlite implementation runbook
 
-Start with the [evidence ledger](../../ledger/evidence/sqlite/handoff.md), the [pinned Design chapters](https://github.com/NeuSharp/Design/tree/27e69111ccb108d48d5b69e37b7b8e5b9f190861/docs/sqlite) and [product CI](product-ci.md). This batch plans the product. Commands inside packets describe the Kx code and test runner to build. Commands below against Plan already run.
+Start with the [evidence ledger](../../ledger/evidence/sqlite/handoff.md), the [pinned Design chapters](https://github.com/NeuSharp/Design/tree/2fcb1e64213602c7bb4c759c9892acbbdc5a6be0/docs/sqlite) and [product CI](product-ci.md). This batch plans the product. Commands inside packets describe the Kx code and test runner to build. Commands below against Plan already run.
 
 Read [local execution and optimization](acceptance/local.md) before dispatch. All local fixtures and decisions apply now. Deployed service measurements belong to a later phase.
 
 ## Boundary for this batch
 
-[The seven-project contract](https://github.com/NeuSharp/Design/blob/27e69111ccb108d48d5b69e37b7b8e5b9f190861/docs/sqlite/contracts/projects.tsv) keeps the two platform packages independent of SQL. Only the application joins the SQL executor to the concrete runtime. The [binding specification](https://github.com/NeuSharp/Design/blob/27e69111ccb108d48d5b69e37b7b8e5b9f190861/docs/sqlite/runtime/cloudflare.md#binding-contracts) defines the handoff. Start with local SQLite, D1 and Durable Object SQLite only. Defer WebSocket and SignalR work until the Java implementation matures. A transport feasibility note grants no implementation scope.
+[The seven-project contract](https://github.com/NeuSharp/Design/blob/2fcb1e64213602c7bb4c759c9892acbbdc5a6be0/docs/sqlite/contracts/projects.tsv) keeps the two platform packages independent of SQL. Only the application joins the SQL executor to the concrete runtime. The [binding specification](https://github.com/NeuSharp/Design/blob/2fcb1e64213602c7bb4c759c9892acbbdc5a6be0/docs/sqlite/runtime/cloudflare.md#binding-contracts) defines the handoff. Start with local SQLite, D1 and Durable Object SQLite only. Defer WebSocket and SignalR work until the Java implementation matures. A transport feasibility note grants no implementation scope.
 
 The [portable proof](product-ci.md#portable-proof) uses only the six managed projects and five portable packages. Full verification also requires the separate SharpFlare package, source probes and the installed Worker. A future compiler change must pass the same SQL cases without changing the consumer.
 
@@ -32,7 +32,7 @@ Check [design-inputs.json](design-inputs.json) for the complete pin, revision, S
 
 ### Read the build contract before the first code change
 
-Read [Kx AGENTS.md](https://github.com/NeuSharp/Kx/blob/cc7271ba1f76bded94879bd1c0ef5a6f3ae78ac8/AGENTS.md), the [Design NUKE contract](https://github.com/NeuSharp/Design/blob/27e69111ccb108d48d5b69e37b7b8e5b9f190861/docs/sqlite/contracts/nuke.md) and [product CI](product-ci.md). Use the current `origin/sqlite` instructions and compare them to the reviewed revision. The optional `--kx` check verifies baseline ancestry, SDK, NUKE package, existing targets and the required check name by reading Git objects. It never executes Kx.
+Read [Kx AGENTS.md](https://github.com/NeuSharp/Kx/blob/cc7271ba1f76bded94879bd1c0ef5a6f3ae78ac8/AGENTS.md), the [Design NUKE contract](https://github.com/NeuSharp/Design/blob/2fcb1e64213602c7bb4c759c9892acbbdc5a6be0/docs/sqlite/contracts/nuke.md) and [product CI](product-ci.md). Use the current `origin/sqlite` instructions and compare them to the reviewed revision. The optional `--kx` check verifies baseline ancestry, SDK, NUKE package, existing targets and the required check name by reading Git objects. It never executes Kx.
 
 | Where to run | Existing command | What it verifies |
 | --- | --- | --- |
@@ -42,6 +42,34 @@ Read [Kx AGENTS.md](https://github.com/NeuSharp/Kx/blob/cc7271ba1f76bded94879bd1
 | Kx | `dotnet run --project eng/Kx.Build -- Verify` | Existing C# build host, tests and applicable package rehearsals. |
 
 **Every packet's Exit command refers to future work in Kx.** SQ-CI adds `VerifySqlite` to that same host. Keep the C# adapters, self-tests and expected artifacts under the owner's write scopes. Do not add an alternative product runner. Use the configured SDK and central package management. Preserve the default `Verify`, project discovery through MSBuild, PR title scopes, downstream checks, Markdown-only behavior and isolated Git snapshots. Shared integration goes through a task branch and an English `[all]` PR to `sqlite`. Do not route a candidate to the release workflow.
+
+### Verify a dispatch
+
+Run the checks above first. For an offline Plan and Design bundle, use the verified bundle objects in place of the Design fetch. Fetch and inspect the real Kx base before integration. A frozen handoff describes the research revision. It never certifies progress on later product branches.
+
+Start with an empty ledger only for the first assignment. Otherwise reconstruct it from verified packet reports or check a supplied ledger. Keep it outside all three trees. If no record is available, do not infer acceptance from the position of a packet in a group. From the Plan root run the first command for initial work. Use the second example only after SQ-BUILD has been accepted.
+
+```sh
+python3 eng/ci/dispatch.py --packet SQ-BUILD --packet SQ-CI --packet SQ-SURFACE --packet SQ-ORACLE
+python3 eng/ci/dispatch.py --state "$WORK/tmp/accepted.json" --packet SQ-CORE --packet SQ-PORTS
+```
+
+Use exactly two JSON keys, `design` equal to the full Design SHA in [design-inputs.json](design-inputs.json) and `accepted` containing all accepted tasks including prerequisites. Each array element has exactly these fields.
+
+| Field | Verified source |
+| --- | --- |
+| `id` | The unique packet ID and its actual Exit report. |
+| `commit` | Full lowercase 40-digit Kx Git object ID of the accepted producer revision. Require the necessary input commits in the receiving branch with `git merge-base --is-ancestor`. |
+| `pr`, `run` | Positive integer Kx PR and Actions run IDs. Check the PR targets sqlite, successful required jobs, source head, tested merge tree and artifact manifest. Distinguish the tested revision from a later squash. Revalidate changed trees. |
+| `evidence` | Lowercase SHA-256 of the downloaded packet verdict file. Verify its inputs and linked artifact bytes. A green status alone is insufficient. |
+
+The script checks shape, pin, duplicate IDs and dependency closure offline. It does not authenticate a report, grant permission or accept a task. Exclude stale entries and their dependents. Repeat `--packet` for starts only. One blocked member fails the batch. Recheck each separately and proceed with independent work. A packet in the same request cannot supply a completed prerequisite. Recheck the ledger before sign-off.
+
+### Combine the first build and CI changes
+
+SQ-CI integrates the first runnable branch from one agreed Kx base. If working separately, SQ-BUILD stages only its listed paths, checks new files and runs `git diff --cached --check` then `git diff --cached --binary --full-index --no-color --no-ext-diff HEAD -- > "$WORK/tmp/SQ-BUILD.patch"`. Transfer the patch, base, path list, SHA-256 and test notes through an authorized handoff. SQ-CI checks base, digest, content and exclusive paths including `git apply --stat`. Run `git apply --check --index` then `git apply --index` with the verified patch path. Preserve both authors' work on drift and regenerate against a common base. Never disable hooks or publish a partial bootstrap.
+
+Stage all combined inputs and run the [bootstrap](product-ci.md#bootstrap-and-test-discovery), both packet exits and the isolated source check. Follow normal tooling and full verification, then verify the actual CI jobs on the joint PR. Record SQ-BUILD first and SQ-CI second, each with its own report. A patch or local rehearsal alone cannot establish either acceptance.
 
 ## 2. Start independent work
 

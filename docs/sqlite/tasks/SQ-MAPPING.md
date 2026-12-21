@@ -1,6 +1,6 @@
 # SQ-MAPPING · Map results and implement record lifecycle operations
 
-Design commit `27e69111ccb108d48d5b69e37b7b8e5b9f190861`
+Design commit `2fcb1e64213602c7bb4c759c9892acbbdc5a6be0`
 
 Start dependencies `SQ-API`
 
@@ -8,12 +8,12 @@ Additional acceptance dependencies `SQ-DML, SQ-LOCAL, SQ-MODEL`
 
 ## Inputs
 
-- [MAP revision 3](https://github.com/NeuSharp/Design/blob/27e69111ccb108d48d5b69e37b7b8e5b9f190861/docs/sqlite/api/mapping.md)
-- [API revision 3](https://github.com/NeuSharp/Design/blob/27e69111ccb108d48d5b69e37b7b8e5b9f190861/docs/sqlite/api/csharp.md)
-- [TX revision 3](https://github.com/NeuSharp/Design/blob/27e69111ccb108d48d5b69e37b7b8e5b9f190861/docs/sqlite/runtime/transactions.md)
-- [NUKE revision 2](https://github.com/NeuSharp/Design/blob/27e69111ccb108d48d5b69e37b7b8e5b9f190861/docs/sqlite/contracts/nuke.md)
-- [VERIFY revision 2](https://github.com/NeuSharp/Design/blob/27e69111ccb108d48d5b69e37b7b8e5b9f190861/docs/sqlite/contracts/local-verification.md)
-- [QUAL revision 1](https://github.com/NeuSharp/Design/blob/27e69111ccb108d48d5b69e37b7b8e5b9f190861/docs/sqlite/contracts/qualifications.md)
+- [MAP revision 3](https://github.com/NeuSharp/Design/blob/2fcb1e64213602c7bb4c759c9892acbbdc5a6be0/docs/sqlite/api/mapping.md)
+- [API revision 3](https://github.com/NeuSharp/Design/blob/2fcb1e64213602c7bb4c759c9892acbbdc5a6be0/docs/sqlite/api/csharp.md)
+- [TX revision 4](https://github.com/NeuSharp/Design/blob/2fcb1e64213602c7bb4c759c9892acbbdc5a6be0/docs/sqlite/runtime/transactions.md)
+- [NUKE revision 3](https://github.com/NeuSharp/Design/blob/2fcb1e64213602c7bb4c759c9892acbbdc5a6be0/docs/sqlite/contracts/nuke.md)
+- [VERIFY revision 3](https://github.com/NeuSharp/Design/blob/2fcb1e64213602c7bb4c759c9892acbbdc5a6be0/docs/sqlite/contracts/local-verification.md)
+- [QUAL revision 1](https://github.com/NeuSharp/Design/blob/2fcb1e64213602c7bb4c759c9892acbbdc5a6be0/docs/sqlite/contracts/qualifications.md)
 
 Read the [execution rules](../README.md) and [product CI contract](../product-ci.md). Apply [consumer](../acceptance/consumer.md) and [oracle](../acceptance/oracle.md).
 
@@ -45,6 +45,8 @@ Cross-check every terminal on zero, one and two rows before trying a safe bound.
 2. Provide terminal cardinality variants, grouping, maps, lazy and async disposal, client conversions, active records, store/refresh/delete and optimistic updates. Do not treat trigger-inclusive counts as matching multiple logical records.
 3. Exercise duplicate labels, empty results, one NULL cell, excess rows, singular and duplicate keys, nested NULL versus empty list, stale versions and cancelled reads. Distinguish mapper failure inside an owned transaction from a failure after confirmed autocommit. Re-read effects using a separate handle.
 4. Run the cursor, duplicate-name, missing row, converter, record lifecycle and optimistic conflict fixtures from the [consumer protocol](../acceptance/consumer.md). Check any failed mutation leaves original and changed fields in the promised state.
+
+Replay SQ-MODEL guard traces on actual SQ-DML mutations. Replay SQ-SELECT shapes and SQ-DML inputs with real records and hand-written readers implementing the mapper contract. Inject the mapping failure under SQ-LOCAL primitives before SQ-TX repeats it through public callbacks. Use a buffered executor double for D1 delivery semantics and pass the same case to SQ-WORKER for actual D1 verification.
 
 ## Required behavior
 

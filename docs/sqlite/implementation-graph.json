@@ -11,8 +11,8 @@
     "project": "eng/Kx.Build",
     "suite_target": "VerifySqlite"
   },
-  "design_commit": "27e69111ccb108d48d5b69e37b7b8e5b9f190861",
-  "inputs_sha256": "26b96a31aed9bbc30065a9233d8743d30076ffb242cfd8849ce254ce65f3b939",
+  "design_commit": "2fcb1e64213602c7bb4c759c9892acbbdc5a6be0",
+  "inputs_sha256": "1b6b64850693ea10b089980ecff88e26baf66752829221274848465b67cd4bcf",
   "nodes": [
     {
       "id": "SQ-BUILD",
@@ -27,7 +27,8 @@
         "GEN",
         "NUKE",
         "VERIFY",
-        "QUAL"
+        "QUAL",
+        "UPGRADE"
       ],
       "features": [],
       "vectors": [],
@@ -79,7 +80,8 @@
         "SCOPE",
         "NUKE",
         "VERIFY",
-        "QUAL"
+        "QUAL",
+        "UPGRADE"
       ],
       "features": [],
       "vectors": [],
@@ -286,7 +288,8 @@
         "TX",
         "NUKE",
         "VERIFY",
-        "QUAL"
+        "QUAL",
+        "UPGRADE"
       ],
       "features": [],
       "vectors": [],
@@ -320,7 +323,8 @@
         "ARCH",
         "NUKE",
         "VERIFY",
-        "QUAL"
+        "QUAL",
+        "UPGRADE"
       ],
       "features": [
         "transport",
@@ -492,7 +496,8 @@
         "MAP",
         "NUKE",
         "VERIFY",
-        "QUAL"
+        "QUAL",
+        "UPGRADE"
       ],
       "features": [
         "d1",
@@ -532,7 +537,8 @@
         "MAP",
         "NUKE",
         "VERIFY",
-        "QUAL"
+        "QUAL",
+        "UPGRADE"
       ],
       "features": [
         "durable",
@@ -1093,7 +1099,8 @@
         "LOCAL",
         "NUKE",
         "VERIFY",
-        "QUAL"
+        "QUAL",
+        "UPGRADE"
       ],
       "features": [],
       "vectors": [],
@@ -1137,7 +1144,8 @@
         "MAP",
         "NUKE",
         "VERIFY",
-        "QUAL"
+        "QUAL",
+        "UPGRADE"
       ],
       "features": [],
       "vectors": [],
@@ -1175,7 +1183,8 @@
         "LOCAL",
         "NUKE",
         "VERIFY",
-        "QUAL"
+        "QUAL",
+        "UPGRADE"
       ],
       "features": [],
       "vectors": [],
@@ -1271,7 +1280,8 @@
         "SERV",
         "NUKE",
         "VERIFY",
-        "QUAL"
+        "QUAL",
+        "UPGRADE"
       ],
       "features": [],
       "vectors": [],

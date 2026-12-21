@@ -1,6 +1,6 @@
 # SQ-WORKER · Exercise both Cloudflare bindings through the packaged AOT Worker
 
-Design commit `27e69111ccb108d48d5b69e37b7b8e5b9f190861`
+Design commit `2fcb1e64213602c7bb4c759c9892acbbdc5a6be0`
 
 Start dependencies `SQ-BRIDGE, SQ-ORACLE`
 
@@ -8,13 +8,14 @@ Additional acceptance dependencies `SQ-D1, SQ-DO, SQ-TX, SQ-GEN, SQ-SELECT, SQ-P
 
 ## Inputs
 
-- [CF revision 5](https://github.com/NeuSharp/Design/blob/27e69111ccb108d48d5b69e37b7b8e5b9f190861/docs/sqlite/runtime/cloudflare.md)
-- [TX revision 3](https://github.com/NeuSharp/Design/blob/27e69111ccb108d48d5b69e37b7b8e5b9f190861/docs/sqlite/runtime/transactions.md)
-- [GEN revision 3](https://github.com/NeuSharp/Design/blob/27e69111ccb108d48d5b69e37b7b8e5b9f190861/docs/sqlite/api/codegen.md)
-- [MAP revision 3](https://github.com/NeuSharp/Design/blob/27e69111ccb108d48d5b69e37b7b8e5b9f190861/docs/sqlite/api/mapping.md)
-- [NUKE revision 2](https://github.com/NeuSharp/Design/blob/27e69111ccb108d48d5b69e37b7b8e5b9f190861/docs/sqlite/contracts/nuke.md)
-- [VERIFY revision 2](https://github.com/NeuSharp/Design/blob/27e69111ccb108d48d5b69e37b7b8e5b9f190861/docs/sqlite/contracts/local-verification.md)
-- [QUAL revision 1](https://github.com/NeuSharp/Design/blob/27e69111ccb108d48d5b69e37b7b8e5b9f190861/docs/sqlite/contracts/qualifications.md)
+- [CF revision 6](https://github.com/NeuSharp/Design/blob/2fcb1e64213602c7bb4c759c9892acbbdc5a6be0/docs/sqlite/runtime/cloudflare.md)
+- [TX revision 4](https://github.com/NeuSharp/Design/blob/2fcb1e64213602c7bb4c759c9892acbbdc5a6be0/docs/sqlite/runtime/transactions.md)
+- [GEN revision 3](https://github.com/NeuSharp/Design/blob/2fcb1e64213602c7bb4c759c9892acbbdc5a6be0/docs/sqlite/api/codegen.md)
+- [MAP revision 3](https://github.com/NeuSharp/Design/blob/2fcb1e64213602c7bb4c759c9892acbbdc5a6be0/docs/sqlite/api/mapping.md)
+- [NUKE revision 3](https://github.com/NeuSharp/Design/blob/2fcb1e64213602c7bb4c759c9892acbbdc5a6be0/docs/sqlite/contracts/nuke.md)
+- [VERIFY revision 3](https://github.com/NeuSharp/Design/blob/2fcb1e64213602c7bb4c759c9892acbbdc5a6be0/docs/sqlite/contracts/local-verification.md)
+- [QUAL revision 1](https://github.com/NeuSharp/Design/blob/2fcb1e64213602c7bb4c759c9892acbbdc5a6be0/docs/sqlite/contracts/qualifications.md)
+- [UPGRADE revision 1](https://github.com/NeuSharp/Design/blob/2fcb1e64213602c7bb4c759c9892acbbdc5a6be0/docs/sqlite/runtime/upgrades.md)
 
 Read the [execution rules](../README.md) and [product CI contract](../product-ci.md). Apply [wrangler](../acceptance/wrangler.md).
 
@@ -30,6 +31,8 @@ Read the [execution rules](../README.md) and [product CI contract](../product-ci
 
 ## Local controls
 
+Run the [`U09`](../acceptance/local.md#host-upgrade-evidence) baseline and fault controls. Reserve the replacement column for an actual host trial.
+
 From Plan print the frozen work for this packet. Apply the [local protocol](../acceptance/local.md) and stage `tests/sqlite/corpus/SQ-WORKER/local-controls.json` in Kx. This read-only command verifies inputs. The Exit command separately tests the implementation.
 
 ```sh
@@ -43,8 +46,8 @@ Replay all raw controls and typed equivalents on each binding. Join trajectories
 ## Implementation sequence
 
 1. Register the `wrangler` suite in `eng/Kx.Build/Sqlite/Suites/worker/`. Reuse SQ-BRIDGE's Wrangler supervisor and HTTP helpers. Stage `tests/sqlite/worker/Worker.csproj.in` as `Worker.csproj` outside Kx. Restore the reviewed host lock and the [four Worker libraries](../acceptance/wrangler.md#build-one-immutable-worker) from the same six-package candidate. Verify a single transitive `Kx.Cloudflare.Abstractions` identity and guest asset selection in `Kx.Cloudflare.SharpFlare`.
-2. Wire `SharpFlareBindings` to `CloudflareContexts` only at the [Worker entry points](../acceptance/wrangler.md#compose-the-worker). Map each route to a compiled C# delegate and corpus case. Build once in Release with SharpFlare. Keep query construction, mapping and SQL tests identical to the portable sources for the shared cases.
-3. Use the pinned Node runtime for the installed Wrangler CLI. Start local D1 and the SQLite-backed object class with its migration. Verify readiness against the build, schema and launch identity. Execute the shared corpus through C# query construction, both host matrices and all applicable transaction, session, cursor and precision cases. Use fresh state per shard, stable object IDs within cases and independent reads across restart. Keep JS-only controls separate.
+2. Wire `SharpFlareBindings` to `CloudflareContexts` only at the [Worker entry points](../acceptance/wrangler.md#compose-the-worker). Map each route to a compiled C# delegate and corpus case. Build once in Release with SharpFlare. Prove the evaluated JsModule guest with the SDK outputs and ordered target trace, even with `OutputType=Library`. Keep query construction, mapping and SQL tests identical to the portable sources for the shared cases.
+3. Use the pinned Node runtime for the installed Wrangler CLI. Start local D1 and the SQLite-backed object class with its migration. Verify readiness against the build, schema and launch identity. Execute the shared corpus through C# query construction, both host matrices and all applicable transaction, session, cursor and precision cases. Use fresh state per shard, stable object IDs within cases and independent reads across restart. For W05 verify the fixture's awaited same-object read inside the C# callback. For W10 replay [P06 variants a–f](SQ-PORTS.md#required-traces) with separate actual and injected observations, SQL outcomes, dispatch counts and independent readbacks. Keep JS-only controls separate.
 4. Test the adapter under `eng/Kx.Build.Tests/Sqlite/worker/` and managed assertions under `tests/Kx.Sqlite.Tests/Worker/`. Put host-only code in the staged guest. Test a broken route, skipped database, stale build, missing Wasm, incompatible bridge, mixed abstraction versions, incorrect compatibility date and failed SQL. Exercise cancellation and timeout. Stop every owned server and child process and remove disposable state on any outcome. Return the full case and evidence set to the NUKE runner.
 
 ## Exit

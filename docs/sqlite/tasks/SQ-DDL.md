@@ -1,6 +1,6 @@
 # SQ-DDL · Implement SQLite schema, maintenance and extension statements
 
-Design commit `27e69111ccb108d48d5b69e37b7b8e5b9f190861`
+Design commit `2fcb1e64213602c7bb4c759c9892acbbdc5a6be0`
 
 Start dependencies `SQ-API`
 
@@ -8,12 +8,12 @@ Additional acceptance dependencies `SQ-EXPR, SQ-SELECT, SQ-LOCAL, SQ-SCHEMA`
 
 ## Inputs
 
-- [DDL revision 2](https://github.com/NeuSharp/Design/blob/27e69111ccb108d48d5b69e37b7b8e5b9f190861/docs/sqlite/sql/ddl.md)
-- [GEN revision 3](https://github.com/NeuSharp/Design/blob/27e69111ccb108d48d5b69e37b7b8e5b9f190861/docs/sqlite/api/codegen.md)
-- [QUERY revision 3](https://github.com/NeuSharp/Design/blob/27e69111ccb108d48d5b69e37b7b8e5b9f190861/docs/sqlite/sql/queries.md)
-- [NUKE revision 2](https://github.com/NeuSharp/Design/blob/27e69111ccb108d48d5b69e37b7b8e5b9f190861/docs/sqlite/contracts/nuke.md)
-- [VERIFY revision 2](https://github.com/NeuSharp/Design/blob/27e69111ccb108d48d5b69e37b7b8e5b9f190861/docs/sqlite/contracts/local-verification.md)
-- [QUAL revision 1](https://github.com/NeuSharp/Design/blob/27e69111ccb108d48d5b69e37b7b8e5b9f190861/docs/sqlite/contracts/qualifications.md)
+- [DDL revision 2](https://github.com/NeuSharp/Design/blob/2fcb1e64213602c7bb4c759c9892acbbdc5a6be0/docs/sqlite/sql/ddl.md)
+- [GEN revision 3](https://github.com/NeuSharp/Design/blob/2fcb1e64213602c7bb4c759c9892acbbdc5a6be0/docs/sqlite/api/codegen.md)
+- [QUERY revision 3](https://github.com/NeuSharp/Design/blob/2fcb1e64213602c7bb4c759c9892acbbdc5a6be0/docs/sqlite/sql/queries.md)
+- [NUKE revision 3](https://github.com/NeuSharp/Design/blob/2fcb1e64213602c7bb4c759c9892acbbdc5a6be0/docs/sqlite/contracts/nuke.md)
+- [VERIFY revision 3](https://github.com/NeuSharp/Design/blob/2fcb1e64213602c7bb4c759c9892acbbdc5a6be0/docs/sqlite/contracts/local-verification.md)
+- [QUAL revision 1](https://github.com/NeuSharp/Design/blob/2fcb1e64213602c7bb4c759c9892acbbdc5a6be0/docs/sqlite/contracts/qualifications.md)
 
 Read the [execution rules](../README.md) and [product CI contract](../product-ci.md). Apply [oracle](../acceptance/oracle.md).
 
@@ -43,6 +43,8 @@ Replay native and rebuilt changes with sequence preservation, injected copy/rena
 1. Map table, constraint, CTAS, strict and rowid options, indexes, views, triggers and virtual table definitions to validated nodes. Implement DROP and guarded ALTER operations. Use schema-aware rebuilds only under the documented transactional preconditions.
 2. Classify each pragma, attached database, temp object, EXPLAIN and maintenance form by operation and backend. Test module-specific FTS5, RTree and catalog visibility. Confirm effect instead of relying on successful preparation.
 3. Replay dependency-heavy migrations into fresh files, compare catalog and data, inject failure before final rename and verify recovery. Check invalid extensions and host-specific denials before dispatch.
+
+Run copy and recovery against SQ-LOCAL transaction primitives and the SQ-SCHEMA fixture. Check catalog, data and sequence state from a fresh connection. SQ-SERVICES replays the same interruptions with the migration journal. Supply module and denial probes to SQ-WORKER for verification on each binding.
 
 ## Required behavior
 

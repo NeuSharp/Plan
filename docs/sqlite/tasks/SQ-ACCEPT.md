@@ -1,6 +1,6 @@
 # SQ-ACCEPT · Reconcile all evidence and close the SQLite parity ledger
 
-Design commit `27e69111ccb108d48d5b69e37b7b8e5b9f190861`
+Design commit `2fcb1e64213602c7bb4c759c9892acbbdc5a6be0`
 
 Start dependencies `SQ-CI, SQ-SURFACE`
 
@@ -8,22 +8,23 @@ Additional acceptance dependencies `SQ-CONSUMER, SQ-WORKER, SQ-DIFF`
 
 ## Inputs
 
-- [SCOPE revision 2](https://github.com/NeuSharp/Design/blob/27e69111ccb108d48d5b69e37b7b8e5b9f190861/docs/sqlite/surface/README.md)
-- [ARCH revision 5](https://github.com/NeuSharp/Design/blob/27e69111ccb108d48d5b69e37b7b8e5b9f190861/docs/sqlite/contracts/architecture.md)
-- [API revision 3](https://github.com/NeuSharp/Design/blob/27e69111ccb108d48d5b69e37b7b8e5b9f190861/docs/sqlite/api/csharp.md)
-- [QUERY revision 3](https://github.com/NeuSharp/Design/blob/27e69111ccb108d48d5b69e37b7b8e5b9f190861/docs/sqlite/sql/queries.md)
-- [EXPR revision 2](https://github.com/NeuSharp/Design/blob/27e69111ccb108d48d5b69e37b7b8e5b9f190861/docs/sqlite/sql/expressions.md)
-- [DML revision 3](https://github.com/NeuSharp/Design/blob/27e69111ccb108d48d5b69e37b7b8e5b9f190861/docs/sqlite/sql/mutations.md)
-- [DDL revision 2](https://github.com/NeuSharp/Design/blob/27e69111ccb108d48d5b69e37b7b8e5b9f190861/docs/sqlite/sql/ddl.md)
-- [GEN revision 3](https://github.com/NeuSharp/Design/blob/27e69111ccb108d48d5b69e37b7b8e5b9f190861/docs/sqlite/api/codegen.md)
-- [MAP revision 3](https://github.com/NeuSharp/Design/blob/27e69111ccb108d48d5b69e37b7b8e5b9f190861/docs/sqlite/api/mapping.md)
-- [LOCAL revision 3](https://github.com/NeuSharp/Design/blob/27e69111ccb108d48d5b69e37b7b8e5b9f190861/docs/sqlite/runtime/local.md)
-- [CF revision 5](https://github.com/NeuSharp/Design/blob/27e69111ccb108d48d5b69e37b7b8e5b9f190861/docs/sqlite/runtime/cloudflare.md)
-- [TX revision 3](https://github.com/NeuSharp/Design/blob/27e69111ccb108d48d5b69e37b7b8e5b9f190861/docs/sqlite/runtime/transactions.md)
-- [SERV revision 2](https://github.com/NeuSharp/Design/blob/27e69111ccb108d48d5b69e37b7b8e5b9f190861/docs/sqlite/contracts/services.md)
-- [NUKE revision 2](https://github.com/NeuSharp/Design/blob/27e69111ccb108d48d5b69e37b7b8e5b9f190861/docs/sqlite/contracts/nuke.md)
-- [VERIFY revision 2](https://github.com/NeuSharp/Design/blob/27e69111ccb108d48d5b69e37b7b8e5b9f190861/docs/sqlite/contracts/local-verification.md)
-- [QUAL revision 1](https://github.com/NeuSharp/Design/blob/27e69111ccb108d48d5b69e37b7b8e5b9f190861/docs/sqlite/contracts/qualifications.md)
+- [SCOPE revision 2](https://github.com/NeuSharp/Design/blob/2fcb1e64213602c7bb4c759c9892acbbdc5a6be0/docs/sqlite/surface/README.md)
+- [ARCH revision 6](https://github.com/NeuSharp/Design/blob/2fcb1e64213602c7bb4c759c9892acbbdc5a6be0/docs/sqlite/contracts/architecture.md)
+- [API revision 3](https://github.com/NeuSharp/Design/blob/2fcb1e64213602c7bb4c759c9892acbbdc5a6be0/docs/sqlite/api/csharp.md)
+- [QUERY revision 3](https://github.com/NeuSharp/Design/blob/2fcb1e64213602c7bb4c759c9892acbbdc5a6be0/docs/sqlite/sql/queries.md)
+- [EXPR revision 2](https://github.com/NeuSharp/Design/blob/2fcb1e64213602c7bb4c759c9892acbbdc5a6be0/docs/sqlite/sql/expressions.md)
+- [DML revision 3](https://github.com/NeuSharp/Design/blob/2fcb1e64213602c7bb4c759c9892acbbdc5a6be0/docs/sqlite/sql/mutations.md)
+- [DDL revision 2](https://github.com/NeuSharp/Design/blob/2fcb1e64213602c7bb4c759c9892acbbdc5a6be0/docs/sqlite/sql/ddl.md)
+- [GEN revision 3](https://github.com/NeuSharp/Design/blob/2fcb1e64213602c7bb4c759c9892acbbdc5a6be0/docs/sqlite/api/codegen.md)
+- [MAP revision 3](https://github.com/NeuSharp/Design/blob/2fcb1e64213602c7bb4c759c9892acbbdc5a6be0/docs/sqlite/api/mapping.md)
+- [LOCAL revision 3](https://github.com/NeuSharp/Design/blob/2fcb1e64213602c7bb4c759c9892acbbdc5a6be0/docs/sqlite/runtime/local.md)
+- [CF revision 6](https://github.com/NeuSharp/Design/blob/2fcb1e64213602c7bb4c759c9892acbbdc5a6be0/docs/sqlite/runtime/cloudflare.md)
+- [TX revision 4](https://github.com/NeuSharp/Design/blob/2fcb1e64213602c7bb4c759c9892acbbdc5a6be0/docs/sqlite/runtime/transactions.md)
+- [SERV revision 2](https://github.com/NeuSharp/Design/blob/2fcb1e64213602c7bb4c759c9892acbbdc5a6be0/docs/sqlite/contracts/services.md)
+- [NUKE revision 3](https://github.com/NeuSharp/Design/blob/2fcb1e64213602c7bb4c759c9892acbbdc5a6be0/docs/sqlite/contracts/nuke.md)
+- [VERIFY revision 3](https://github.com/NeuSharp/Design/blob/2fcb1e64213602c7bb4c759c9892acbbdc5a6be0/docs/sqlite/contracts/local-verification.md)
+- [QUAL revision 1](https://github.com/NeuSharp/Design/blob/2fcb1e64213602c7bb4c759c9892acbbdc5a6be0/docs/sqlite/contracts/qualifications.md)
+- [UPGRADE revision 1](https://github.com/NeuSharp/Design/blob/2fcb1e64213602c7bb4c759c9892acbbdc5a6be0/docs/sqlite/runtime/upgrades.md)
 
 Read the [execution rules](../README.md) and [product CI contract](../product-ci.md). Apply [surface](../acceptance/surface.md) and [oracle](../acceptance/oracle.md) and [consumer](../acceptance/consumer.md) and [wrangler](../acceptance/wrangler.md).
 
@@ -38,6 +39,8 @@ Read the [execution rules](../README.md) and [product CI contract](../product-ci
 - `eng/Kx.Build.Tests/Sqlite/accept/`
 
 ## Local controls
+
+Run the [`U10`](../acceptance/local.md#host-upgrade-evidence) baseline and fault controls. Reserve the replacement column for an actual host trial.
 
 From Plan print the frozen work for this packet. Apply the [local protocol](../acceptance/local.md) and stage `tests/sqlite/corpus/SQ-ACCEPT/local-controls.json` in Kx. This read-only command verifies inputs. The Exit command separately tests the implementation.
 
@@ -56,6 +59,8 @@ Reconcile every host cell, conditional branch, comparison and expanded key. Make
 3. Reconcile feature, member, transition, compiler, case and capability reports across all three execution profiles. Check exact set equality for 31,732 baseline keys plus additions, each translated example and all 69 local scenarios with every required step and profile outcome. A first owner, unexecuted case or sole renderer observation cannot close a query.
 4. Reject unresolved dispositions, host skips, missing transition witnesses, unqualified emulations, unreviewed deltas, stale inputs, unexpected warnings and unproved transaction guarantees. Deliberately drop one backend, duplicate a shard and substitute a stale package in separate runs. Verify each reaches its intended failure.
 5. Join the SQ-PORTS managed traces, binding replay and portable result for the same source revision. Require 27 packet owners, 117 behavior comparisons and ten infrastructure comparisons. Validate the independent portable manifest and full six-package manifest separately. Replace one real binding report with a fake, leak a SharpFlare reference into the SQL adapter, and pass the five-package manifest as the final candidate in separate tests. Each must fail at the intended boundary. Do not award evidence for a future compiler or WebSocket product.
+   Reconcile the U01–U09 baseline and fault keys with the portable job and final candidate. Use U10 self-tests to reject identical package hashes with changed selected DLLs, a shadow consumer symbol, an adapter trial substituted for a release rehearsal and a missing real route. Check the declared disposition independently. A future host-only claim requires a complete paired run.
+
 6. Record exact counts, disagreements, commands and environment in the evidence format. Hand the result to the maintainer without merging or releasing. For a failure retain the smallest reproducer and reopen the unique owner plus affected dependents.
 
 ## Exit

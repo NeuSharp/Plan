@@ -1,6 +1,6 @@
 # SQ-SELECT · Compose nested SELECT, CTE, grouping, set and pagination queries
 
-Design commit `27e69111ccb108d48d5b69e37b7b8e5b9f190861`
+Design commit `2fcb1e64213602c7bb4c759c9892acbbdc5a6be0`
 
 Start dependencies `SQ-API`
 
@@ -8,13 +8,13 @@ Additional acceptance dependencies `SQ-EXPR, SQ-LOCAL, SQ-ORACLE`
 
 ## Inputs
 
-- [QUERY revision 3](https://github.com/NeuSharp/Design/blob/27e69111ccb108d48d5b69e37b7b8e5b9f190861/docs/sqlite/sql/queries.md)
-- [EXPR revision 2](https://github.com/NeuSharp/Design/blob/27e69111ccb108d48d5b69e37b7b8e5b9f190861/docs/sqlite/sql/expressions.md)
-- [ARCH revision 5](https://github.com/NeuSharp/Design/blob/27e69111ccb108d48d5b69e37b7b8e5b9f190861/docs/sqlite/contracts/architecture.md)
-- [API revision 3](https://github.com/NeuSharp/Design/blob/27e69111ccb108d48d5b69e37b7b8e5b9f190861/docs/sqlite/api/csharp.md)
-- [NUKE revision 2](https://github.com/NeuSharp/Design/blob/27e69111ccb108d48d5b69e37b7b8e5b9f190861/docs/sqlite/contracts/nuke.md)
-- [VERIFY revision 2](https://github.com/NeuSharp/Design/blob/27e69111ccb108d48d5b69e37b7b8e5b9f190861/docs/sqlite/contracts/local-verification.md)
-- [QUAL revision 1](https://github.com/NeuSharp/Design/blob/27e69111ccb108d48d5b69e37b7b8e5b9f190861/docs/sqlite/contracts/qualifications.md)
+- [QUERY revision 3](https://github.com/NeuSharp/Design/blob/2fcb1e64213602c7bb4c759c9892acbbdc5a6be0/docs/sqlite/sql/queries.md)
+- [EXPR revision 2](https://github.com/NeuSharp/Design/blob/2fcb1e64213602c7bb4c759c9892acbbdc5a6be0/docs/sqlite/sql/expressions.md)
+- [ARCH revision 6](https://github.com/NeuSharp/Design/blob/2fcb1e64213602c7bb4c759c9892acbbdc5a6be0/docs/sqlite/contracts/architecture.md)
+- [API revision 3](https://github.com/NeuSharp/Design/blob/2fcb1e64213602c7bb4c759c9892acbbdc5a6be0/docs/sqlite/api/csharp.md)
+- [NUKE revision 3](https://github.com/NeuSharp/Design/blob/2fcb1e64213602c7bb4c759c9892acbbdc5a6be0/docs/sqlite/contracts/nuke.md)
+- [VERIFY revision 3](https://github.com/NeuSharp/Design/blob/2fcb1e64213602c7bb4c759c9892acbbdc5a6be0/docs/sqlite/contracts/local-verification.md)
+- [QUAL revision 1](https://github.com/NeuSharp/Design/blob/2fcb1e64213602c7bb4c759c9892acbbdc5a6be0/docs/sqlite/contracts/qualifications.md)
 
 Read the [execution rules](../README.md) and [product CI contract](../product-ci.md). Apply [oracle](../acceptance/oracle.md).
 
@@ -45,6 +45,8 @@ Keep DISTINCT ON winners inside the derived relation, seek outside it and apply 
 1. Implement projection flattening, table scopes, join trees, implicit paths, correlated subqueries, VALUES, CTE anchors and recursive references. Complete the step grammar and explicit mutable construction. Guard against illegal sibling captures and arity mismatch.
 2. Lower inner blocks first. In each block resolve grouping and HAVING, windows, QUALIFY, DISTINCT or DISTINCT ON, compound operations, seek and final pagination. Apply arm-local limits inside their operands. Build nested collections from the completed child projection. Preserve collations, multiplicity, private fields and volatile expression counts.
 3. Reproduce every QUERY fixture. Run nullable seek grids and property-based page walks in both directions. Exercise full join plus anti join, empty child list plus NULL child, recursive traversal plus ordered JSON, CTE with grouped rank and per-arm set limits.
+
+Replay the SQ-EXPR cases through the real query builder. Supply table, key and path metadata by hand and compare positional cells and nested payloads with local controls. Pass those same shapes to SQ-MAPPING for typed reads and SQ-GEN for generated path resolution.
 
 ## Required behavior
 

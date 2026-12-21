@@ -1,6 +1,6 @@
 # SQ-LOCAL · Implement the Microsoft.Data.Sqlite executor
 
-Design commit `27e69111ccb108d48d5b69e37b7b8e5b9f190861`
+Design commit `2fcb1e64213602c7bb4c759c9892acbbdc5a6be0`
 
 Start dependencies `SQ-CORE`
 
@@ -8,12 +8,12 @@ Additional acceptance dependencies `SQ-CI`
 
 ## Inputs
 
-- [LOCAL revision 3](https://github.com/NeuSharp/Design/blob/27e69111ccb108d48d5b69e37b7b8e5b9f190861/docs/sqlite/runtime/local.md)
-- [ARCH revision 5](https://github.com/NeuSharp/Design/blob/27e69111ccb108d48d5b69e37b7b8e5b9f190861/docs/sqlite/contracts/architecture.md)
-- [TX revision 3](https://github.com/NeuSharp/Design/blob/27e69111ccb108d48d5b69e37b7b8e5b9f190861/docs/sqlite/runtime/transactions.md)
-- [NUKE revision 2](https://github.com/NeuSharp/Design/blob/27e69111ccb108d48d5b69e37b7b8e5b9f190861/docs/sqlite/contracts/nuke.md)
-- [VERIFY revision 2](https://github.com/NeuSharp/Design/blob/27e69111ccb108d48d5b69e37b7b8e5b9f190861/docs/sqlite/contracts/local-verification.md)
-- [QUAL revision 1](https://github.com/NeuSharp/Design/blob/27e69111ccb108d48d5b69e37b7b8e5b9f190861/docs/sqlite/contracts/qualifications.md)
+- [LOCAL revision 3](https://github.com/NeuSharp/Design/blob/2fcb1e64213602c7bb4c759c9892acbbdc5a6be0/docs/sqlite/runtime/local.md)
+- [ARCH revision 6](https://github.com/NeuSharp/Design/blob/2fcb1e64213602c7bb4c759c9892acbbdc5a6be0/docs/sqlite/contracts/architecture.md)
+- [TX revision 4](https://github.com/NeuSharp/Design/blob/2fcb1e64213602c7bb4c759c9892acbbdc5a6be0/docs/sqlite/runtime/transactions.md)
+- [NUKE revision 3](https://github.com/NeuSharp/Design/blob/2fcb1e64213602c7bb4c759c9892acbbdc5a6be0/docs/sqlite/contracts/nuke.md)
+- [VERIFY revision 3](https://github.com/NeuSharp/Design/blob/2fcb1e64213602c7bb4c759c9892acbbdc5a6be0/docs/sqlite/contracts/local-verification.md)
+- [QUAL revision 1](https://github.com/NeuSharp/Design/blob/2fcb1e64213602c7bb4c759c9892acbbdc5a6be0/docs/sqlite/contracts/qualifications.md)
 
 Read the [execution rules](../README.md) and [product CI contract](../product-ci.md). Apply [oracle](../acceptance/oracle.md).
 
@@ -45,6 +45,8 @@ Transfer NC-REBIND, NC-REOPEN, NC-CURSOR, NC-CANCEL, NC-LATE, NC-COST and NC-PLA
 1. Bind a validated borrowed open connection or existing transaction. Discover actual engine and optional module capabilities. Implement exclusive leases, local parameter formatting, typed bind and reader paths, disposal and extended errors. Return neutral cells before generated mapping.
 2. Provide transaction primitives to SQ-TX, including savepoint release, external ownership and terminal invalidation. Route registered UDFs and collations through explicit local capabilities and register no global defaults.
 3. Run the [minimum SQLite control](../product-ci.md#minimum-sqlite-control) first. Test in memory and in a temporary file with two connections. Force lock contention, timeout, cancelled reads, stale lease, duplicate labels, BLOBs and int64 boundaries. Reopen independently to inspect effects and remove all files after disposal.
+
+Run the SQ-CORE command fixture with positional cells and invoke its transaction primitives directly on owned and borrowed scopes. Verify that disposing the borrowed scope leaves its external transaction under caller control. SQ-TX repeats the cases through the public callbacks.
 
 ## Required behavior
 

@@ -40,6 +40,11 @@ class PlanChecks(unittest.TestCase):
                     graph.platform(self.nodes)
                 self.nodes[uid]["write_scopes"].pop()
 
+    def test_portable_owners_cannot_silently_drop_upgrade_evidence(self):
+        self.nodes["SQ-PORTS"]["contracts"].remove("UPGRADE")
+        with self.assertRaisesRegex(ValueError, "Host upgrade contracts"):
+            graph.platform(self.nodes)
+
     def test_unknown_dependency(self):
         self.nodes["SQ-CORE"]["start_dependencies"].append("SQ-NOPE")
         with self.assertRaisesRegex(ValueError, "invalid dependency"):

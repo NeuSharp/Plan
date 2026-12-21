@@ -38,6 +38,12 @@ Reference the shared files from the [corpus](oracle.md) and [Worker](wrangler.md
 
 Run [SQ-PORTS](../tasks/SQ-PORTS.md) first against managed bindings. When the SQL executors exist, inject the same test doubles via `CloudflareContexts.D1` and `CloudflareContexts.DurableObject`. Stage the digest-checked `tests/Kx.Sqlite.Tests/Ports/Doubles/` sources without referencing the test assembly, MSTest or workspace binaries. In a clean package consumer, reference core and the SQL adapter, with the abstractions resolved transitively. Compile the generated query sources unchanged. Fail if evaluation or restore attempts to resolve any SharpFlare or NetWasm SDK or package ID, if the consumer must mention an SDK type, or if a bridge build target runs. Record the resolved closure and public symbols. Repeat with the real implementation through the Worker fixture. The five-package portable rehearsal and the six-package integrated candidate have separate manifests. Only the latter provides final product evidence.
 
+### Verify symbol origin
+
+A signature stub or `contract-only` compilation may help SQ-API develop in isolation. Exclude all such references from final Roslyn, installed consumer, surface and AOT verdicts. For each successful consumer, map the selected production symbol through its defining assembly and metadata reference to the verified package asset, TFM, file hash and module MVID. Follow type forwarding to the definition. Check the corresponding runtime input independently. Reject a same-named source declaration, mock reference, alias or local extension that hides the intended production member. Add a fixture that compiles with that substitution and require the origin check to fail.
+
+Generated table, record, DTO and DAO declarations may originate in the consumer compilation only with the expected generator or tool identity, frozen schema/configuration digests, output file hashes and the expected references to production members. Test a hand-written substitute and a stale generated file independently. Keep legitimate user-defined extension cases separate from evidence for a shipped overload.
+
 ### 0001_shop.sql
 
 ```sql

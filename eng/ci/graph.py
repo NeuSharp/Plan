@@ -43,7 +43,7 @@ def bindings(data):
             and re.fullmatch("[a-f0-9]{40}", data["commit"]), "Design binding")
     contracts = data["contracts"]
     ids = distinct([s["id"] for s in contracts], "contract IDs")
-    require(len(ids) == 16 and {"NUKE", "QUAL", "VERIFY"} <= ids, "Contract count or NUKE contract")
+    require(len(ids) == 17 and {"NUKE", "QUAL", "VERIFY", "UPGRADE"} <= ids, "Contract count or NUKE contract")
     require(data["product"] == PRODUCT, "Kx baseline drift")
     for s in contracts:
         keys(s, "id revision path sha256")
@@ -54,7 +54,7 @@ def bindings(data):
         "docs/sqlite/surface/api.tsv": 25679, "docs/sqlite/contracts/features.tsv": 117,
         "docs/sqlite/surface/manual.tsv": 1334, "docs/sqlite/surface/tooling.tsv": 4719,
         "docs/sqlite/contracts/qualifications.tsv": 64, "docs/sqlite/contracts/experiments.tsv": 127,
-        "docs/sqlite/contracts/projects.tsv": 7}, "Catalogs")
+        "docs/sqlite/contracts/projects.tsv": 7, "docs/sqlite/contracts/upgrades.tsv": 10}, "Catalogs")
     for item in data["files"]:
         keys(item, "path sha256")
     require({s["path"] for s in data["files"]} == {
@@ -106,6 +106,10 @@ def cross_check(directory, inputs):
     expected = {f"src/{r['project']}/{leaf}" for r in projects
                 for leaf in (r["project"] + ".csproj", "packages.lock.json")}
     require({p for p in build if p.startswith("src/")} == expected, "Project or lock roster drift")
+    upgrades = csv.DictReader(io.StringIO(read("docs/sqlite/contracts/upgrades.tsv").decode()),
+                              delimiter="\t")
+    require([(r["id"], r["packet"]) for r in upgrades] == list(UPGRADES.items()),
+            "Host upgrade handoff differs from Design")
     rows = list(csv.DictReader(io.StringIO(read("docs/sqlite/contracts/features.tsv").decode()), delimiter="\t"))
     for row in rows:
         uid = row["packet"]
@@ -188,9 +192,19 @@ def dependencies(nodes):
     return parents
 
 
+UPGRADES = {f"U{i:02d}": "SQ-" + name for i, name in enumerate(
+    "BUILD CI PORTS BRIDGE D1 DO PACKAGE CONSUMER WORKER ACCEPT".split(), 1)}
+
+
 def platform(nodes):
     """Keep the provider implementation independent of the SQL executors."""
     require({"SQ-PORTS", "SQ-BRIDGE", "SQ-D1", "SQ-DO"} <= nodes.keys(), "Platform roster")
+    require({k for k, n in nodes.items() if "UPGRADE" in n["contracts"]} == set(UPGRADES.values()),
+            "Host upgrade contracts")
+    for key, uid in UPGRADES.items():
+        local = section((ROOT / "tasks" / f"{uid}.md").read_text(), "Local controls")
+        require(f"[`{key}`](../acceptance/local.md#host-upgrade-evidence)" in local,
+                f"{uid} missing {key} proof")
     for uid, start, extra in (
         ("SQ-PORTS", {"SQ-BUILD"}, {"SQ-CI"}),
         ("SQ-BRIDGE", {"SQ-PORTS"}, {"SQ-CI"}),

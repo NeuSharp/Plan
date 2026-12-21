@@ -1,6 +1,6 @@
 # SQ-API · Generate C# signatures, overloads and step transitions
 
-Design commit `27e69111ccb108d48d5b69e37b7b8e5b9f190861`
+Design commit `2fcb1e64213602c7bb4c759c9892acbbdc5a6be0`
 
 Start dependencies `SQ-CORE, SQ-SURFACE`
 
@@ -8,13 +8,13 @@ Additional acceptance dependencies `SQ-CI`
 
 ## Inputs
 
-- [API revision 3](https://github.com/NeuSharp/Design/blob/27e69111ccb108d48d5b69e37b7b8e5b9f190861/docs/sqlite/api/csharp.md)
-- [SCOPE revision 2](https://github.com/NeuSharp/Design/blob/27e69111ccb108d48d5b69e37b7b8e5b9f190861/docs/sqlite/surface/README.md)
-- [ARCH revision 5](https://github.com/NeuSharp/Design/blob/27e69111ccb108d48d5b69e37b7b8e5b9f190861/docs/sqlite/contracts/architecture.md)
-- [MAP revision 3](https://github.com/NeuSharp/Design/blob/27e69111ccb108d48d5b69e37b7b8e5b9f190861/docs/sqlite/api/mapping.md)
-- [NUKE revision 2](https://github.com/NeuSharp/Design/blob/27e69111ccb108d48d5b69e37b7b8e5b9f190861/docs/sqlite/contracts/nuke.md)
-- [VERIFY revision 2](https://github.com/NeuSharp/Design/blob/27e69111ccb108d48d5b69e37b7b8e5b9f190861/docs/sqlite/contracts/local-verification.md)
-- [QUAL revision 1](https://github.com/NeuSharp/Design/blob/27e69111ccb108d48d5b69e37b7b8e5b9f190861/docs/sqlite/contracts/qualifications.md)
+- [API revision 3](https://github.com/NeuSharp/Design/blob/2fcb1e64213602c7bb4c759c9892acbbdc5a6be0/docs/sqlite/api/csharp.md)
+- [SCOPE revision 2](https://github.com/NeuSharp/Design/blob/2fcb1e64213602c7bb4c759c9892acbbdc5a6be0/docs/sqlite/surface/README.md)
+- [ARCH revision 6](https://github.com/NeuSharp/Design/blob/2fcb1e64213602c7bb4c759c9892acbbdc5a6be0/docs/sqlite/contracts/architecture.md)
+- [MAP revision 3](https://github.com/NeuSharp/Design/blob/2fcb1e64213602c7bb4c759c9892acbbdc5a6be0/docs/sqlite/api/mapping.md)
+- [NUKE revision 3](https://github.com/NeuSharp/Design/blob/2fcb1e64213602c7bb4c759c9892acbbdc5a6be0/docs/sqlite/contracts/nuke.md)
+- [VERIFY revision 3](https://github.com/NeuSharp/Design/blob/2fcb1e64213602c7bb4c759c9892acbbdc5a6be0/docs/sqlite/contracts/local-verification.md)
+- [QUAL revision 1](https://github.com/NeuSharp/Design/blob/2fcb1e64213602c7bb4c759c9892acbbdc5a6be0/docs/sqlite/contracts/qualifications.md)
 
 Read the [execution rules](../README.md) and [product CI contract](../product-ci.md). Apply [surface](../acceptance/surface.md) and [consumer](../acceptance/consumer.md).
 
@@ -46,6 +46,8 @@ Compile the 105 call groups and receiver variants. Pin scalar versus field and n
 2. Encode legal next steps from the resolved graph. Apply priority to competing scalar overloads, nullable lifts, cancellation-token suffixes and typed null forms. Route mutable query calls through the freeze seam. Keep the builder for a detached query separate from its execution owner.
 3. Wire `eng/Kx.Build/Sqlite/Suites/api/` to the shared runner. Verify generated output in two private directories and compare bytes with the tracked API files. Verification must leave sources untouched. Exercise missing declarations, wrong degree and stale output in `eng/Kx.Build.Tests/Sqlite/api/`. Compile representative fixtures in the shared SQLite tests at both language versions, inspect bound CLR symbols and negative diagnostic spans. Give each downstream owner its degree templates, constraints and assembly identity.
 4. Use the [consumer matrix](../acceptance/consumer.md) to compile a witness for each resolved signature and legal next step. Use test-only type contracts for later families in this early check. Repeat against the actual packages in SQ-CONSUMER and SQ-ACCEPT. Exercise covariant operands, ambiguous fetchValue and anonymous NULL. Assert the precise symbol or diagnostic before adding an overload.
+
+Compile missing-family declarations only in an isolated Roslyn compilation with a distinct assembly name. Keep them outside all shared compile globs, packages and consumer references. Mark those witnesses `contract-only` and record the expected shipping symbol and assembly for each. Exercise attachment and freezing now through SQ-CORE test nodes. Require the real fluent paths in SQ-SELECT and SQ-CONSUMER. A same-named test extension that captures a packaged call must fail the symbol check.
 
 ## Required behavior
 

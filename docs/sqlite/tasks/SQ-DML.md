@@ -1,6 +1,6 @@
 # SQ-DML · Implement mutations, conflict behavior and returned records
 
-Design commit `27e69111ccb108d48d5b69e37b7b8e5b9f190861`
+Design commit `2fcb1e64213602c7bb4c759c9892acbbdc5a6be0`
 
 Start dependencies `SQ-API`
 
@@ -8,13 +8,13 @@ Additional acceptance dependencies `SQ-EXPR, SQ-SELECT, SQ-LOCAL, SQ-ORACLE`
 
 ## Inputs
 
-- [DML revision 3](https://github.com/NeuSharp/Design/blob/27e69111ccb108d48d5b69e37b7b8e5b9f190861/docs/sqlite/sql/mutations.md)
-- [QUERY revision 3](https://github.com/NeuSharp/Design/blob/27e69111ccb108d48d5b69e37b7b8e5b9f190861/docs/sqlite/sql/queries.md)
-- [MAP revision 3](https://github.com/NeuSharp/Design/blob/27e69111ccb108d48d5b69e37b7b8e5b9f190861/docs/sqlite/api/mapping.md)
-- [TX revision 3](https://github.com/NeuSharp/Design/blob/27e69111ccb108d48d5b69e37b7b8e5b9f190861/docs/sqlite/runtime/transactions.md)
-- [NUKE revision 2](https://github.com/NeuSharp/Design/blob/27e69111ccb108d48d5b69e37b7b8e5b9f190861/docs/sqlite/contracts/nuke.md)
-- [VERIFY revision 2](https://github.com/NeuSharp/Design/blob/27e69111ccb108d48d5b69e37b7b8e5b9f190861/docs/sqlite/contracts/local-verification.md)
-- [QUAL revision 1](https://github.com/NeuSharp/Design/blob/27e69111ccb108d48d5b69e37b7b8e5b9f190861/docs/sqlite/contracts/qualifications.md)
+- [DML revision 3](https://github.com/NeuSharp/Design/blob/2fcb1e64213602c7bb4c759c9892acbbdc5a6be0/docs/sqlite/sql/mutations.md)
+- [QUERY revision 3](https://github.com/NeuSharp/Design/blob/2fcb1e64213602c7bb4c759c9892acbbdc5a6be0/docs/sqlite/sql/queries.md)
+- [MAP revision 3](https://github.com/NeuSharp/Design/blob/2fcb1e64213602c7bb4c759c9892acbbdc5a6be0/docs/sqlite/api/mapping.md)
+- [TX revision 4](https://github.com/NeuSharp/Design/blob/2fcb1e64213602c7bb4c759c9892acbbdc5a6be0/docs/sqlite/runtime/transactions.md)
+- [NUKE revision 3](https://github.com/NeuSharp/Design/blob/2fcb1e64213602c7bb4c759c9892acbbdc5a6be0/docs/sqlite/contracts/nuke.md)
+- [VERIFY revision 3](https://github.com/NeuSharp/Design/blob/2fcb1e64213602c7bb4c759c9892acbbdc5a6be0/docs/sqlite/contracts/local-verification.md)
+- [QUAL revision 1](https://github.com/NeuSharp/Design/blob/2fcb1e64213602c7bb4c759c9892acbbdc5a6be0/docs/sqlite/contracts/qualifications.md)
 
 Read the [execution rules](../README.md) and [product CI contract](../product-ci.md). Apply [oracle](../acceptance/oracle.md).
 
@@ -44,6 +44,8 @@ Retain the empty INSERT SELECT result and repeated-key limited-delete controls. 
 1. Build insert values, records, set, default and select sources. Add SQLite conflict algorithms, filtered targets and update predicates, excluded values and on-duplicate aliases. Preserve column omission and argument order.
 2. Implement row assignment, UPDATE FROM, delete using, key-restricted modifications, eligible merge forms and truncate semantics. Choose a proved stable key on WITHOUT ROWID. Read native RETURNING rows and never identify an updated row through the last inserted key.
 3. Test a trigger changing another table, ignored conflicts, an upsert of an older ID, a partial index, a shadowed rowid and a failing second input. Assert results before trigger follow-up, count and persisted state independently.
+
+Use hand-written fixtures implementing the SQ-API record contracts with explicit original, current and touched values. Check returned cells by ordinal and use SQ-LOCAL transaction primitives for the failure cases. Hand the same inputs to SQ-MAPPING for record lifecycle, SQ-TX for fixed batches and SQ-WORKER for per-binding read-back.
 
 ## Required behavior
 

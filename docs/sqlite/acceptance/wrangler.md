@@ -54,12 +54,23 @@ transitively, exactly once.
 | `source-sql` | Same project plus `Kx.Sqlite` and `Kx.Sqlite.Cloudflare` projects | SQ-D1, SQ-DO and SQ-TX each stage a fresh copy. Import only that packet's reviewed test sources from `tests/sqlite/d1/`, `durable/` or `transactions/` under the same root. Register its named cases at the fixture hook and require the declared HTTP inventory. |
 | `package` | Package reference to `Kx.Cloudflare.SharpFlare` | SQ-PACKAGE replays the minimal guest with the two platform packages from the sealed feed. Check that the generated bridge and imports come from the package and the graph contains no SQL product. |
 
+Use SQ-CORE's hand-built `CommandPlan` cases through the executor and
+transaction strategy for early SQ-D1 and SQ-DO runs. SQ-TX adds public
+`DslContext` cases. Require the final packaged Worker to replay those
+behaviors through its public API. The two platform-only modes record
+binding observations without any SQL package or SQL outcome type.
+
 Resolve source paths from evaluated projects. In the two project modes
 explicitly import the bridge targets from the adapter project if project
 references do not import those build assets. Require exactly one active
 import. In each guest build inspect the MSBuild log for
 `SharpFlareBuildWorker` followed by exactly one companion generation
-via `AfterTargets="SharpFlareBuildWorker"`. Delete the shim and rename
+via `AfterTargets="SharpFlareBuildWorker"`. Check the evaluated JsModule
+application under this pin. Require `SharpFlareRuntime=netwasm`, `NetWasmGuestFramework=true`,
+`_NetWasmWorkerKind=jsexport` and a non-design-time build plus the actual
+SDK outputs. `OutputType=Library` is valid for that application. Test
+that an ordinary library, design-time build and WASI path do not run
+the NetWasm hook. Delete the shim and rename
 the upstream target separately in clean negative fixtures. Both must
 fail the artifact gate before Wrangler starts. Package runs must use the `buildTransitive/Kx.Cloudflare.SharpFlare.targets`
 asset without a local override. A missing asset or shim must fail even
@@ -144,8 +155,23 @@ return await RunD1CaseAsync(ctx, caseId);
 // Inside the addressed Durable Object
 using var storage = SharpFlareBindings.DurableObject(State.Storage);
 var ctx = CloudflareContexts.DurableObject(storage);
-return await RunDurableCaseAsync(ctx, caseId);
+async Task AwaitStorageAsync()
+{
+    _ = await State.Storage.GetRawJsonAsync("barrier");
+}
+return await RunDurableCaseAsync(ctx, caseId, AwaitStorageAsync);
 ```
+
+SQ-BRIDGE supplies the test-only `Func<Task>` above at the composition
+root. The minimal guest passes it to the async storage callback test.
+The SQL guests pass it to the async transaction test. Register the
+request, object, callback and before/after events for the actual awaited
+host call. Finish every cursor first. In W05 await after the write
+and before return or throw. In the BC08 candidate await between reading
+and updating the counter. Keep the direct BC08 `txn.get` control
+independent. Never expose a storage handle, SDK type or KV operation on
+the SQL API or portable binding contract. Reject completed-task and timer
+substitutes and an await moved outside the closure.
 
 Require one disposal per owned child, then the wrapper, then the D1
 database. The Worker borrows DO storage from its object. Verify a
@@ -336,6 +362,18 @@ the package even where the earlier raw binding succeeded.
   timeout alone supplies no evidence of which stage failed. Record
   [service retries and timeout behavior](https://developers.cloudflare.com/d1/best-practices/retry-queries/)
   independently of adapter calls.
+* For **W10** replay [P06 variants a–f](../tasks/SQ-PORTS.md#required-traces).
+  Register fixture-only port decorators in the composition root before
+  the immutable build. Select each by a named case. The lost-reply
+  decorator awaits real execution then suppresses both the result and
+  confirmation metadata before returning Unconfirmed to the SQL adapter.
+  For a decode or cleanup fault keep the actual prior observation.
+  Record separately the underlying binding trace, injected phase,
+  adapter-visible evidence, SQL outcome and fresh readback. Remove no
+  positive host controls. An injected abort cannot prove rollback.
+  Check callback counts, exact owner releases and no pending task at
+  request exit. Require every variant on the relevant host and reject
+  missing, duplicated or relabeled fault evidence.
 
 [Cloudflare D1 batches and sessions](https://developers.cloudflare.com/d1/worker-api/d1-database/),
 [prepared statement results](https://developers.cloudflare.com/d1/worker-api/prepared-statements/)
@@ -355,12 +393,12 @@ operation. Report that fixture separately from positive coverage.
 Include the [portable proof](../product-ci.md#portable-proof) with every
 host change. Only the pinned SharpFlare implementation is required now.
 
-Before changing a compiler, SDK or adapter, preserve the last passing
+For a replacement run the [paired trial](local.md#host-upgrade-evidence). Preserve the last passing
 host and run a second isolated build with its own locks, toolchain and
-bundle hashes. Keep the core, SQL adapter and abstraction package bytes,
+bundle hashes. Freeze all five portable archives from the integrated candidate,
 query source, schema, inputs and case IDs fixed. Rebuild each guest,
 changing only host wiring and packaging. Inspect resolved SDK imports
-and assets even if only the target framework changed. Replay the port
+and selected DLL hashes even if only the target framework changed. A different selected DLL requires asset review. Replay the port
 cases and W01–W10 on both builds. For each case compare SQL fingerprints,
 bind order, tagged values, effects after restart, failure stages, callback
 counts and resource lifetimes. Compare the same [cost controls](local.md)

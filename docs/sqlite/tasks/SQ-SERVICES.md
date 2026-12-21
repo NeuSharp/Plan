@@ -1,6 +1,6 @@
 # SQ-SERVICES · Implement loader, formats, metadata and migration operations
 
-Design commit `27e69111ccb108d48d5b69e37b7b8e5b9f190861`
+Design commit `2fcb1e64213602c7bb4c759c9892acbbdc5a6be0`
 
 Start dependencies `SQ-MODEL`
 
@@ -8,13 +8,13 @@ Additional acceptance dependencies `SQ-PARSER, SQ-TX, SQ-GEN, SQ-DDL`
 
 ## Inputs
 
-- [SERV revision 2](https://github.com/NeuSharp/Design/blob/27e69111ccb108d48d5b69e37b7b8e5b9f190861/docs/sqlite/contracts/services.md)
-- [MAP revision 3](https://github.com/NeuSharp/Design/blob/27e69111ccb108d48d5b69e37b7b8e5b9f190861/docs/sqlite/api/mapping.md)
-- [GEN revision 3](https://github.com/NeuSharp/Design/blob/27e69111ccb108d48d5b69e37b7b8e5b9f190861/docs/sqlite/api/codegen.md)
-- [DDL revision 2](https://github.com/NeuSharp/Design/blob/27e69111ccb108d48d5b69e37b7b8e5b9f190861/docs/sqlite/sql/ddl.md)
-- [NUKE revision 2](https://github.com/NeuSharp/Design/blob/27e69111ccb108d48d5b69e37b7b8e5b9f190861/docs/sqlite/contracts/nuke.md)
-- [VERIFY revision 2](https://github.com/NeuSharp/Design/blob/27e69111ccb108d48d5b69e37b7b8e5b9f190861/docs/sqlite/contracts/local-verification.md)
-- [QUAL revision 1](https://github.com/NeuSharp/Design/blob/27e69111ccb108d48d5b69e37b7b8e5b9f190861/docs/sqlite/contracts/qualifications.md)
+- [SERV revision 2](https://github.com/NeuSharp/Design/blob/2fcb1e64213602c7bb4c759c9892acbbdc5a6be0/docs/sqlite/contracts/services.md)
+- [MAP revision 3](https://github.com/NeuSharp/Design/blob/2fcb1e64213602c7bb4c759c9892acbbdc5a6be0/docs/sqlite/api/mapping.md)
+- [GEN revision 3](https://github.com/NeuSharp/Design/blob/2fcb1e64213602c7bb4c759c9892acbbdc5a6be0/docs/sqlite/api/codegen.md)
+- [DDL revision 2](https://github.com/NeuSharp/Design/blob/2fcb1e64213602c7bb4c759c9892acbbdc5a6be0/docs/sqlite/sql/ddl.md)
+- [NUKE revision 3](https://github.com/NeuSharp/Design/blob/2fcb1e64213602c7bb4c759c9892acbbdc5a6be0/docs/sqlite/contracts/nuke.md)
+- [VERIFY revision 3](https://github.com/NeuSharp/Design/blob/2fcb1e64213602c7bb4c759c9892acbbdc5a6be0/docs/sqlite/contracts/local-verification.md)
+- [QUAL revision 1](https://github.com/NeuSharp/Design/blob/2fcb1e64213602c7bb4c759c9892acbbdc5a6be0/docs/sqlite/contracts/qualifications.md)
 
 Read the [execution rules](../README.md) and [product CI contract](../product-ci.md). Apply [oracle](../acceptance/oracle.md) and [consumer](../acceptance/consumer.md).
 
@@ -45,6 +45,8 @@ Compare row, bulk and batch error accounting, frozen versus live metadata and jo
 2. Add import state, field mapping, duplicate, bulk and commit policies and typed export/format conversion. Require explicit partial commit mode for bounded D1 batches. Keep local connectivity out of the shared assembly.
 3. Round-trip the SERV fixture in each lossless format and compare presentation goldens. Corrupt the second batch, interrupt a schema rebuild and edit an already applied script. Require exact stored/ignored/error counts and recovery status.
 4. Reproduce [the CSV counters and frozen metadata](../research/services-probe.md), force a failed chunk after an earlier success and verify journal recovery. Compare parsed schema, generated tables and live metadata by identity after an ALTER.
+
+Replay the SQ-PARSER mixed-result and control cases inside SQ-TX callbacks. Verify refusal of illegal control statements before dispatch and the transaction outcome of the failing command via a fresh connection. Repeat SQ-DDL rebuild interruptions with the migration journal enabled.
 
 ## Required behavior
 

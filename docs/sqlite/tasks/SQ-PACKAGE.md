@@ -1,6 +1,6 @@
 # SQ-PACKAGE · Rehearse package consumption and asset selection
 
-Design commit `27e69111ccb108d48d5b69e37b7b8e5b9f190861`
+Design commit `2fcb1e64213602c7bb4c759c9892acbbdc5a6be0`
 
 Start dependencies `SQ-BUILD`
 
@@ -8,13 +8,14 @@ Additional acceptance dependencies `SQ-SERVICES, SQ-D1, SQ-DO`
 
 ## Inputs
 
-- [ARCH revision 5](https://github.com/NeuSharp/Design/blob/27e69111ccb108d48d5b69e37b7b8e5b9f190861/docs/sqlite/contracts/architecture.md)
-- [GEN revision 3](https://github.com/NeuSharp/Design/blob/27e69111ccb108d48d5b69e37b7b8e5b9f190861/docs/sqlite/api/codegen.md)
-- [CF revision 5](https://github.com/NeuSharp/Design/blob/27e69111ccb108d48d5b69e37b7b8e5b9f190861/docs/sqlite/runtime/cloudflare.md)
-- [LOCAL revision 3](https://github.com/NeuSharp/Design/blob/27e69111ccb108d48d5b69e37b7b8e5b9f190861/docs/sqlite/runtime/local.md)
-- [NUKE revision 2](https://github.com/NeuSharp/Design/blob/27e69111ccb108d48d5b69e37b7b8e5b9f190861/docs/sqlite/contracts/nuke.md)
-- [VERIFY revision 2](https://github.com/NeuSharp/Design/blob/27e69111ccb108d48d5b69e37b7b8e5b9f190861/docs/sqlite/contracts/local-verification.md)
-- [QUAL revision 1](https://github.com/NeuSharp/Design/blob/27e69111ccb108d48d5b69e37b7b8e5b9f190861/docs/sqlite/contracts/qualifications.md)
+- [ARCH revision 6](https://github.com/NeuSharp/Design/blob/2fcb1e64213602c7bb4c759c9892acbbdc5a6be0/docs/sqlite/contracts/architecture.md)
+- [GEN revision 3](https://github.com/NeuSharp/Design/blob/2fcb1e64213602c7bb4c759c9892acbbdc5a6be0/docs/sqlite/api/codegen.md)
+- [CF revision 6](https://github.com/NeuSharp/Design/blob/2fcb1e64213602c7bb4c759c9892acbbdc5a6be0/docs/sqlite/runtime/cloudflare.md)
+- [LOCAL revision 3](https://github.com/NeuSharp/Design/blob/2fcb1e64213602c7bb4c759c9892acbbdc5a6be0/docs/sqlite/runtime/local.md)
+- [NUKE revision 3](https://github.com/NeuSharp/Design/blob/2fcb1e64213602c7bb4c759c9892acbbdc5a6be0/docs/sqlite/contracts/nuke.md)
+- [VERIFY revision 3](https://github.com/NeuSharp/Design/blob/2fcb1e64213602c7bb4c759c9892acbbdc5a6be0/docs/sqlite/contracts/local-verification.md)
+- [QUAL revision 1](https://github.com/NeuSharp/Design/blob/2fcb1e64213602c7bb4c759c9892acbbdc5a6be0/docs/sqlite/contracts/qualifications.md)
+- [UPGRADE revision 1](https://github.com/NeuSharp/Design/blob/2fcb1e64213602c7bb4c759c9892acbbdc5a6be0/docs/sqlite/runtime/upgrades.md)
 
 Read the [execution rules](../README.md) and [product CI contract](../product-ci.md). Apply [consumer](../acceptance/consumer.md) and [wrangler](../acceptance/wrangler.md).
 
@@ -36,6 +37,8 @@ Read the [execution rules](../README.md) and [product CI contract](../product-ci
 
 ## Local controls
 
+Run the [`U07`](../acceptance/local.md#host-upgrade-evidence) baseline and fault controls. Reserve the replacement column for an actual host trial.
+
 From Plan print the frozen work for this packet. Apply the [local protocol](../acceptance/local.md) and stage `tests/sqlite/corpus/SQ-PACKAGE/local-controls.json` in Kx. This read-only command verifies inputs. The Exit command separately tests the implementation.
 
 ```sh
@@ -56,6 +59,10 @@ Produce six immutable package and symbol pairs once. Replace one file with a sta
 6. Freeze public signatures per library target and compare Abstractions against SQ-PORTS’s reviewed snapshot. Replay its P01–P06 controls from the isolated package. Compare on SDK upgrades. Once a stable predecessor exists, enable `PackageValidationBaselineVersion` for libraries and run a previously compiled managed consumer without recompilation against the replacement assemblies. Report any incompatible change. Keep the first release's absence of a predecessor explicit.
 
 ### Independent examples
+
+Before enabling an example, freeze its generated project inputs and reviewed restore graph per target and host in `tests/sqlite/corpus/SQ-PACKAGE/`. Apply the [staged lock and source rules](../product-ci.md#build-one-candidate-set). Copy only that example's source and declared inputs. For the portable D1 and DO examples copy the digest-checked sources from `tests/Kx.Sqlite.Tests/Ports/Doubles/`. These may depend only on the BCL and Abstractions. Reject test assembly references, MSTest and undeclared helper binaries. Keep the combined Local and Cloudflare check in its own root and lock so a successful combined install cannot hide an undeclared dependency in an individual example.
+
+Expose the five non-host examples and portable packaging functions to SQ-CI without first running this packet's integrated exit. Keep the SharpFlare desktop example, provider-dependent fault controls and packaged bridge in the six-pair run. Desktop tests verify factory contracts and selected assets. Require the staged guest for real provider operations.
 
 | File in `tests/consumers/` | Required operation |
 | --- | --- |

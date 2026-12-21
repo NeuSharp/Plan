@@ -124,6 +124,12 @@ def inspect_packet(directory, packet, inputs, rows, nodes):
     node = nodes[packet]
     require(set(selected) == set(node["features"]), f"{packet} feature ownership")
     print(f"{packet}  {node['packet']}  Design {pin}")
+    for item in catalog("upgrades"):
+        if item["packet"] == packet:
+            print(f"\n{item['id']}  Host boundary")
+            print("  Baseline:", item["baseline"])
+            print("  Fault:", item["fault"])
+            print("  Only on a future host change:", item["replacement"])
     for key in node["features"] or [packet]:
         exp = experiments[key]
         require(exp["packet"] == packet, f"Wrong comparison owner {key}")
