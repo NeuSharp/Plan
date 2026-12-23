@@ -7,22 +7,25 @@ F05 的跨模块样本由本模块在 M3 定义，先用受控替身跑通。实
 ## M1 合同与拒绝优先
 
 - `src/Kx.Security/{Contracts,Attributes,RuleIndex}.cs` 定义 Design 签名。建立匿名 trace、固定时钟 now=100、身份 u/A、ExpiresUnixMs=120 和资源 r。规则为 `document.read`、TenantRequired 与 ResourceRequired 均 true、权限 `read` 和 `owner`、Match=All。另设公开 `status` 路径。
+M1 只冻结签名、手工矩阵和编译样本，以下运行断言、生成及跨库消费在 M2 执行。
+
 - SEC01 在 `tests/Kx.Security.Tests/RuleIndexTests.cs` 验证未注册与大小写不符的 operation 拒绝，公开入口保持匿名，所需资源不可省略。手写规则表非法时启动失败。生成器负样本覆盖 `KXSECURITY001` 至 `004`，包括公开/受保护双标、17 项权限、非法 Match、声明类型错误、可持久化模型引用凭据。无效模型不能发射静态入口，定位诊断至用户声明。
 
 SEC01 / SEC08 先编译带 AccessSurface 的独立库 A，Read 声明 document.read，缺宿主表仍生成一条规则。宿主 B 的 v7 正确装配，v8 改绑 document.list 或替换资源选择器，均 ArgumentException，候选工厂调用 0 次，v7 仍生效。手写清单同测。删去 A 的访问声明再编译，方法处 KXSECURITY001，不发射该表。
 
-SEC08 增加双入口对照。用两个不同签名的读取器替身绑定同一个 Read 和同一资源描述符，v7 发布一次，规则数为 1。v8 依次只替换第二个入口的同值描述符引用、漏登第二个读端、重复登记第一个读端。每次均在分发表比对时抛 ArgumentException，读取器与候选工厂调用均 0，旧版两端仍可用。实际 RPC 规则配对在 F13 的 R-Resource 另测。
+SEC08 增加双入口对照。A 只直接引 Core、Security 与私有 Generators，库内直调 IDocumentsAccessRules.EnterReadAsync。B 通过 A 的公开 Export 取得同一资源引用，按 Read 与 http、hub 形成 expected，再从实际注册的分发项生成 actual，调用 AccessManifest.Check。用两个不同签名的读取器替身绑定同一个 Read 和同一资源描述符，v7 发布一次，规则数为 1。v8 依次只替换第二个入口的同值描述符引用、漏登第二个读端、重复登记第一个读端、互换两个委托。每次均在分发表比对时抛 ArgumentException，读取器与候选工厂调用均 0，旧版两端仍可用。修复后 v9 两端再各调用一次。2026-12-24 的 SDK 11.0.101 对照用两个独立程序集，公开静态导出编译成功，改回 internal 后消费方 CS0122。克隆的 record 通过值比较，ReferenceEquals 可检出替换。此对照未调用产品生成器。F13 的 R-Resource 用真实 RPC 两桥，以 find(7) 同取规范 7，再换等值描述符，断言原版仍可用、候选业务构造零次。
 - SEC02 以 `tests/Kx.Security.Tests/DecisionTests.cs` 枚举 Permit/Deny/Abstain 的全部 9 对。All 仅 Permit/Permit 通过，Any 恰好 5 对通过。记录短路后 evaluator 的实际调用次数，确保没有额外 I/O。未知值、抛错转 unavailable，检查未执行业务。空受保护权限表在启动期拒绝。
 
 ## M2 运行时与静态组合
 
 1. 在 `src/Kx.Security/SecurityGate.cs` 实现清单查询、匿名入口限制、身份核验、预算收紧和授权。CredentialRef 只按对象身份在测试适配器内解析，finally 移除引用。测试组合根先取得匿名入口资源，验证成功后才为用户处理器建 scope。
 2. SEC03 在 `IdentityTests.cs`、`BudgetTests.cs` 验证 A/u 与 B/u 交错 100 次，租户缺失、租户不符、资源不属 A、跨请求引用、已绑定 Context 均被拒绝。未到期成功时原 context 匿名、返回 u/A。父预算 105 时返回 105，父预算 200 时返回 120。now=120 的入站认证失败，父截止与撤销同时到达以父截止为先，调用方同时取消以取消为先。暂停在最后一项授权时到期，恢复后不放行。
+   - F01 用真实 Security 复测 [Core 的 C02/C03](core.md)。SEC03 固定匿名父截止 105、时钟 100、document.read、r、All(read,owner)。先对 A/u 到期 120 放行，只派生截止 200（结果 105），重绑 B 报 core.identity_bound，105 不执行业务。另组时钟重置 100，每次建全新父上下文、CredentialBinding 和凭据引用。首路宿主无认证结果；次路先使原会话撤销，重读当前状态返回 null；第三路换租户 B，验证 u/B 到期 120、RequestedTenant=B、r 归属 B 且两个 Permit，104 调用。三路 verifier 和 release 各 1 次，前两路均 unauthenticated 且 evaluator=0，末路 evaluator=2、截止 105，业务增量 0/0/1。负控复用撤销前授权应检出额外调用。
 3. 在 `src/Kx.Generators/Features/Security/` 解析声明、检查冲突并生成规则表，测试放 `tests/Kx.Generators.Tests/Features/Security/`。静态和手写清单排序后比较所有规则字段、全部 SEC01–03 的决定及调用顺序。重排无关源码后字节一致，不引用运行时反射。
 
 ## M3 入口故障与恢复
 
-- SEC04 在 `tests/Kx.Security.Tests/Composition/` 跑 HTTP、AOP、工具入口。宿主身份组件按官方公开验收样本验证受众、时间、撤销及合法轮换。只断言验证结果和映射，报告不含凭据。缺失、无效、权限不足、验证服务停止及重复认证输入分别得 401、401、403、503、400。校验 Bearer challenge，无效凭据与无凭据响应区分。验证器、缓存、处理器、工具分发均计数，拒绝后的下游计数全为 0。嵌套工具恢复不同租户被拒绝，父上下文保持原值。
+- SEC04 在 `tests/Kx.Security.Tests/Composition/` 先跑 HTTP、AOP、工具入口替身。真实入口归联合验收，宿主身份组件按官方公开验收样本验证受众、时间、撤销及合法轮换。只断言验证结果和映射，报告不含凭据。缺失、无效、权限不足、验证服务停止及重复认证输入分别得 401、401、403、503、400。校验 Bearer challenge，无效凭据与无凭据响应区分。验证器、缓存、处理器、工具分发均计数，拒绝后的下游计数全为 0。嵌套工具恢复不同租户被拒绝，父上下文保持原值。
 - SEC05 在独立验收使用明确受控的恢复入口替身，核对身份查询及回调次数。真实 SignalR、Execution 与以下宿主实验纳入 F05。先认证并入组，令 DO 休眠，同时挂起一个待恢复步骤；撤销身份，重建实例，以同一关联 ID 触发 Hub 与步骤恢复。两者都查询当前身份且无副作用，任务状态按 IJobAccess 拒绝约定转为 Paused。另测身份有效但成员关系撤销、无恢复能力、Origin 不在清单、流第一帧后撤销、重建时 verifier 抛错和再次连接成功。流不发第二项，旧作用域只释放一次，队列不得把拒绝记为已执行业务。workerd 与隔离 Cloudflare 各保留报告；无法实际触发休眠仅算重建样本。
 - SEC06 在授权错误、日志、指标标签、序列化声明、DO 附件、任务快照和生成文件检查合成标记零泄露。credential.ToString() 恒为 [redacted]。验证拒绝、取消、请求结束后映射条目数均为 0。
 
@@ -47,24 +50,24 @@ SEC08 增加双入口对照。用两个不同签名的读取器替身绑定同�
 
 ### SEC10 方法授权切片
 
-从 [Boot](boot.md) 的 minimal 工程开始，将本切片放入 `tests/app/Program.cs`。按需加入领域包与受控替身，使用 `dotnet kx build`、`dotnet kx explain --format json`、`dotnet kx test-slice app` 检查实际注册、覆盖和运行结果。仅切片构建启用测试替身，单独验证生产构建不含替身。
+独立阶段使用本地入口与受控宿主。联合验收从 [Boot](boot.md) 的 minimal 工程开始，将本切片放入 `tests/app/Program.cs`。按需加入领域包与受控替身，使用 `dotnet kx build`、`dotnet kx explain --format json`、`dotnet kx test-slice app` 检查实际注册、覆盖和运行结果。仅切片构建启用测试替身，单独验证生产构建不含替身。
 
-1. M1 在 `src/Kx.Security/{Attributes,AccessEntry}.cs` 固定 ResourceMember 与一次入场签名。空业务项目仅含 IDocuments、实现、根和一个宿主替身。以同一 public 方法分别删去许可、重复标注、改错线名，断言 KXSECURITY001。RPC 两处线名冲突单测 KXRPC006，缺少受保护能力不得开路由。HTTP 与 Hub 控制器各用一次按值末参 CancellationToken，核对只从已准入上下文注入且不进 schema。把令牌移进请求字段、响应字段或在该末参添加 SecuritySensitive，分别由安全读取器报 KXSECURITY004。移除违规字段后恢复。
-2. M2 在 `src/Kx.Generators/Features/Security/AccessRules.cs` 生成静态选择器，Boot 消费规则和原始入口表。`tests/Kx.Security.Tests/Composition/DocumentEntryTests.cs` 对 Read 传入 u/A、Id=r。两个 Permit 时依次记录 verify、read、owner、release、scope、target 各一次，任一 Abstain 均无后两项。Public 路径身份访问 0。拒绝时不允许从缓存命中、校验或构造目标。
-3. M3 用释放屏障夹在允许和开 scope 之间切换清单，预期 unavailable、release=1、scope=0。已拒绝又释放失败保留 forbidden。改正后新租约重新验证成功；复用旧引用仍失败。HTTP 路由和 Hub 顶层字段抽取同一规范 ID，替换描述符引用在发布前失败。逐项对照手写 AccessEntry，记录脱敏事件一次。
+1. M1 在 `src/Kx.Security/{Attributes,AccessEntry}.cs` 固定 ResourceMember、AccessResource、AccessDeclaration、AccessBinding、AccessManifest.Check 与一次入场签名。下列诊断在 M2 用源码与绑定签名夹具验收，真实桥在联合验收复测。空业务项目仅含 IDocuments、实现、根和一个宿主替身。以同一 public 方法分别删去许可、重复标注、改错线名，断言 KXSECURITY001。RPC 两处线名冲突单测 KXRPC006，缺少受保护能力不得开路由。HTTP 与 Hub 控制器各用一次按值末参 CancellationToken，核对只从已准入上下文注入且不进 schema。把令牌移进请求字段、响应字段或在该末参添加 SecuritySensitive，分别由安全读取器报 KXSECURITY004。移除违规字段后恢复。
+2. M2 在 `src/Kx.Generators/Features/Security/AccessRules.cs` 同一 AccessRules 单元一次发射静态选择器、Create、Export、EnterReadAsync。无 Boot 也能调用，加入 Boot 签名夹具后仍只有一份、无 KXGEN003，组合根只消费。`tests/Kx.Security.Tests/Composition/DocumentEntryTests.cs` 对 Read 传入 u/A、Id=r。两个 Permit 时依次记录 verify、read、owner、release、scope、target 各一次，任一 Abstain 均无后两项。Public 路径身份访问 0。拒绝时不允许从缓存命中、校验或构造目标。
+3. M3 用释放屏障夹在允许和开 scope 之间切换清单，预期 unavailable、release=1、scope=0。已拒绝又释放失败保留 forbidden。改正后新租约重新验证成功；复用旧引用仍失败。HTTP 与 Hub 两种读取器替身分别从路由和顶层字段抽取同一规范 ID，替换描述符引用在发布前失败。逐项对照手写 AccessEntry，记录脱敏事件一次。
 4. M4 在下述独立矩阵保存 SEC10 生成方法与计数。另跑 [五次调用](validation.md#五个模块的本地对照实验)，第一轮拒绝仍归还一次、作用域为零。该替身不作为真实验证器或撤权证据。
 
 ### SEC11 一次入场只记录一次最终拒绝
 
 1. M1 在 `tests/Kx.Security.Tests/EntryRejectionTests.cs` 固定五个公开字段，直接构造四参、五参 AccessEntry。输入 document.read、已核验 A/u、资源 r、两项许可。verify、evaluate、release、sink、scope、target 共用一次有序计数。未安装 sink 不增加观察调用，成功场景 scope 和 target 各 1，其他测试中两者始终 0。
 2. M2 在 `src/Kx.Security/AccessEntry.cs` 的最外层完成终态分流，内层始终等短租约释放。只按已定的三种静态码构造 AccessRejection。两项许可为 Permit、Abstain，时钟 101 入场、106 清理完成，预期按序 verify、read、owner、release、sink，事件为原 TraceId、document.read、Forbidden、security.forbidden、5。改为过期、provider 抛错和最终版本改变，分别得到 Unauthenticated、Unavailable、Unavailable。未登记操作仅传 null，禁止把外部字符串回显到记录中。
-3. M3 先让释放也失败，原拒绝与一次事件必须保留。仅释放失败则记 Unavailable。让 sink 返回 false 或抛出带哨兵的异常，确认业务错误引用与字段不变，无二次验权、二次通知或泄露。时钟倒退时 ElapsedMs 为 0。拒绝前父令牌已取消和仅截止分别维持原停止条件，sink=0。F05 中仍受保护的恢复调用进入 AccessEntry 后撤权，预期一次拒绝，后续处理与缓存均为零。受保护入口降为 Public 时在 Gate 前拒绝，AccessEntry 未运行，sink=0。把 AccessRejection 及 KxException 的测试派生类分别加入恢复 DTO，均须报 KXSECURITY004。负控将通知提到 release 之前，逐步序列必须能发现。
+3. M3 先让释放也失败，原拒绝与一次事件必须保留。仅释放失败则记 Unavailable。让 sink 返回 false 或抛出带哨兵的异常，确认业务错误引用与字段不变，无二次验权、二次通知或泄露。时钟倒退时 ElapsedMs 为 0。拒绝前父令牌已取消和仅截止分别维持原停止条件，sink=0。另在 owner 弃权、Gate 已抛出 forbidden 后挂起 release，取消父令牌后允许释放正常完成。保留原 forbidden，释放及 sink 各 1 次，scope=0。仅改 owner 为 Permit，释放窗口同样取消则为原令牌取消，sink=0。F05 中仍受保护的恢复调用进入 AccessEntry 后撤权，预期一次拒绝，后续处理与缓存均为零。受保护入口降为 Public 时在 Gate 前拒绝，AccessEntry 未运行，sink=0。把 AccessRejection 及 KxException 的测试派生类分别加入恢复 DTO，均须报 KXSECURITY004。负控将通知提到 release 之前，逐步序列必须能发现。
 
 **2026-12-24 本地对照。** 在隔离的 net11.0 控制台项目使用 SDK 11.0.101，清空 NuGet 源，以 `dotnet build -p:UseAppHost=true -c Release` 构建，直接运行宿主三次，逐字节比较输出一致。在 finally 先追加释放标记再通知失败，令观察者抛出异常。已登记和未知两种分支都先见释放，捕获的拒绝仍是原引用。该实验只检验手写对照的区分能力，产品实现和 NetWasm 仍按本页验收。
 
 ### SEC12 · 身份来源与执行入口独立替换
 
-1. M1 `tests/consumers/Security/Detached/` 仅引 Security，按 SEC01 的 document.read 规则手写清单。以两个可计数的身份、权限端口运行合法、无凭据、过期三次，业务次数依次为 1、0、0。
+1. M1 `tests/consumers/Security/Detached/` 仅引 Security，按 SEC01 的 document.read 规则手写清单。以两个可计数的身份、权限端口手写合法、无凭据、过期三次的预期，M2 实测，业务次数依次为 1、0、0。
 2. M2 一个端口一次只改一项决定，重跑 SEC02 的 9 对结果。保留声明表只换身份实现，核对拒绝分类和顺序。撤掉必需端口，处理器构造次数和凭据读取次数为零。
 3. M3 在不同消费者给同一入口分别配请求和恢复适配器。首调成功后撤销，再恢复时重新核验且零业务调用。只导出 SEC11 静态拒绝码，调用方独立映射外壳。
 4. M4 直接校验主程序集无具体身份 SDK、HTTP、Hub、Job 及日志后端。断开传输仍跑全部决定表。将旧授权放入重放夹具，必须能检出额外业务调用。

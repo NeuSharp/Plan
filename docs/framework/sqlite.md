@@ -5,21 +5,21 @@
 ## M1 · 锁定端口和失败样例
 
 * 先在两个文档 checkout 跑 `python3 eng/ci/run.py --all`，再在 Plan 跑 `python3 eng/ci/graph.py --design ../Design --ready`，对 [SQ-PORTS](../sqlite/tasks/SQ-PORTS.md) 跑 `python3 eng/ci/matrix.py --design ../Design --packet SQ-PORTS`。校验 25,679 条运行时记录和工具、手册合计 31,732 个审查项，117 项行为、64 条资格和 U01–U10 均有归属。任一漂移停止汇总，不能直接重算摘要。
-* M1 冻结后 SQ-SURFACE、SQ-ORACLE、SQ-BUILD 与 SQ-CI 可并行准备。七项目白名单只限 SQLite 子图。Kx.Sqlite 由 SQ-CORE 建立，Kx.Sqlite.Generator 与 Kx.Sqlite.Tool 分别由 SQ-GEN 和 SQ-SCHEMA 交付，Kx.Sqlite.Local 归 SQ-LOCAL，Kx.Sqlite.Cloudflare 由 SQ-D1、SQ-DO 分文件拥有，Kx.Cloudflare.Abstractions 归 SQ-PORTS，Kx.Cloudflare.SharpFlare 归 SQ-BRIDGE。SQ-BUILD 通过即派 SQ-PORTS、SQ-CORE、SQ-SCHEMA 与 SQ-PACKAGE，按图等待各自验收依赖。两份独立端口实现重放 P01–P06，故意泄露 SDK 类型或反向引用 Sqlite 均应失败。SQ-PORTS 的 API 与夹具摘要交给平台团队，禁止重复施工。
+* M1 冻结后 SQ-SURFACE、SQ-ORACLE、SQ-BUILD 与 SQ-CI 可并行准备。七项目白名单只限 SQLite 子图。Kx.Sqlite 由 SQ-CORE 建立，Kx.Sqlite.Generator 与 Kx.Sqlite.Tool 分别由 SQ-GEN 和 SQ-SCHEMA 交付，Kx.Sqlite.Local 归 SQ-LOCAL，Kx.Sqlite.Cloudflare 由 SQ-D1、SQ-DO 分文件拥有，Kx.Cloudflare.Abstractions 归 SQ-PORTS，Kx.Cloudflare.SharpFlare 归 SQ-BRIDGE。Release 工程图逐边比 projects.tsv，Sqlite 必有 Generator 编译期项目边。删边并手塞同名 DLL 也判失败。另验还原的运行图 Sqlite 无 Kx 运行依赖，analyzer 仅一份。SQ-BUILD 通过即派 SQ-PORTS、SQ-CORE、SQ-SCHEMA 与 SQ-PACKAGE，按图等待各自验收依赖。两份独立端口实现重放 P01–P06，故意泄露 SDK 类型或反向引用 Sqlite 均应失败。SQ-PORTS 的 API 与夹具摘要交给平台团队，禁止重复施工。
 * 新建 `Framework/ParityTests.cs` 和 `Framework/CommitTests.cs`，先冻结下述 S1–S6 反例及预期，不生成待测结果来填期望。同时冻结 S7 的订单迁移、复合键与手写期望、S8 的外部回执及 S9 的有序和乱序输入。SQ-* 各自的源码和原始验收仍由包表独占。
 
 M1 的交付是快照、端口输入和手写反例，可独立冻结。无须等待 SQ-BUILD 或主包运行。
 
 ### 本轮账本和精确发现
 
-* 本轮覆盖 [历史交接](../sqlite/README.md) 与 [产品 CI](../sqlite/product-ci.md) 的产品基线、集成分支及 PR 目标核验。冻结任务记录的 Kx main 基线，从该提交派生并提交英文 [all] PR 到 main。内层账本仍只有 design（`39af68a0a210f1db219cc61973c9b991b40e5bfa`）和 accepted，条目仍为 id、commit、pr、run、evidence。外层清单绑定 main 基线、当前 Plan 和框架 Design 锁、TX4.framework.1 与 SERV2.framework.1 输入摘要、内层账本摘要、实际 PR head、被测合并树及报告摘要。逐项复核必需作业、制品原字节及生产提交在接收分支的祖先关系。squash 后不能拿新哈希冒充被测提交，变树或缺祖先须重新验证。历史图与 dispatch.py 只核验原结构和依赖。
+* 本轮覆盖 [历史交接](../sqlite/README.md) 与 [产品 CI](../sqlite/product-ci.md) 的产品基线、集成分支及 PR 目标核验。冻结任务记录的 Kx main 基线，从该提交派生并提交英文 [all] PR 到 main。内层账本仍只有 design（`39af68a0a210f1db219cc61973c9b991b40e5bfa`）和 accepted，条目仍为 id、commit、pr、run、evidence。外层清单绑定 main 基线、当前 Plan 和框架 Design 锁、TX4.framework.1、SERV2.framework.2、API3.framework.1 与 GEN3.framework.1 输入摘要、内层账本摘要、实际 PR head、被测合并树及报告摘要。逐项复核必需作业、制品原字节及生产提交在接收分支的祖先关系。squash 后不能拿新哈希冒充被测提交，变树或缺祖先须重新验证。历史图与 dispatch.py 只核验原结构和依赖。
 * SQ-BUILD 与 SQ-CI 联合 PR 在同一个 main 合并树各出一份报告，先登记 BUILD 解锁 PORTS 开工，再登记 CI 满足 PORTS 的验收前置。换成历史 sqlite PR、错合并树、过期报告或缺失祖先，拒绝该项并撤下依赖项。单改当前向量仅撤销受影响的新证据。
 * 在 SQ-CI 登记既有套件的 TestCategory。Framework 下 ParityTests.cs（S1、S2、S6）→ SQ-DIFF，CommitTests.cs（S3–S5、S9）→ SQ-TX，MigrationTests.cs（部署与接管）→ SQ-SERVICES，UpgradeConsumerTests.cs（双锁与输入清单）→ SQ-ACCEPT。只放可隔离的托管输入与断言，保持原共享程序集六条直接边。每个具名场景预先登记唯一显示名 `Framework.<文件主名>.<场景>.<分支>`、caseId、host、step 及独立 variant，按原八元键入册。无分类发现集必须与 27 个适配器登记行并集相等，按 uid 关联唯一通过的 TRX 行。删一条登记或多一项未归类测试均失败。
 * SQ-WORKER 在原安装包 Worker 夹具分别对真实 D1 和 DO 运行适用的 S 行及迁移，保留独立新会话或新事件读回。托管替身只验证时序和损坏响应。框架外部消费者另做 Core、Aop、Reliability 叠加与 REL08，禁止反向注入共享测试或新增第 28 个适配器。SQ-ACCEPT 自身只消费前序输入，框架在其结束后再核对报告。
 
 ## M2 · 并行实现与差分
 
-汇合 SQ-BUILD、SQ-CI、SQ-PORTS、SQ-CORE 的实测通过证据，后续包按独立开工边接续。本节 S1/S2 先交固定语料，实际三端运行并入 M3。
+汇合 SQ-BUILD、SQ-CI、SQ-PORTS、SQ-CORE 的实测通过证据，后续包按独立开工边接续。S1/S2 先在 Local 验真实渲染、执行及绑定，三端差分在 M3。SQ-CORE 冻结 FreezeMutation，由 SQ-DML、SQ-TX 实测父子同连接通过，替换 EXISTS 连接、混入 raw、释放租约逐个拒绝，业务写零派发。冻结后改原绑定数组不能改变执行值。
 
 * 以下只列开工边，均等左侧节点通过，另按原图逐项检查 acceptance_dependencies。SQ-PORTS 后启 SQ-BRIDGE。SQ-CORE 后启 SQ-LOCAL、SQ-MODEL、SQ-PARSER、SQ-TX。SQ-CORE 加 SQ-PORTS 后启 SQ-D1、SQ-DO。SQ-CORE 加 SQ-SURFACE 后启 SQ-API。SQ-API 后启 SQ-EXPR、SQ-SELECT、SQ-DML、SQ-DDL、SQ-MAPPING。SQ-API 加 SQ-SCHEMA 后启 SQ-GEN、SQ-CONSUMER。SQ-MODEL 后启 SQ-SERVICES。SQ-BRIDGE 加 SQ-ORACLE 后启 SQ-WORKER。SQ-ORACLE 加 SQ-CORE 后启 SQ-DIFF。SQ-CI 加 SQ-SURFACE 后启 SQ-ACCEPT。例：可先写 SQ-PACKAGE 的夹具，但 SQ-SERVICES、SQ-D1、SQ-DO 未通过时不可封存六包。
 * S1 用含 `(1,7)` 的源表向含 `(1,2)` 的目标表执行 `INSERT INTO dst SELECT * FROM src WHERE true ON CONFLICT(id) DO UPDATE SET v=excluded.v`。删掉 WHERE 应无法正确解析，渲染器必须保留已有谓词或补真谓词。结果只有 (1,7)，对照 Java 渲染与每端绑定列表。S2 用行 (A,2,9)、(A,2,8)、(B,1,4)，按组首选 rank 降序、id 升序，每组仅得 8、4。打乱插入顺序、UNION ALL 同表再测，内外 LIMIT 和重复标签保持度数与行数。
@@ -39,7 +39,7 @@ M1 的交付是快照、端口输入和手写反例，可独立冻结。无须�
 
 ### S5/S6 部署消费者与历史迁移
 
-SQ-SERVICES 的部署器仅为测试夹具。保留原 SERV 2 历史和以下手写时序，不在 SQL 包交付部署流程。独立套件只用 SQL 端口和夹具状态，`kx-sqlite` 的 `--migrations` 与 `--database` 仍分别支持新私库回放和一致只读元数据采集。由 [Migrations](migrations.md) 在独立工作区用同一对 SQL 文件重跑 MG01、MG02 和 MG05，禁止将该工具装入 SQ 任务。
+SQ-SERVICES 的部署器仅为测试夹具。独立包须按 Design 的 SERV 公开表，在移除部署工具后由外部调用者逐项编译 Migration 类型、工厂与 12 成员，分别跑有效、篡改、漂移及拒绝路径。删掉 Execute 或 Baseline 但保留夹具通过，公开面闭包仍失败。保留原 SERV 2 历史和以下手写时序，不在 SQL 包交付部署流程。独立套件只用 SQL 端口和夹具状态，`kx-sqlite` 的 `--migrations` 与 `--database` 仍分别支持新私库回放和一致只读元数据采集。由 [Migrations](migrations.md) 在独立工作区用同一对 SQL 文件重跑 MG01、MG02 和 MG05，禁止将该工具装入 SQ 任务。
 
 在 `Framework/MigrationTests.cs` 按 Local、DO、D1 各建两个全新隔离资源 A/B，记录全部物理操作。手写 LF 结尾的 `001.sql` 为 `CREATE TABLE item(id INTEGER PRIMARY KEY,v INTEGER NOT NULL);`，`002.sql` 为 `ALTER TABLE item ADD COLUMN rev INTEGER NOT NULL DEFAULT 1;`。用 Tool 对只含 001 及含 001、002 的目录各产出快照，再用相同输入执行 --check。冻结文件和快照原字节摘要，部署器只读，不在运行时调 Tool。独立夹具以 `CREATE TABLE kx_schema_history(n INTEGER PRIMARY KEY CHECK(n>0), file_hash TEXT NOT NULL, snapshot_hash TEXT NOT NULL)` 建空表。每步文件后同批执行 `INSERT INTO kx_schema_history(n,file_hash,snapshot_hash) VALUES(?,?,?)`，依次绑定正序号、文件与该前缀快照的 SHA-256 小写十六进制。建表自身不写历史行。测试专属的前缀和外部观察全部由夹具手写。
 
@@ -52,8 +52,8 @@ SQ-SERVICES 的部署器仅为测试夹具。保留原 SERV 2 历史和以下手
 
 现有命令为 M1 的文档检查和 Kx 根的 `dotnet run --project eng/Kx.Build -- Verify --projects hello`。后者只验证 Hello。以下两套产品工具待交付，验收不调用全局工具。
 
-1. SQ-SCHEMA 用 [订单夹具](repositories.md) 六列 STRICT 表和索引，按 Design 原文存为 UTF-8 LF 的 `migrations/001.sql`。空包缓存中只还原 Kx.Sqlite.Tool。运行 `dotnet kx-sqlite snapshot --migrations migrations --out schema/orders.kxsqlite.json`，重复导出逐字节相同，再追加 `--check` 退出 0。分别改注释、删除输出，检查退出 2、目录无新写入。混用 --database 与 --migrations 退出 1。用独立前缀目录生成快照时保持相同文件名 orders，避免改变逻辑库 ID。
-2. SQ-GEN 复跑 RP01 的三组选项。SQ-CONSUMER 在原独立安装夹具构建 `dotnet build src/Shop.Schema/Shop.Schema.csproj` 再编译纯 SQL 消费者。只传两个 AdditionalFiles 给 Schema，保留引用程序集、选项、快照、生成文件与最终 DLL 摘要。检查 OrdersKey(string TenantId,string Id)、OrdersDao.FindById、OrdersRecord.Version 为 long。手工预置 A/o1/u1/new 和 B/o1/u2/paid，版本均 1、创建时间 1000。DAO 按全键及手写 DSL 带双谓词读 A 只得第一行。单列 id 负控得两行，调用单列唯一查找应编译失败。删除配对快照、只开 DAO、迁移重命名 buyer_id 后刷新，分别验证 KXSG002、KXSG005 和旧访问点编译失败。原夹具不引入框架包。
+1. SQ-SCHEMA 只用同名 Design 页 S7 附带的六列 STRICT 表、索引和三组选项，先逐件核对四个原件摘要，再按原文存为 UTF-8 LF 的 `migrations/001.sql`。空包缓存中只还原 Kx.Sqlite.Tool。运行 `dotnet kx-sqlite snapshot --migrations migrations --out schema/orders.kxsqlite.json`，重复导出逐字节相同，再追加 `--check` 退出 0。分别改注释、删除输出，检查退出 2、目录无新写入。混用 --database 与 --migrations 退出 1。用独立前缀目录生成快照时保持相同文件名 orders，避免改变逻辑库 ID。
+2. SQ-GEN 依次单独写入 S7 的三个选项原件，按 RP01 验 DTO/DAO 关关、开关、开开。三次目录 Fingerprint 相同，BuildIdentity 两两不同。SQ-CONSUMER 在原独立安装夹具构建 `dotnet build src/Shop.Schema/Shop.Schema.csproj` 再编译纯 SQL 消费者。只传两个 AdditionalFiles 给 Schema，保留引用程序集、选项、快照、生成文件与最终 DLL 摘要。检查 OrdersKey(string TenantId,string Id)、OrdersDao.FindById、OrdersRecord.Version 为 long。手工预置 A/o1/u1/new 和 B/o1/u2/paid，版本均 1、创建时间 1000。DAO 按全键及手写 DSL 带双谓词读 A 只得第一行。单列 id 负控得两行，调用单列唯一查找应编译失败。删除配对快照、只开 DAO、迁移重命名 buyer_id 后刷新，分别验证 KXSG002、KXSG005 和旧访问点编译失败。原夹具不引入框架包。
 3. 联合验收由 [Boot BT08](boot.md)、[Data DA01](data.md) 和 [Repositories RP01](repositories.md) 复用上述字节。新根运行 `dotnet kx new Shop --starter data`，进入 Shop，执行 `dotnet tool restore`、步骤 1 的只读检查、`dotnet kx build` 和 `dotnet kx test-slice data`。从编译日志核实 Schema 的引用程序集先于 Shop 生成，Shop 无快照输入。故意把表放回同轮生成，报 KXREPOSITORIES002。恢复引用后无需清缓存即可重建。验证每个 SQL 类型只有一份，仓库实现恰一份。
 4. 模板临时库先执行 001，启用 DAO 的联合变体先改选项并重新构建。切片通过 App.OrderRepository(scope) 插入 A/o1 并读取，使用同会话 DSL 复读，三次各一条业务语句。另开同步事务，以子会话新建仓库，更新到 paid、版本 2，事务内读回再抛错。关闭所有句柄后让步骤 2 的独立程序重开同一文件，DAO 仍读 new、版本 1。另跑反例去掉抛错，确认能检出错误提交。禁用 DAO 时用显式 DSL 重开。切片结束删临时库。联合验收在框架外层完成，不反向阻塞 SQ-ACCEPT。
 
@@ -69,10 +69,12 @@ SQ-SERVICES 在 MigrationTests 复制代际 7、前缀 1、键 k 已提交的库
 
 1. SQ-TX 在 `Framework/CommitTests.cs` 登记 `ProjectionOrder`。SQ-WORKER 复用同一份输入。仅用 SQL 测试自己的事务、参数、计数、精度、故障后读回，不加载其他框架模块。先冻结 Design S9 的手写表、SQL 和原始字节，再用参数化 DSL 生成等价命令。正例与负例各用全新数据库。来源和目标分别运行 Local 文件库与实际 DO/D1 单端夹具。
 2. 以 tenant=A/B、id=o1、代际 7、上限 2 建表。来源先成功写 A v1、v2，再将 v3 的容量更新设为零行。即使前一条业务更新已成功，立即 CHECK 也必须撤销整笔写入。读回 A 版本 2、pending=2、票 2。两次核销同一票只有一次递减。换租户、错 bytes、旧代、错版本、超限和已删键均不得修改目标。逐一让业务、票、发布和核销处的约束失败，重开验证全部行与守卫空表。
-3. D1 单批输入 raw 原始 BLOB，空值、00、ff、00ff 分别比较。A 先写 v2 再 v1，B 独立写 v1。旧版物理修改匹配一行，A 逐列保持 v2。第三版墓碑后第一版不能复活。另建没有同键接收记录、预填 v2 的目标，给不同 image 的 v2 触发零行 CHECK，重读不得残留接收记录或凭据。把约束改为只验版本不验 image，冲突须被负控检出。以 9007199254740993 与前值重跑整数保序和相等判断，走 SQL 精确文本桥。投影枚举用同时间两键跨页，去掉租户括号须能检测串读。
+3. D1 单批输入 raw 原始 BLOB，空值、00、ff、00ff 分别比较。A 先写 v2 再 v1，B 独立写 v1。旧版物理修改匹配一行，A 逐列保持 v2。第三版墓碑后第一版不能复活。另建没有同键接收记录、预填 v2 的目标，给不同 image 的 v2 触发零行 CHECK，独立重开须 sq_receive、projection_receipt 同键均 0，原 item 保持原字节。反例仅把 sq_receive 移到批外先提交，CHECK 失败后同键为 1、0，必须发现孤行。再单独把守卫移出批次，必须检出孤立凭据。把约束改为只验版本不验 image，冲突须被负控检出。以 9007199254740993 与前值重跑整数保序和相等判断，走 SQL 精确文本桥。投影枚举用同时间两键跨页，去掉租户括号须能检测串读。
 4. 性能按成功写、过载回滚、重投去重、回源缺失各记录独立物理调用。目标写入只允许一个原子 batch，前置主库核对另计。计数辅助、事务控制和 guard 不得被优化删除。F09 只归档 SQL 侧结果。由 [Projection PJ03–05](projection.md) 消费相同语料，E14 复验 [DA14](data.md) 的应用装配。若宿主不能保证直接计数、原子回滚或无损版本，阻断组合部署。
 
-**2026-12-24 独立原语复验。** 用 SQLite 3.55.0 按 Design 的七列 UPSERT 逐字执行，按 A/v2、A/v1、A/v2 异文、B/v1、A/v3 墓碑、A/v1、A/9007199254740993、A/9007199254740992 写入，直接计数 1、1、0、1、1、1、1、1。较旧输入不改变任何投影字段。另用本地 workerd 1.20261216.1 的 D1 first-primary 会话将版本槽改为 `CAST(? AS INTEGER)`，传十进制文本，输出以 `CAST(version AS TEXT)` 读回。每批为接收登记、UPSERT、计数、守卫、清理。先 A/v2、u1、100、0102，再 A/v1、u2、99、00ff，仍为 v2、u1、100、0102。同版本异文触发 CHECK，前置接收行回滚，计数仍为 2。最后以 9007199254740993 墓碑和较小的 9007199254740992 活记录验证，读回准确大整数、deleted=1、image=ff。使用独立简化 BLOB，未验证产品 DSL、实际消息编解码或远端资格。
+**2026-12-24 独立原语复验。** 用 SQLite 3.55.0 按 Design 的七列 UPSERT 逐字执行，按 A/v2、A/v1、A/v2 异文、B/v1、A/v3 墓碑、A/v1、A/9007199254740993、A/9007199254740992 写入，直接计数 1、1、0、1、1、1、1、1。较旧输入不改变任何投影字段。另用本地 workerd 1.20261216.1 的 D1 first-primary 会话将版本槽改为 `CAST(? AS INTEGER)`，传十进制文本，输出以 `CAST(version AS TEXT)` 读回。每批为接收登记、UPSERT、计数、守卫、清理。先 A/v2、u1、100、0102，再 A/v1、u2、99、00ff，仍为 v2、u1、100、0102。同版本异文触发 CHECK，前置接收行回滚，计数仍为 2。最后以 9007199254740993 墓碑和较小的 9007199254740992 活记录验证，读回准确大整数、deleted=1、image=ff。该历史探针缺独立凭据与核销，不能抵扣完整 S9。使用独立简化 BLOB，未验证产品 DSL、实际消息编解码或远端资格。
+
+**2026-12-24 文件库复验。** SQLite 3.55.0 按本页配套 Design 的 S7 四个摘要和 S9 v2 帧复算一致。在独立文件库预置 v2/paid，不写接收键。将末字节改成 65，七列 UPSERT 直接影响 0 行，守卫 CHECK 失败，重开后接收、凭据、守卫均 0 且原 image 不变。若把接收独立提交，重开变为 1、0、0，能检出孤行。仅验证 SQL 原语与静态输入，未验产品快照工具和云端。
 
 ## M4 · 独立发布验收
 

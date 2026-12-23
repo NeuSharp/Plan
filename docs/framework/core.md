@@ -10,6 +10,8 @@
 
 **C15**　在 `tests/Kx.Core.Tests/PriceBookBoundaryTests.cs` 固定 PriceBook 和 PriceHost 两个外部消费项目输入。前者面向 net10.0、net11.0，唯一业务方法 `int Read(KxContext context, IClock clock)` 检查停止后返回 42。成功次数由调用方记录，不在 PriceBook 存状态。两个项目仅从独立本地源安装候选包，宿主另引用编好的价格库。
 
+**C01 位置记录的公开面。** 在 `KxErrorTests.cs` 使用命名参数和默认 Retryable 构造，解构后按位置核对两个字符串与 false，复制与原值结构相等。两个字符串分别传 null，断言构造失败及参数名。在独立源码尝试 `error with { Retryable = true }` 及分别重写 Code、Message，三处均须 CS0200。用 SDK 11.0.101 的 net11.0 引用集、C# 14 与 15 验过签名夹具。照抄位置参数而不显式定义只读属性时赋值反例编译成功，显式只读后两版均拒绝。派生属性覆盖的 CS0506 均指向 Error。
+
 ## M2 实现与单元验收
 
 上下文及错误、槽及缓存、释放器可在公开面冻结后分人并行。合入顺序为 Context → 生命周期与解析 → 释放；测试尽量由独立调用方持有日志。
@@ -30,7 +32,7 @@ C03 的替身在测试编译变体替换内部双令牌链接工厂；禁止增�
 
 - C08 `InterleavingTests.cs` 用显式放行点交错 A/B 两请求 1000 轮，每轮在第一次读取身份和第二次读取间交换执行权、取消 A、关闭 A。B 从不看见 A 的租户或异常，仍可调用。托管版本再以 32 并发调用竞争同一 Singleton，构造一次。单 reactor 上重放同步重入，禁止依赖线程竞争来覆盖该分支。
 - C09 `ScopeBoundaryTests.cs` 用手写流在首项后挂起，提前关闭根失败；取消、break、末项抛错时依次释放枚举器、以链接上下文打开的 scope、外层 lease。scope 释放器挂起时取消 Q，恢复后 lease.Context 可读且已取消；注入释放异常仍关闭 lease，此后读取抛 ObjectDisposedException。独立 DI 调用在操作、scope、root 分别抛 E0/E1/E2 时直接内层异常按原引用依次为三者，不展开嵌套聚合；仅 E0 时原样重抛。丢弃旧实例后在新 root 重放同一任务 ID，检查新 Singleton 与新验证上下文，历史进度只来自持久化替身。另测任务主错与 DI 释放错同时发生时，容器调用方可见有序二者，流内部仍按 Streaming 契约保留读取主错。
-- F01 在独立消费者使用 Security 实现重新跑 C02、C03。验证认证失败、已撤销和新请求换租户三路，计数分别为 0、0、1。真实 Security 的回归归联合验收，Core 本身不导入 Security 也不等待它发布。若 F01 改变上下文边界，先修 core.md、C02/C03 和生成器夹具，再复查全部消费者。
+- F01 在独立消费者使用 Security 实现重新跑 C02、C03。验证认证失败、已撤销和新请求换租户三路，计数分别为 0、0、1。第一组另验截止。固定 100，先验 A/u 成功，只绑定不调用，子上下文派生截止 200 仍取 105，尝试重绑 B 抛 core.identity_bound，到 105 业务计数 0。另组在 100 重新建匿名入口，按 SEC03 的 document.read、资源 r、read/owner 两项 All，逐路创建独立凭据引用和 verifier。首路无认证结果，第二路重取时已撤销返回 null，第三路按新入口核实 B/u、过期 120、资源归 B 且两项许可，截止 105，在 104 调用一次。故意复用首组的已验证身份必须能检出撤销后额外调用。真实 Security 的回归归联合验收，Core 本身不导入 Security 也不等待它发布。若 F01 改变上下文边界，先修 core.md、C02/C03 和生成器夹具，再复查全部消费者。
 
 C10 `BoundaryTests.cs` 使用同一个导出槽模型，手写代理外层槽依赖一个实际处理器槽。只取槽零构造，第一次 Get 后构造计数 1，再次 Get 仍为 1。换作用域得到新代理，根级时钟仍为同一对象。用另一个 root 复用该槽，验证没有跨 root 共享实例。恢复输入附带不同的 SubjectId、TenantId 和更长的 deadline，拒绝把它们直接绑定回 Core。生成装配等价性由 G10 反向复核，Core 测试不安装生成器。
 
@@ -42,7 +44,7 @@ C13 `RequestInputTests.cs` 和 `DrainTests.cs` 只引用本模块。用同一槽
 
 ### C14 外部容器借用和逐入口迁移
 
-1. M1 在 `tests/consumers/Kx.Core.cs` 增加独立调用者。固定共享 Client 实现 ICatalog 和 IAsyncDisposable，首次关闭后查价抛 ObjectDisposedException。旧入口与 Core 入口各查 42，均返回 7。ReadOnlyCatalog 仅实现 ICatalog，Lookup 只依赖 ICatalog 和 KxContext，自有异步清理计数器。另编译一个 sealed BadOrder 派生类，以 `base(new KxError("orders.invalid","Invalid order."))` 初始化，私有哨兵仅放只读 Detail。禁止重写 Error 的编译负例要定位在 override。
+1. M1 在 `tests/consumers/Kx.Core.cs` 增加独立调用者。固定共享 Client 实现 ICatalog 和 IAsyncDisposable，首次关闭后查价抛 ObjectDisposedException。旧入口与 Core 入口各查 42，均返回 7。ReadOnlyCatalog 仅实现 ICatalog，Lookup 只依赖 ICatalog 和 KxContext，自有异步清理计数器。另编译一个 sealed BadOrder 派生类，以 `base(new KxError("orders.invalid","Invalid order."))` 初始化，私有哨兵仅放只读 Detail。禁止重写 Error 的反例断言 CS0506，位置是派生属性名 `Error`。改成 virtual 后必须检出反例失效。
 2. M2 在 `ExternalOwnerTests.cs` 用同一 Client 建两根，每根独立工厂和槽。A 根两请求共用一个门面，B 根有第二个门面。三次 Lookup 各自保留正确主体、三次独立释放。令 A 的第二个请求清理挂起，此时 Drain 未完成，B 和旧入口仍读 7。放行并卸下 A，A 开域失败，B 继续工作。关闭 B 后再次从旧入口读取成功。此刻客户端释放数 0，宿主终止后恰为 1。门面构造总数 2。
 3. M3 换新进程，仅将 A 工厂改为直接返回原 Client。关闭 A 后释放数变 1，旧入口失败，测试必须检出。恢复门面后重复正常路径。Lookup 抛 BadOrder 时按 KxException 捕获同一对象，只投影登记码，哨兵和原消息不进入输出。再令其释放失败，依 C09 断言业务异常仍为第一项。M4 只装候选 Core，核对包依赖无宿主和验证库。
 

@@ -4,7 +4,7 @@
 
 ## M1 合同与负例
 
-1. `StreamEvent.cs`、`IRecoverableStream.cs`、`IStreamSink.cs`、`StreamPump.cs` 锁定 Design 同名公开面，编译 net10.0 和 net11.0 的无生成器调用者，先以失败测试证明后续实现不可省略。
+1. `StreamEvent.cs`、`IRecoverableStream.cs`、`IStreamSink.cs`、`StreamPump.cs` 锁定 Design 同名公开面，只冻结签名与手工预期，无 Core 产物也能完成。M2 起使用真实 Core 编译 net10.0 和 net11.0 的无生成器调用者，禁止在测试项目另造 Core 同名类型。
 2. `Fixtures/ScriptedSource.cs` 用可手动放行的异步边界记录 Get、Move、Current、Dispose、并发峰值。另建 RecordingSink、FakeClock、ReplayLog，只通过显式信号推进。编写 `ContractTests.cs`，断言空流写 0，序号 [1,2] 写 2，[0] 写 0 后失败，[1,1]、[1,3] 写 1 后失败。内部状态预置 MaxValue−1 验证最后一项可写，下一项报 streaming.sequence。
 3. 参数化 Kind 长度 1/64/65、首字大写、换行和句点，Cursor 空串/null/1/512/513/含 CR、混用 null 与值、相邻重复值。越界项不得进入 sink，分别核对 streaming.kind 和 streaming.cursor。
 
@@ -20,7 +20,7 @@
 
 `AdapterPressureTests.cs` 用不可暂停回调双桩填满 16 × 4096 字节，追加 1 字节立即断开并报 streaming.overflow。另测单项 65537 和 17 × 1 字节，覆盖两个上界。检查残留缓冲为零。以上测试禁止增加对宿主、持久化或 HTTP 包的引用。
 
-F15 OneRead 用 AI 的 StreamAsync 双桩作原始源。直接 `StreamPump.Guard(source,clock,parent).GetAsyncEnumerator(otherToken)` 并显式逐项 await 写入。用两个独立可取消源，挂起第二次 Move，在同一屏障取消两个 token 后放行。仅一次取消出口，Move=2、Write=1、源 Dispose=1，Guard 内部 lease 释放调用=1。F11 和 F26 在各自拥有模块复用缓冲与取消轨迹。
+M3 本地只验通用生命周期。F15 OneRead 联合项目另引 AI，按 AI-02 实现 `Kx.AI.IModelClient` 记录器，CompleteAsync 调用即失败。构造 `new Request("one",new Model("test","m",4096,true,false,false,false),[new Message(ChatRole.User,[new Part(PartKind.Text,"x")])],[],32)`。经接口调用一次 `IAsyncEnumerable<StreamEvent<Update>> source = client.StreamAsync(request,parent);`，捕获 Request 与 parent，首项为 `new StreamEvent<Update>(1,"ai.text",new Update(0,new Part(PartKind.Text,"x")))`。普通脚本绕过接口即使计数相同也拒绝。直接 `StreamPump.Guard(source,clock,parent).GetAsyncEnumerator(otherToken)` 并显式逐项 await 写入。用两个独立可取消源，挂起第二次 Move，在同一屏障取消两个 token 后放行。仅一次取消出口，Move=2、Write=1、源 Dispose=1，Guard 内部 lease 释放调用=1。F11 和 F26 在各自拥有模块复用缓冲与取消轨迹。
 
 ## M4 发布验收
 
@@ -49,7 +49,7 @@ print(writes, sum(sizes))
 | 注入点 | 预期调用轨迹与持久位置 |
 | --- | --- |
 | S-Encode（F12）在 RecordingSink.WriteAsync 内编码 43 抛指定异常 | CopyAsync 保留原错，Move=1、WriteAsync 进入=1、内存宿主提交=0、写成功返回=0、源 Dispose=1。确认仍在 c42，恢复首项 (1,43) |
-| 44 在宿主接受后断线，完成状态未知 | 不自动重发，位置为 c43，重开时容许 44 重复，业务只应用一次 |
+| 44 在宿主接受后断线，完成状态未知 | 不自动重发，位置为 c43，重开时容许 44 重复，重放仍用 c44。令 45 与 44 的值相同但游标 c45，业务应各应用一次。负控改为重放 44 发新游标，源验收须因换号失败 |
 | 已确认 c44，随后清理失败 | 失败可见且确认不倒退，重开第一项为 Sequence=1、持久编号 45 |
 | 事件 44 追随 43 却再次携带 c43 | 只写第一项，第二项 streaming.cursor。无游标源从第 2 项开始出现 c44 同样拒绝 |
 | S-Pressure（F15）宿主专用循环，16 个 4096 字节块，第一个写仍挂起 | 峰值含挂起项为 65536，下一字节不得入队。挂起项结算后释放全部对象，无后续 Move |
@@ -61,25 +61,25 @@ print(writes, sum(sizes))
 * OneRead 在 Streaming 内部只经 `ReleaseLease(KxContextLease lease)` 释放 Guard 的 lease。每次调用先通知本枚举器的测试观察器，再由 finally 调真实 Dispose。组合测试借助测试程序集的内部访问注入，公开面不变。分别核对源先释放、释放调用数和释放后读取 lease.Context 抛 ObjectDisposedException。负控在同一关闭分支连续调用此入口两次，虽活跃数归零，观察值 2 必须使断言失败。
 * M2 在 LifecycleTests 中先 Get 后立刻 Dispose，源 Get、网络打开、取消注册均为 0，第二次 Get 抛 streaming.consumed。另用 getter 读取两次就抛的源，连读 Guard.Current 两次得同一条事件且 getter 次数为 1。令 getter 在返回时取消，外层 Move 抛取消、无 Current、源 Dispose=1、lease 活跃数=0。
 * M3 在 ReplayTests 先读 H=44，登记前插入 45，复读即交付。再在登记后插入 47 并丢弃通知，46 被谓词过滤，推进脚本时钟 999 ms 无项，1000 ms 交付 47，Sequence 仍连续。下轮等待时取消，等待者和读事务均为 0。篡改租户且位置已过期仍得 streaming.cursor，正确归属已裁剪位置才得 streaming.expired。
-* M3 在 AdapterPressureTests 实现共享终止状态、直接枚举 Guard 的宿主循环双桩，不用 CopyAsync。固定在途一项 4096 字节与 15 个等大待发项。第 17 个回调送 1 字节，不得复制，退订同步回调第 18 项也不入队。先释放 15 个未发缓冲，放行首写成功才释放最后一个，Move=1、Write=1、streaming.overflow 一次、退订一次、无尾部成功信号。去掉第 17 项并发送正常完成，必须先交付 16 项，第 17 次 Move 返回 false。
+* M3 在 AdapterPressureTests 实现共享终止状态、直接枚举 Guard 的宿主循环双桩，不用 CopyAsync。固定在途一项 4096 字节与 15 个等大待发项。第 17 个回调送 1 字节，不得复制，退订同步回调第 18 项也不入队。先释放 15 个未发缓冲，池归还即覆写。放行首写成功至 Dispose 前重读 Current 仍是原 4096 字节，额度仍占一项，Dispose 才释放最后一个，Move=1、Write=1、streaming.overflow 一次、退订一次、无尾部成功信号。去掉第 17 项并发送正常完成，必须先交付 16 项，第 17 次 Move 返回 false。
 
 ### S-Orders · 无预取的业务序列
 
 1. M1 在 `tests/Kx.Streaming.Tests/EventProjectionTests.cs` 将订单仓库实现为带计数器的 IAsyncEnumerable。M2 在 StreamPump.Events 实现投影。调用、领取枚举器、未 Move 就 Dispose 均要求源 Get=0，二次领取拒绝。正常两项 Move=3、Current=2、Dispose=1，输出序号 1、2，空源首读为 false。用测试内部计数边界注入 long.MaxValue，不给发布 API 添加起始序号。
-2. M3 web 切片分别走 HTTP 与 Hub 引用同一订单流，独立订阅。以 [J-Orders](serialization.md) 的 63 字节正文 D 原样代入 `event: item\ndata: {"sequence":"1","value":D}\n\n`，及 `{"type":2,"invocationId":"7","item":{"sequence":"1","kind":"item","value":D,"cursor":null}}` 加 RS。SDK 11.0.101 的 Encoding.UTF8.GetByteCount 分别实测 108、154，第二个限额计 153。LF 为单字节，未含 SSE 尾帧。该实验只验证字节构造。
-3. 挂住首写要求源 Move=1，转换成缓冲数组的负例会多一次 Move。解除后在第二次读取时断开，等待取消，零第三次读取、源及 scope 各释放一次。普通流传游标报 streaming.unsupported，切换 ReadAfter 后按 S-Bytes 重放并复验身份漂移。M4 发布前复跑 F12、F15，既有 StreamEvent 源不能出现第二层 value，未通过回退为原显式事件源。
+2. M3 先在本地按下列字节核对投影，F12、F14 的 web 切片分别走 HTTP 与 Hub 引用同一订单流，独立订阅。以 [J-Orders](serialization.md) 的 63 字节正文 D 原样代入 `event: item\ndata: {"sequence":"1","value":D}\n\n`，及 `{"type":2,"invocationId":"7","item":{"sequence":"1","kind":"item","value":D,"cursor":null}}` 加 RS。SDK 11.0.101 的 Encoding.UTF8.GetByteCount 分别实测 108、154，第二个限额计 153。LF 为单字节，未含 SSE 尾帧。该实验只验证字节构造。
+3. 挂住首写要求源 Move=1，转换成缓冲数组的负例会多一次 Move。解除后在第二次读取时断开，等待取消，零第三次读取、源及 scope 各释放一次。普通流传游标报 streaming.unsupported，切换 ReadAfter 后按 S-Bytes 重放并复验身份漂移。F12、F15 联合时复跑实际组合，既有 StreamEvent 源不能出现第二层 value，未通过回退为原显式事件源。
 
 ### S-Product 有界预览与内存归属
 
 1. M1 在 `tests/Kx.Streaming.Tests/CollectBytesTests.cs` 构造复用同一四字节数组的异步源，先后返回中间两字节 [1,2]、[3,4]，第三次 Move 返回 false，释放时覆写全数组。maxBytes=4 必须得到 [1,2,3,4]，源枚举 1 次、Move 3 次、Dispose 1 次。负例暂存 Memory 再拼接必须检出覆写。
 2. M2 在 `src/Kx.Streaming/StreamPump.CollectBytes.cs` 接 Events 和 Guard，不另建每项取消链。maxBytes=3 在第二项失败，第三次 Move 不发生。恰满后再给一字节、4097 个空片都报 streaming.overflow。maxBytes=0 与 4096 个空片正常返回空数组。-1、1048577 在源打开前拒绝。加上源读失败且释放失败、仅释放失败、首片后取消三组，均无可观察的成功前缀。
-3. M3 用 web 切片中的小型回执预览，分别以同步完成和挂起后完成的 Move 跑同一组，确认最多一个 Move 在途。M4 在托管和 N 归档有效数组容量峰值与片数。1 MiB 以内相同总字节拆成 1、64、4096 片，容量上界与片数无关。原长流基准的预读与缓冲数保持不变。
+3. M3 用本地小型回执预览，E16 再接 web 切片，分别以同步完成和挂起后完成的 Move 跑同一组，确认最多一个 Move 在途。M4 在托管和 N 归档有效数组容量峰值与片数。1 MiB 以内相同总字节拆成 1、64、4096 片，容量上界与片数无关。原长流基准的预读与缓冲数保持不变。
 
 ### S-Isolation · 无协议消费与外部确认
 
-1. M1 在 `tests/Kx.Streaming.Tests/IsolationTests.cs` 首先编译仅 BCL 的异步序列，不见 StreamEvent。再加 Streaming，使用脚本时钟和内存 sink 传递 sequence 1、2，游标 c1、c2。断言只还原 Streaming 和 Core。不得要求网络、日志、存储或生成器初始化。
+1. M1 在 `tests/Kx.Streaming.Tests/IsolationTests.cs` 先冻结调用清单，M2 开始编译仅 BCL 的异步序列，不见 StreamEvent。再加 Streaming，使用脚本时钟和内存 sink 传递 sequence 1、2，游标 c1、c2。断言只还原 Streaming 和 Core。不得要求网络、日志、存储或生成器初始化。
 2. M2 sink 完成第一项并由应用确认 c1。第二项进入写操作后挂起，先取消再释放阻塞，重复取消无副作用。断言第三次 Move 为 0，枚举器和链接释放各 1 次，最后确认仍为 c1。以 c1 新建订阅，从 c2 继续。改为取到第二项即越权确认，使期望失败。按上游 PublisherVerification 的重复取消与需求量用例复验。
-3. M3 F15 在调用方分别采用 CopyAsync、Guard 后手动消费、外层传输编码三种路径，逐次记录源领取、令牌、首次拉取、终态和确认人。源再加一个只允许单次领取的探针，任一重复枚举都失败。HTTP、Hub 的实际帧留给各自组合门，纯流套件不加载传输。
+3. M3 在本地调用方分别采用 CopyAsync、Guard 后手动消费、外层传输编码三种路径，逐次记录源领取、令牌、首次拉取、终态和确认人。源再加一个只允许单次领取的探针，任一重复枚举都失败。HTTP、Hub 的实际帧留给各自组合门，纯流套件不加载传输。
 4. M4 单独还原和发布后复验。SDK 11.0.101 下本地空壳包实测闭包为 Streaming、Core，引用 Http 类型失败。真实 nupkg 再核对公开签名、程序集引用和发布目录，新增网络、序列化或持久化包时阻止升级。
 
 ## 上游行为与实施映射

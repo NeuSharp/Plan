@@ -33,6 +33,9 @@ class Product(unittest.TestCase):
                          input=artifact(scenario), toolchains=artifact("tools"))
             proofs = [dict(id=name, lane=lane, build=build, status="passed", evidence=artifact(scenario+name))
                       for name in packet["runs"][lane]]
+            for proof in proofs:
+                if proof["id"].endswith("@C"):
+                    proof.update(sourceLane="N", sourceEvidence=artifact(scenario + proof["id"][:-1] + "N"))
             self.records[scenario] = dict(scenario=scenario, target=lane, build=build, proofs=proofs)
         for row in pr.obligations(self.rows):
             key = row["requirement"]

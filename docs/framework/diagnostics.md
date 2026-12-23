@@ -18,28 +18,26 @@ python3 eng/ci/schedule.py --module diagnostics
 ### DG-11 · 三种独立消费者
 
 1. M1 在 `src/Kx.Diagnostics.Health/Contracts.cs`、`tests/Kx.Diagnostics.Health.Tests/`、`tests/consumers/Kx.Diagnostics.Health.cs` 冻结探针及内部报告，独立只引 Core。Kx.Diagnostics 不再编译 Probes.cs。两者按 Design 保留原命名空间。重放 [Spring Boot 探针组](https://github.com/spring-projects/spring-boot/blob/7d86639408f0a37eeb3fddb484b2dc393626a5c9/module/spring-boot-health/src/main/java/org/springframework/boot/health/autoconfigure/actuate/endpoint/AvailabilityProbesHealthEndpointGroups.java#L61-L79) 与 [显式成员及默认成员测试](https://github.com/spring-projects/spring-boot/blob/7d86639408f0a37eeb3fddb484b2dc393626a5c9/module/spring-boot-health/src/test/java/org/springframework/boot/health/autoconfigure/actuate/endpoint/AvailabilityProbesHealthEndpointGroupsTests.java#L70-L85)，Live 不调用任何依赖。
-2. M2 探针独立执行 DG-09、DG-10。DG-01 至 DG-04、DG-08 及 DG-07 的队列和并发部分只用手写 exporter，DG-05 至 DG-07 的传输部分仅在 OpenTelemetry 工程运行。第三个消费者加入该桥，需显式提供 transport，禁止自动发现或全局注册。
-3. M3 在 F21 阻塞 exporter，独立探针仍能在预算内返回 Up。进入 Draining 时仍 Live=Up、Ready=Down，释放 exporter 并返回部分拒绝，Flush 仍按原批次 Unknown 计数。令检查器抛错时返回 Unknown，不额外创建 span 或调用 exporter。反向变异为 Live 调检查器或探针等待 Flush，分别以调用计数和屏障未到达检出。M4 检查引用、签名、裁剪与发布清单，单装探针时无法编译 IObservation，单装观测时无法编译 Probes，两份都不能访问 IOtlpTransport。
+2. M2 探针独立执行 DG-09、DG-10。DG-01 至 DG-04、DG-08 及 DG-07 的队列和并发部分只用手写 exporter，DG-05 至 DG-07 的传输部分仅在 OpenTelemetry 工程运行。M3 第三个消费者加入该桥，需显式提供 transport，禁止自动发现或全局注册。
+3. M3 用可控传输阻塞 exporter，独立探针仍能在预算内返回 Up。进入 Draining 时仍 Live=Up、Ready=Down，释放 exporter 并返回部分拒绝，Flush 仍按原批次 Unknown 计数。令检查器抛错时返回 Unknown，不额外创建 span 或调用 exporter。反向变异为 Live 调检查器或探针等待 Flush，分别以调用计数和屏障未到达检出。M4 检查引用、签名、裁剪与发布清单，单装探针时无法编译 IObservation，单装观测时无法编译 Probes，两份都不能访问 IOtlpTransport。
 
 **2026-12-24 本地签名隔离。** 从 Design 抽取探针、观测与 OTLP 传输三个声明块，仅给方法签名补抛错体，Core 使用最小类型桩。SDK 11.0.101 的 Roslyn 和 net11.0 引用程序集按直接边分别编译通过。单装探针访问 IObservation、单装观测访问 Probes 均报 CS0234。实验只覆盖上述签名，无产品运行结论。
 
 ## M2 · 并行实现
 
-DG-08 在消费项目用 [Boot](boot.md) 的 minimal 应用加示例工厂，分别编译空配置、仅 span、仅 exporter、二者齐备四种绑定。全部可生成。前两种返回 DisabledObservation.Instance，NewId 和导出次数均为 0。仅有 exporter 时即使另有无键 IIdSource 也在 App.Telemetry(scope) 报 diagnostics.missing_ids，业务和导出次数为 0。齐备时验证指定源与导出器各被调用，删除可空默认值的负控必须令空配置在编译时暴露 KXDI001。M2 只用声明夹具，真实装配在 M4 消费者验证。
+DG-08 在本地消费项目用等价手写工厂，直接传空配置、仅 span、仅 exporter、二者齐备四组参数。前两种返回 DisabledObservation.Instance，NewId 和导出次数均为 0。仅有 exporter 时即使另有无键 IIdSource 也在 App.Telemetry(scope) 报 diagnostics.missing_ids，业务和导出次数为 0。齐备时验证指定源与导出器各被调用。M2 只用声明夹具，生成诊断和实际应用绑定在下文独立消费者验。
 
-Observe.cs 跑 DG-08。两个嵌套操作 cart.ask 和 model.call，采样 1000，假时钟依次 1000、1001、1003、1005，无 Log。核对内层先结束，六项中两条 Duration 为 2、5，内层父 ID 指向外层。采样 0 只有四项指标，禁用后 ID 消费为 0。内层业务抛错且首批导出失败时原异常不变、业务只调用一次。提前 Flush 使活动调用落 unfinished 的变异必须失败。
+Observe.cs 跑 DG-08。两个嵌套操作 cart.ask 和 model.call，采样 1000，假时钟依次 1000、1001、1003、1005，无 Log。核对内层先结束，六项中两条 Duration 为 2、5，内层父 ID 指向外层。采样 0 只有四项指标，禁用后 ID 消费为 0。内层业务抛错且首批导出失败时原异常不变、业务只调用一次。提前 Flush 使活动调用落 unfinished 的变异必须失败。另让同一个 KxException(Error.Code=ai.rate_limited) 分别经两份全采样会话抛出，第一份登记该码，另一份为空。Span.Code 分别为原码和 diagnostics.redacted，指标均 null，异常对象和原码不变。
 
 1. 在 `Propagation.cs`、`Observation.cs` 做 DG-01，显式传父句柄。以两租户交错 A1、B1、A2、B2 验证各自父链接，活动上下文不依赖调用线程。假时钟 103→100，Duration 保持 0；重复 End 再 Dispose 只发一组指标。超过第 64 个句柄返回空操作，非法 ID 不污染输出。
 2. 独立写 `EntryBuffer.cs`、`FlushSession.cs`，做 DG-02、DG-03。先让单 span 发 254 条合法日志再 End，入队 256，丢弃最后一个 Duration，8 批各 32，报告 Sent=256、Dropped=1、Unknown=0。第二批抛错时 Sent=32、Unknown=32、Dropped=193。取消发生在第二批开始前改为 Sent=32、Unknown=0、Dropped=225；消费顺序与序号逐条比对。
-3. 桥组写 `TelemetryExporter.cs`、`OtlpWriter.cs`、`OtlpEndpoint.cs`。DG-05 用 MeterListener 读取单位和标签，重复构造测试不增加 per-request instrument。用独立 OTLP 接收器解析，核对 1001 毫秒编码为 1001000000 的字符串、父子 ID 一致、Error severityNumber=17。注入部分成功、HTTP 429、异常时当前批标 Unknown，禁止重放已投指标。
+3. 桥组先冻结下列验证输入，M3 再写 `TelemetryExporter.cs`、`OtlpWriter.cs`、`OtlpEndpoint.cs`。DG-05 用 MeterListener 读取单位和标签，重复构造测试不增加 per-request instrument。用独立 OTLP 接收器解析，核对 1001 毫秒编码为 1001000000 的字符串、父子 ID 一致、Error severityNumber=17。注入部分成功、HTTP 429、异常时当前批标 Unknown，禁止重放已投指标。
 
 ## M3 · 故障、竞态与跨模块
 
 Probes.cs 跑 DG-09。Starting、Ready、Draining、Stopped、Failed 在空检查表时依次返回存活与就绪 HTTP 码 (200,503)、(200,200)、(200,503)、(503,503)、(503,503)。注入暂停检查，Ready 切 Draining 后放行，最终必须 503。独立情形推进 100ms 到截止，报告 unknown，后一检查调用 0 次。检查抛错不泄露文本，Live 永不调用检查。未启用映射不匹配路由，权限拒绝零次探测。模拟把模型纳入存活检测的实现必须失败。
 
 * DG-04 让 Flush 与 End 由两个可控屏障分别先到。End 先到时得到真实结果，Flush 先到时得到一次 unfinished，绝无双重终止。两个 Flush 同时等待，验证一组导出、两个相同报告。流在首项断开时只记录一次取消，落后到达的回调不追加记录。
-* DG-04 / F21 在独立夹具中全采样一个根，业务开始时让 US-01 的新存储写一次 `new Kx.Usage.Observation(new Kx.Usage.Meter("p","a","s","global","request","count"),"e1",1000,1,Kx.Usage.Source.Measured)`，预期 Inserted。之后取消业务令牌并抛出预先保存的 `new OperationCanceledException(canary, businessToken)`，在 catch 内显式 End(Cancelled, 未登记码)。把不同 canary 放入业务异常消息、动态 URL、租户、工具参数、未登记码与导出器异常。主例不调用 Log，队列为 Span、Count、Duration 三项。另起会话用 canary 作未知日志名，验证增加一次 Dropped。
-* F21 首次 Flush 用同 TraceId、同已核验身份和独立清理令牌另建 KxContext，时钟 1002、清理截止 1004。屏障确认 exporter 已接到三项后才取消清理令牌，放行使其抛带 canary 的异常。等待 Flush 得 (Cancelled,0,0,3)，导出尝试一次，随后原样重抛业务取消。分别检查异常对象引用未变和 CancellationToken 等于 businessToken，所有导出字段和二次诊断无 canary，递归日志数 0。新会话改用已取消业务上下文 Flush，导出 0 次、(Cancelled,0,3,0)。该对照不能代替在途故障。采样 0、禁用观察、恢复全采样各用独立存储重跑，采样 0 的屏障改等两项指标，禁用时不等屏障且无导出，Usage 始终只发同一键一次。产品包不互相引用。
 * 在 workerd 重建两个实例，验证未 Flush 的内存数据不被计为持久记录。模拟不支持 Metrics 的目标，主包与手写 exporter 仍独立运行，只有桥的支持位关闭。
 
 ### DG-06 · OTLP 逐字节对照
@@ -62,6 +60,8 @@ DG-06 另在 1003 启动 Flush，截止 1004。计数装饰器等待生产 OtlpE
 * `OtlpEndpointTests.cs` 沿用 DG-06，只替换 IOtlpTransport。首个响应为 200 application/json，`partialSuccess.rejectedSpans` 依次取 0、"0"、"01"、-1、1.0、超 Int64 或重复两个值均为 0 的同名键。另测 204 空体、错误媒体类型、非法 UTF-8、截断 JSON、`{}` 加空格至 65536 和 65537 字节。前两个零及 65536 字节合法对象继续发日志，日志 200 `{}`，报告 (Sent,4,0,0)。其余只发 trace 一次，生产解析报 diagnostics.otlp_rejected，报告 (Failed,0,0,4)。逐字节和按每次最大可读长度分块均验证限读、各响应释放一次。绕过生产校验直接返回成功的变体必须使负例失败。
 * `OtlpWriterTests.cs` 时间取 18446744073709，输出 "18446744073709000000"，再加 1 时不产生 trace 请求，绝不截断。
 
+DG-07 共用同一 Meter、TelemetryExporter、OtlpEndpoint 与传输。A 以 30 条日志加 Span、Count、Duration 形成 33 项，阻塞首批的 trace 请求。B 单根三项可在 A 释放前完成，Sent=3。共享端峰值 2，每会话峰值 1，A 第二批在首批所有子请求确认前为零。放行后 A 的 Sent=33。把串行限制放在 exporter 实例上的变体会卡住 B，必须以有界屏障检出。
+
 ### DG-10 · 故障定位与单次探测
 
 1. M1 在 `tests/Kx.Diagnostics.Health.Tests/ReadinessReportTests.cs` 冻结四个固定名称 cache、model、schema、store。故意倒序登记，按 Ordinal 读取。内部观察分别得到 Up、Unknown、Down、null，聚合 Down，HostReady=true，BudgetExpired=false，调用数 1、1、1、0。外部正文保持 `{"status":"down"}`，不得包含任一名称。以反射检查公开 DTO 仅在桌面测试执行，N 直接静态访问所有字段。
@@ -70,11 +70,75 @@ DG-06 另在 1003 启动 Flush，截止 1004。计数装饰器等待生产 OtlpE
 
 **2026-12-24 本地对照。** 在隔离的 net11.0 控制台项目使用 SDK 11.0.101，清空 NuGet 源，以 `dotnet build -p:UseAppHost=true -c Release` 构建，直接运行宿主三次，逐字节比较输出一致。将 model、schema、cache、store 按 Ordinal 排序，逐项写入直到 Down，只得到 cache=Up、model=Unknown、schema=Down。该实验只检验手写对照的区分能力，产品实现和 NetWasm 仍按本页验收。
 
+### M3 后独立验证 F21
+
+US-01 使用真实 Kx.Usage 存储，每次场景新建。以下 RecordingSink 只放在引用 Core 和 Usage 的联合夹具，业务仅注入该实例，计数发生在转发之前。
+
+```csharp
+using Kx.Core;
+using Kx.Usage;
+
+internal sealed class RecordingSink(IClock clock) : IUsageSink {
+    internal MemoryUsageStore Store { get; } = new(2, clock);
+    internal int Attempts { get; private set; }
+    public Task<Receipt> RecordAsync(Observation value, KxContext context) {
+        Attempts++;
+        return Store.RecordAsync(value, context);
+    }
+}
+```
+
+* DG-04 / F21 在独立夹具中全采样一个根，业务开始时让 US-01 的新存储写一次 `new Kx.Usage.Observation(new Kx.Usage.Meter("p","a","s","global","request","count"),"e1",1000,1,Kx.Usage.Source.Measured)`，用 `await sink.RecordAsync(value, business)` 得 Inserted。收尾后另用有效独立上下文 `await foreach (var row in sink.Store.ReadAsync(value.Meter,new Kx.Usage.Period(0,2000),audit))` 查回与 value 相等的唯一行，另验 Attempts=1。双写变体即使第二次 Duplicate 仍以 Attempts=2 判失败。写入后取消业务令牌并抛出预先保存的 `new OperationCanceledException(canary, businessToken)`，在 catch 内显式 End(Cancelled, 未登记码)。把不同 canary 放入业务异常消息、动态 URL、租户、工具参数、未登记码与导出器异常。主例不调用 Log，队列为 Span、Count、Duration 三项。另起会话用 canary 作未知日志名，验证增加一次 Dropped。
+* F21 首次 Flush 用同 TraceId、同已核验身份和独立清理令牌另建 KxContext，时钟 1002、清理截止 1004。屏障确认 exporter 已接到三项后才取消清理令牌，放行使其抛带 canary 的异常。等待 Flush 得 (Cancelled,0,0,3)，导出尝试一次，随后原样重抛业务取消。分别检查异常对象引用未变和 CancellationToken 等于 businessToken，所有导出字段和二次诊断无 canary，递归日志数 0。新会话改用已取消业务上下文 Flush，导出 0 次、(Cancelled,0,3,0)。该对照不能代替在途故障。采样 0、禁用观察、恢复全采样各用独立存储重跑，采样 0 的屏障改等两项指标，禁用时不等屏障且无导出，Usage 始终只发同一键一次。产品包不互相引用。
+
 ## M4 · 证据与发布
+
+DG-08 的生成应用独立于三个 PK 消费者。沿用 [Boot](boot.md) minimal 的 net11.0 控制台项目、锁定版本与隐式 using，显式引用 Kx.Core、Kx.Boot、Kx.Diagnostics、PrivateAssets=all 的 Kx.Generators 和 Kx.Analyzers。替换 Program.cs 如下。另将 Design 的第一个 C# 块原样放入 Telemetry.cs，前置 `using Kx.Core;`、`using Kx.Diagnostics;`、`namespace Kx.Generated;`。KxLife 和装配特性由单个生成器驱动提供。
+
+```csharp
+using Kx.Boot;
+using Kx.Core;
+using Kx.Diagnostics;
+using Kx.Generated;
+
+var context = new KxContext("11111111111111111111111111111111");
+await using var host = await App.StartAsync(context);
+await using var scope = host.OpenScope(context);
+var telemetry = App.Telemetry(scope);
+await Observe.RunAsync(telemetry, "cart.ask", null, context, _ => Task.FromResult(1));
+await telemetry.FlushAsync(context);
+
+namespace Kx.Generated {
+    [KxApplication, KxComposition("default"), UseStarter(typeof(StandardStarter))]
+    internal static partial class App {
+#if SPAN
+        [KxProvide("ids", KxLife.Scoped, Key = "span")]
+        internal static IIdSource Ids() => new IdSource();
+#endif
+#if EXPORT
+        [KxProvide("exporter", KxLife.Scoped)]
+        internal static IExporter Exporter() => new Recorder();
+#endif
+    }
+    internal sealed class IdSource : IIdSource {
+        public string NewId() { Console.WriteLine("id"); return "0000000000000001"; }
+    }
+    internal sealed class Recorder : IExporter {
+        public Task ExportAsync(IReadOnlyList<Entry> batch, KxContext context) {
+            Console.WriteLine(batch.Count);
+            return Task.CompletedTask;
+        }
+    }
+}
+```
+
+独立构建无常量、SPAN、EXPORT、二者齐备四版。前两版无输出，第三版解析时 diagnostics.missing_ids，末版输出 id 和 3。负例将 BuildTelemetry 的 exporter 参数移至可选 ids 前并删除其 `= null`，空配置定位该参数 KXDI001。只删末项默认值会先报 CS1737，缺少生成特性也不算通过。F21 的 BT03 在两项齐备时另加无键 Singleton IClock 工厂返回固定 1000 的 LocalClock，核对 host.Clock 与 Recorder 收到的 Span.StartUnixMs 都对应 1000，重排声明不变，去掉覆盖恢复标准时钟。联合门只等各方 M3，复用源码自行编译，不以 M4 产物为前提。
+
+2026-12-24 使用 SDK 11.0.101 的 Roslyn 和 net11.0 引用程序集，将上述四组入口、Design 的工厂与 RecordingSink 分别接入手写公开类型和生成成员签名桩，五组均可编译。只去掉最后一个可选参数的默认值，实报 CS1737。该对照只验证 C# 调用和反例选择，实际生成器 KXDI001、BT03 与观测结果仍须独立取证。
 
 DG-08 导出启用与禁用各跑一次。DG-09 同时保留宿主状态轨迹、探针响应原文和实际检查次数。计时中断未验证的目标关闭外部检查。
 
-归档 DG-01..10 与 F21 的断言、去敏 OTLP 解析记录、包依赖、API 快照、独立 NuGet 消费、NativeAOT、当前 NetWasm 的结果。比较关闭、未采样、全采样的同一 10,000 次空调用，记录分配、峰值、延迟和发布体积。空句柄热路径分配必须为 0，导出并发为 1，队列从不超过 256，关闭桥后不得根化 OTel SDK 或日志服务。任何未运行目标单独标记。
+归档 DG-01..11 与 F21 的断言、去敏 OTLP 解析记录、包依赖、API 快照、独立 NuGet 消费、NativeAOT、当前 NetWasm 的结果。比较关闭、未采样、全采样的同一 10,000 次空调用，记录分配、峰值、延迟和发布体积。空句柄热路径分配必须为 0，每会话导出并发为 1，队列从不超过 256，关闭桥后不得根化 OTel SDK 或日志服务。任何未运行目标单独标记。
 
 ## 上游行为与实施映射
 
@@ -86,7 +150,7 @@ DG-08 导出启用与禁用各跑一次。DG-09 同时保留宿主状态轨迹�
 | 2 | [TraceIdRatioBasedSampler.ShouldSample](https://github.com/open-telemetry/opentelemetry-dotnet/blob/2563321301c8ddaed308a00add77ecfaaa341bf5/src/OpenTelemetry/Trace/Sampler/TraceIdRatioBasedSampler.cs#L53) | [SampleBasedOnTraceId](https://github.com/open-telemetry/opentelemetry-dotnet/blob/2563321301c8ddaed308a00add77ecfaaa341bf5/test/OpenTelemetry.Tests/Trace/TraceIdRatioBasedSamplerTests.cs#L21) | `Observation.Start` 保留同 trace 一致选择，改用末四位整数阈值，父级未采样不提升。 | DG-01 千分之 500 时尾部 7fff 保留、8000 丢弃，0 时仍发两个指标。 |
 | 3 | [LogRecord.Buffer](https://github.com/open-telemetry/opentelemetry-dotnet/blob/2563321301c8ddaed308a00add77ecfaaa341bf5/src/OpenTelemetry/Logs/LogRecord.cs#L485) | [CheckStateForExceptionLogged](https://github.com/open-telemetry/opentelemetry-dotnet/blob/2563321301c8ddaed308a00add77ecfaaa341bf5/test/OpenTelemetry.Tests/Logs/LogRecordTests.cs#L291) | `ISpan.Log` 在写入 `EntryBuffer.cs` 前只提取受信目录字段，不捕获整个 Exception、Scope 或任意属性字典。 | DG-02、F21 未登记码变为 diagnostics.redacted，所有输出中 canary 出现 0 次。 |
 | 4 | [AggregatorStore.InitializeOverflowTagPointIfNotInitialized](https://github.com/open-telemetry/opentelemetry-dotnet/blob/2563321301c8ddaed308a00add77ecfaaa341bf5/src/OpenTelemetry/Metrics/AggregatorStore.cs#L667) | [ConcurrentMeasurementsForLastAvailableMetricPointAreNotSentToOverflow](https://github.com/open-telemetry/opentelemetry-dotnet/blob/2563321301c8ddaed308a00add77ecfaaa341bf5/test/OpenTelemetry.Tests/Metrics/MetricPointReclaimTests.cs#L217) | `EntryBuffer.cs` 采用独立 overflow 桶，容量固定，临界区内分配标签，保留既有组合。 | DG-02 32 个操作再重复首项，总数 33，首项 2，溢出 1。 |
-| 5 | [BatchExportProcessor.OnForceFlush](https://github.com/open-telemetry/opentelemetry-dotnet/blob/2563321301c8ddaed308a00add77ecfaaa341bf5/src/OpenTelemetry/BatchExportProcessor.cs#L169) | [CheckForceFlushWaitsForExportInProgress](https://github.com/open-telemetry/opentelemetry-dotnet/blob/2563321301c8ddaed308a00add77ecfaaa341bf5/test/OpenTelemetry.Tests/Trace/BatchExportActivityProcessorTests.cs#L119) | `FlushSession.cs` 首次封存快照并串行投递，所有 Flush 调用共享同一结果。 | DG-03 256 个入队项目仅 8 批，并发导出峰值 1。 |
+| 5 | [BatchExportProcessor.OnForceFlush](https://github.com/open-telemetry/opentelemetry-dotnet/blob/2563321301c8ddaed308a00add77ecfaaa341bf5/src/OpenTelemetry/BatchExportProcessor.cs#L169) | [CheckForceFlushWaitsForExportInProgress](https://github.com/open-telemetry/opentelemetry-dotnet/blob/2563321301c8ddaed308a00add77ecfaaa341bf5/test/OpenTelemetry.Tests/Trace/BatchExportActivityProcessorTests.cs#L119) | `FlushSession.cs` 首次封存快照并串行投递，所有 Flush 调用共享同一结果。 | DG-03 256 个入队项目仅 8 批，单会话并发导出峰值 1。 |
 | 6 | [BatchExportProcessor.OnShutdown](https://github.com/open-telemetry/opentelemetry-dotnet/blob/2563321301c8ddaed308a00add77ecfaaa341bf5/src/OpenTelemetry/BatchExportProcessor.cs#L173) | [CheckOnEndRacingShutdownIsAlwaysRejectedOrWaitedFor](https://github.com/open-telemetry/opentelemetry-dotnet/blob/2563321301c8ddaed308a00add77ecfaaa341bf5/test/OpenTelemetry.Tests/Trace/BatchExportActivityProcessorTests.cs#L274) | `Observation.cs` 的 End 与 Flush 同一线性化点，未关闭句柄按创建顺序强制收尾。 | DG-04 两种屏障顺序都只有一个终态，Flush 先到仅一次 unfinished。 |
 | 7 | [OtlpTraceExporter.Export](https://github.com/open-telemetry/opentelemetry-dotnet/blob/2563321301c8ddaed308a00add77ecfaaa341bf5/src/OpenTelemetry.Exporter.OpenTelemetryProtocol/OtlpTraceExporter.cs#L73) | [ToOtlpResourceSpansTest](https://github.com/open-telemetry/opentelemetry-dotnet/blob/2563321301c8ddaed308a00add77ecfaaa341bf5/test/OpenTelemetry.Exporter.OpenTelemetryProtocol.Tests/OtlpTraceExporterTests.cs#L144) | `OtlpWriter.cs` 采用资源和 scope 层次，改写成静态 OTLP JSON；`TelemetryExporter.cs` 分开计数与时长。 | DG-05、DG-06 1001 ms 写成十进制字符串 1001000000，两个请求体 326、299 字节。 |
 | 8 | [OtlpHttpExportClient.SendExportRequest](https://github.com/open-telemetry/opentelemetry-dotnet/blob/2563321301c8ddaed308a00add77ecfaaa341bf5/src/OpenTelemetry.Exporter.OpenTelemetryProtocol/Implementation/ExportClient/OtlpHttpExportClient.cs#L26) | [SendExportRequest_Timeout_ReturnsRetryableFailureResponse](https://github.com/open-telemetry/opentelemetry-dotnet/blob/2563321301c8ddaed308a00add77ecfaaa341bf5/test/OpenTelemetry.Exporter.OpenTelemetryProtocol.Tests/OtlpHttpExportClientTests.cs#L219) | `OtlpEndpoint.PostAsync` 从传输原始回复校验状态与拒绝数；与上游重试提示分离，本会话不重发部分成功批次。 | DG-03、DG-06 第二个子组拒绝 1 条时整批 Unknown=4、Sent=0，Count 保持 1。 |

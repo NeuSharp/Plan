@@ -22,7 +22,11 @@
 | H06 | [Spring WebSocket 并发发送测试](https://github.com/spring-projects/spring-framework/blob/6774ccd8e29d35898ef2fa47073e86ade0fc0501/spring-websocket/src/test/java/org/springframework/web/socket/handler/ConcurrentWebSocketSessionDecoratorTests.java) sendAfterBlockedSend、sendBufferSizeExceeded | 阻塞写时单 writer，超 16 帧或 65536 字节即 1013，不无声丢消息。上传队列满仅终止所属调用 |
 | H07 | 九个活动调用、超 4096 个历史 ID、同名组两个租户、加入后撤权、重复移除 | 第九个调用被拒，历史超限主动请求新连接。跨租户成员不可见，撤权后无消息发送，重复移除无副作用 |
 
-## M3 官方客户端与休眠
+H03 补两条带不同 ID 的非流调用，均在 type=5 后才解除屏障。已落单者正常返回 null，只有无 result、无 error 的 Completion。未提交者抛本次调用令牌的取消异常，只有一次 error=signalr.cancelled。取消帧各重发一次仍只终止一次。H17 同连接用四参 ReceiveAsync 同时受理两条独立调用，各提供不同资源工厂，反序放行，断言各开域一次、检查器和服务共享本次引用且两次不相同。准入拒绝零开域，错误工厂无 root 回退。两个同型操作交换声明后空白 Note 只触发对应链一次、零服务构造、仅回 validation.invalid。
+
+## M3 适配桥与休眠
+
+M3 在桥上做本地恢复与关闭。官方客户端实测和实际远端休眠归 F14，分列保留以下输入。
 
 * `tests/Kx.SignalR.Tests/Clients/` 固定 Microsoft.AspNetCore.SignalR.Client 11.0.1、@microsoft/signalr 11.0.0 与依赖锁。对两种客户端分别跑默认协商和只开 WebSockets 的 SkipNegotiation。禁用 stateful reconnect，保留 JSON 协议。重放 H01、H03、H04、H05，记录真实握手、客户端完成/失败回调和服务端次数。另测握手版本拒绝、无效 token、不允许的 Origin、单次协商句柄二次使用与 30 秒到期。传输中断后重连 ID 改变，原组未自动恢复。不要求旧客户端自动发出单次调用取消帧，手工注入 type=5 验证接收侧。
 * `src/Kx.Cloudflare.SignalR/` 与 `tests/Kx.Cloudflare.SignalR.Tests/` 实现 CF 桥。F14 将握手在 RS 前切开，回复仅一次，空闲保存附件。销毁实例，重建并复验连接归属，打开流后首项写出，再在第二项到达前取消。断言释放一次、没有第二项。分别注入附件缺失、版本不识别、过期、组权限撤销、旧宿主句柄复用、读取上传流期间崩溃。必须关闭或拒绝，无重放。F05 唤醒前撤销身份，服务调用=0。
@@ -78,16 +82,22 @@ print((b'{}' + rs + answer).hex())
 
 ### H17 · 订单 Hub 的声明式收发
 
-1. M1 在 Features/SignalR 的 HandlerReader 和 HubMethodsEmitter 增加 Design 的 OrdersHub，混入一条静态 HubEndpoint。按 prefix 和本地 target 合成两条实例绑定。与静态条目只差大小写报 KXSIGNALR001。手填错误 streams 或 uploadCount 报 KXSIGNALR003。RequireAccess.ResourceMember 指定 nullable 字段报 KXSECURITY001，独立 DTO 线名不符报 KXSIGNALR004。修复后只生成一份表，ContractJson 列出 orders.submit 和 orders.follow 的精确输入与结果。
-2. M2 在 web 切片通过握手，再送 `{"type":1,"invocationId":"7","target":"orders.submit","arguments":[D]}` 加 RS，D 原样替换为 [J-Orders](serialization.md) 正文。实测该固定串 133 字节含 RS，限额计 132。合法返回一次无 result 的 Completion。另起连接测无 ID 通知不发回帧，空白 Note 报 validation.invalid，Id 用数字报 signalr.arguments，后两者构造控制器 0 次。附加上传方法按两个 streamIds 交叉放入两个 DTO，验证委托收到同一调用的 scope，第二路坏值终止所属调用且不影响 Ping。换事件上传仍只在原调用的 scope 取检查器，关闭后重连须取新实例。
+1. M1 冻结 KXSIGNALR001..004 的诊断金标和手工预期。M2 在 Features/SignalR 的 HandlerReader 和 HubMethodsEmitter 增加 Design 的 OrdersHub，混入一条静态 HubEndpoint。按 prefix 和本地 target 合成两条实例绑定。与静态条目只差大小写报 KXSIGNALR001。手填错误 streams 或 uploadCount 报 KXSIGNALR003。RequireAccess.ResourceMember 指定 nullable 字段报 KXSECURITY001，独立 DTO 线名不符报 KXSIGNALR004。修复后只生成一份表，ContractJson 列出 orders.submit 和 orders.follow 的精确输入与结果。
+2. M2 在本地握手后发送下列字面 UTF-8 帧，末尾另加一个 0x1E，联合 web 切片重放。
+
+```json
+{"type":1,"invocationId":"7","target":"orders.submit","arguments":[{"Amount":"1.23","Id":"9007199254740993","Note":"\u6708\u002B"}]}
+```
+
+   帧不含 LF，133 字节含 RS，限额计 132。把两段转义改成原字符月+，解析业务值相同，125 字节含 RS，限额计 124。合法返回一次无 result 的 Completion。另起连接测无 ID 通知不发回帧，空白 Note 报 validation.invalid，Id 用数字报 signalr.arguments，后两者构造控制器 0 次。附加上传方法按两个 streamIds 交叉放入两个 DTO，验证委托收到同一调用的 scope，第二路坏值终止所属调用且不影响 Ping。换事件上传仍只在原调用的 scope 取检查器，关闭后重连须取新实例。
 3. M3 让 A 事件启动 follow，B 事件取消，调用仅用 A 的门面和出口，源及 scope 释放一次，回一条正常 Completion。挂住写入且排队量从 65536 增至 65537，关闭 1013，零静默丢弃或二次分派。另在出队前撤权，复跑 H15。把门面改成连接字段应被并发事件测试检出。
-4. M4 用两种官方客户端各执行一次调用、订阅和 dispose，检查 H08、H13、H16，记录客户端实收和服务器实际写入。进程内切片不代表兼容结论。逐 target 替换静态 handler，回退恢复旧表并要求重连，不变更协商协议。
+4. M4 独立还原后复验调用与订阅。F14 用两种官方客户端各执行一次调用、订阅和 dispose，检查 H08、H13、H16，记录客户端实收和服务器实际写入。进程内切片不代表兼容结论。逐 target 替换静态 handler，回退恢复旧表并要求重连，不变更协商协议。
 
 ### H18 在用户的两个终端间复核通知
 
 1. M1 在 `tests/Kx.SignalR.Tests/UserDeliveryTests.cs` 建常驻双桩。A/u1 的 c1、c2 均登记 orders.changed，B/u1 的 c3 另属一个租户。以已授权 A/u1 更新 Id=7 的订单，传入同一条 `[{"Id":"7"}]`。索引按 c2、c1、c1 返回，后两项完全相同。预期顺序 c1、c2，各一条 type=1、无 invocationId、target=orders.changed，结果 (2,0,0)，c3 无调用。
 2. M2 在 `src/Kx.SignalR/HubUsers.cs` 实现只读快照预检与逐一等待。夹入 c3、同 ID 异会话、33 条、匿名 caller 分别验证整体零写。令 c2 在排队后撤权，c1 仍成功，结果 (1,1,0)。令 c1 写失败、c2 保持授权，结果 (1,0,1)。第一项成功后取消 caller，第二项不得进入，已发送项不重试。收集发送数、准入次数和活动链接归零。
-3. M3 以 web 切片和两个官方客户端订阅 orders.changed，断开 c1 后重连取得 c4，下一次只给 c2 和 c4。所有连接断开返回 (0,0,0)。M4 单独验证 N 的常驻出口资格，不能常驻的宿主不得用首事件出口替代。去掉发送前复验的负例必须检出撤权后额外写入。目录故障只停用主动通知，不能影响已获准的独立请求。
+3. M3 以桥夹具订阅，F14 再以 web 切片和两个官方客户端订阅 orders.changed，断开 c1 后重连取得 c4，下一次只给 c2 和 c4。所有连接断开返回 (0,0,0)。M4 单独验证 N 的常驻出口资格，不能常驻的宿主不得用首事件出口替代。去掉发送前复验的负例必须检出撤权后额外写入。目录故障只停用主动通知，不能影响已获准的独立请求。
 
 **2026-12-24 上游实验。** 使用末表最后一行固定提交的原始文件，GraalVM JDK 25.0.5.1、Spring Framework 7.1.1 的 core、beans、web、messaging，JUnit Console 6.0.3、Mockito 5.23.0 和 AssertJ 3.27.7。以 `javac -parameters` 编译并将输出目录置于依赖之前，加载 mockito-core javaagent 后直接选择对应测试类。文件为 SimpMessagingTemplate.java、StubMessageChannel.java 与 SimpMessagingTemplateTests.java，原始测试 10/10 通过。对照只证明按用户选择目标、报头与参数处理。Kx 的租户校验、撤权、Hub 帧和真实客户端另验。无跳过或失败。此实验未加载产品程序集。
 
@@ -95,10 +105,10 @@ print((b'{}' + rs + answer).hex())
 
 ### Hub-Isolation · 区分协议帧、业务事件与宿主
 
-1. M1 在 `tests/Kx.SignalR.Tests/IsolationTests.cs` 只装 SignalR 和 Core。用原始 HubMethod 跑 H01、H03 和双向上传，原生逐项发送与取消不要求 Streaming。对照 DefaultHubDispatcher 的调用模式检查，用 type=1 调用流、type=4 调用普通方法各拒绝一次，服务、上传和后续写入计数均为零，协议允许的错误终态独立计数。
-2. M2 给 H17 单独保留 Task 提交方法，用无特性 DTO 和测试准入生成 HubMethods。加返回 IAsyncEnumerable 的实例方法，未装 Streaming 只报 KXGEN002，不得发布残表。恢复后单次 Guard、一次 Yield 和一次 Completion，删去流方法后再次移除 Streaming，普通 target 与契约不变。
-3. M3 仅装 Cloudflare.SignalR、SignalR、Core 与 Runtime 复跑 H09–H12 的套接字替身，再由宿主装 Runtime.SharpFlare 验真实休眠。用第二个同名 target 替代独立的 HubMethod，装配失败且旧表有效。恢复独立名称后只注册一次，不加载 Rpc 或 Http。客户端 SDK 只出现在独立客户端进程。
-4. M4 对 F14 保留模块还原图、官方客户端上下行记录与重连后的授权次数。SDK 11.0.101 以本地空壳包装配单包、Worker 桥、事件映射，分别还原 2、4、3 个包，强引未选的 Streaming、Http、Rpc.SignalR.Streaming 均报 CS0246。包隔离不能替代浏览器和真实休眠证据。
+1. M1 在 `tests/Kx.SignalR.Tests/IsolationTests.cs` 冻结预期。M2 只装 SignalR 和 Core。用原始 HubMethod 跑 H01、H03 和双向上传，原生逐项发送与取消不要求 Streaming。对照 DefaultHubDispatcher 的调用模式检查，用 type=1 调用流、type=4 调用普通方法各拒绝一次，服务、上传和后续写入计数均为零，协议允许的错误终态独立计数。
+2. M2 给 H17 单独保留 Task 提交方法，用无特性 DTO 和测试准入生成 HubMethods。加返回 IAsyncEnumerable 的实例方法，未装 Streaming 只报 KXGEN002，不得发布残表。补齐 Streaming 的 StreamEvent、Events 单参和 Guard 三参精确签名，只交换 Guard 后两个参数仍报 KXGEN002 并撤整表。恢复后单次 Guard、一次 Yield 和一次 Completion，删去流方法后再次移除 Streaming，普通 target 与契约不变。
+3. M3 仅装 Cloudflare.SignalR、SignalR、Core 与 Runtime 复跑 H09–H12 的套接字替身，F14 再由宿主装 Runtime.SharpFlare 验真实休眠。用第二个同名 target 替代独立的 HubMethod，装配失败且旧表有效。恢复独立名称后只注册一次，不加载 Rpc 或 Http。客户端 SDK 只出现在独立客户端进程。
+4. M4 保留模块还原图，F14 另存官方客户端上下行记录与重连后的授权次数。SDK 11.0.101 以本地空壳包装配单包、Worker 桥、事件映射，分别还原 2、4、3 个包，强引未选的 Streaming、Http、Rpc.SignalR.Streaming 均报 CS0246。包隔离不能替代浏览器和真实休眠证据。
 
 ## 上游行为与实施映射
 

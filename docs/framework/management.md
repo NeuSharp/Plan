@@ -6,15 +6,15 @@ CM01 / F39 · 运营人员在无 Worker SDK 的受信宿主按授权翻页，权
 
 ## M1 · 固定入口与拒绝矩阵
 
-1. 在 `src/Kx.Cloudflare.Management/` 建立 Contracts.cs、Grants.cs、Errors.cs，冻结 Design 的签名、七项静态操作和各自路径、范围与失败通道。只引用 Core。测试放入 `tests/Kx.Cloudflare.Management.Tests/`。先在无运行时、生成器、数据库、Usage、Resilience 的项目编译接口替身和只取 BucketPage 的消费者。替换为 Worker env 或运行时绑定必须编译失败。
+1. 在 `src/Kx.Cloudflare.Management/` 建立 Contracts.cs、Grants.cs、Errors.cs，冻结 Design 的签名、七项静态操作和各自路径、范围与失败通道。只引用 Core。测试放入 `tests/Kx.Cloudflare.Management.Tests/`。只冻结接口替身与单页调用者的签名和手工预期，不等 Core 产物。M2 引真实 Core 做本地实现，独包实编留给 M4 的 PK 消费者。
 2. `GrantTests.cs` 注入可撤销的 IManagementGrants。禁止其他平面、重复键和歧义槽。无操作资格为 unsupported，非本资源为 denied。错 zone、跳转地址、未知查询键、缺令牌、过期及取消的发送计数均为 0。校验 REST、分析没有公开的任意 URL 或查询执行器。
-3. 在 `Fixtures/` 每项保留脱敏原始请求和响应字节、时钟、授权调用序列、解压字节和预期。默认无网络，独立进程编译和运行。禁止从开发者环境自动读取凭据。
+3. 在 `Fixtures/` 每项保留脱敏原始请求和响应字节、时钟、授权调用序列、解压字节和预期。默认无网络，M2 起独立进程编译和运行。禁止从开发者环境自动读取凭据。
 
 ## M2 · 默认传输与各资源独立开发
 
 先以替身并行开发 `ManagementTransport.cs`、`EnvelopeReader.cs` 与 `BucketAdmin.cs`。使用内部 HttpMessageHandler 测试接缝，生产工厂构造受限客户端。校验重定向、gzip 首个超限字节、读取中取消、30 秒传输超时与更短调用截止、失效凭据和同一进程 A/B 交错，断言请求凭据彼此独立，每次响应只释放一次。401、403、429 与 5xx 先按状态裁决，错误正文不反序列化。不得向调用者回传原始异常。传输超时报 cloudflare.transport，调用自身到期保留 Core 截止错误，退出后挂起计时器和在途读取均为零。独立服务消费 Resilience 的重试测试只在组合项目执行。
 
-* 管理组 CF5 用受控响应重放空页后有游标、特殊字符 cursor、无 name、重复游标、错误 success、401、429、503 及返回前取消。仅可推进合法下一页，禁止泄露原始响应或令牌。header 为 Retry-After: 3 时返回 ManagementException 且 RetryAfterMs=3000，客户端不自动再次发送。外接 ReadOnly 策略余量 2500ms 时也不重发，HTTP-date 已过期取 0，非法值返回 null 并关闭重试。确认管理包单独消费无需 SDK。
+* 管理组 CF5 用受控响应重放空页后有游标、特殊字符 cursor、无 name、重复游标、错误 success、401、429、503 及返回前取消。仅可推进合法下一页，禁止泄露原始响应或令牌。header 为 Retry-After: 3 时返回 ManagementException 且 RetryAfterMs=3000，客户端不自动再次发送。F39 外的可选 Resilience 组合夹具使用 ReadOnly、MaxAttempts=2、TotalMs=5000、MaxDelayMs=4000、IJitter.Next 恒为 0，首轮立即返回可重试的 429，第二轮立即成功。只改父截止使首轮后余量为 2500、3000、3500 ms，实际发送分别 1、1、2 次，前两组不等待，末组先释放首响应，等待整 3000 ms 后再授权。去掉预算比较必须检出。HTTP-date 已过期取 0，非法值返回 null 并关闭重试。确认管理包单独消费无需 SDK。
 
 ### CF5 管理协议具体向量
 
@@ -33,7 +33,7 @@ CM01 / F39 · 运营人员在无 Worker SDK 的受信宿主按授权翻页，权
 M1 先冻结 ResourceAdmin、WorkerAnalytics 的 DTO 与两类 transport，在 `tests/Kx.Cloudflare.Management.Tests/Fixtures/` 按 CF 编号分别存放原始请求、响应及预期。M2 复用 CF5 的 UTF-8、状态和限流规则，按以下文件并行实现。M3 合并只读消费者，分别用缺权限、拒绝、空数据、格式漂移和正常响应验收。每项先用离线夹具，远端仅在有授权的专用账号单独验证。
 
 1. CF10 `ResourceAdmin.Dns.cs`。zone 传 32 个大写 A，精确断言 GET 小写路径和 page=1、per_page=50。返回 50 项，第二页 1 项，首条 TXT 的 ttl=1 保持原值，敏感 content 不进 DTO。第二页复制首项 ID、count 不符或 total_pages 缩水须拒绝完整快照。重复页不得发第三次请求。
-2. CF11 `ResourceAdmin.Routes.cs`。同 zone 下分别返回带脚本和无 script 的两条记录，两条都保留，第二条 Script=null。只发 1 次 GET，不附 page；出现未知后页标记拒绝。修改 scope 到另一 zone，拒绝且零 I/O。
+2. CF11 `ResourceAdmin.Routes.cs`。同 zone 下分别返回带脚本和无 script 的两条记录，两条都保留，第二条 Script=null。只发 1 次 GET，不附 page；对 CF11、CF15 各在合法结果上省略 result_info 或给 {}，均通过。改为 null、[]、{"next_token":"x"}、{"page":1} 各报 cloudflare.malformed，交付 0 行。加普通未知字段仍成功。修改 scope 到另一 zone，拒绝且零 I/O。
 3. CF12 `ResourceAdmin.Access.cs`。只允许账户路径，拒绝非清单账号；类型 future 和缺 domain 保留原始类型及 null。注入 policies 和 canary 凭据，响应对象、日志与诊断均不包含此内容。403 返回 cloudflare.denied，禁止请求更高权限或切换 zone 重试。
 4. CF13 `ResourceAdmin.Rulesets.cs`。根 result_info.cursors.after 给出 `x+/`，下一请求必须含 `cursor=x%2B%2F`。三条 phase 分别为自定义、托管、future，原始元数据三项，WAF 视图两项。未知 kind 不推断启用，重复 token 不交付快照。另测 HTTP 200 但 result 不是数组，拒绝而不转换成空清单。
 5. CF14 `WorkerAnalytics.cs`。固定账号、脚本及 [1000,2000) 毫秒，断言 POST /graphql、四个独立变量、上界为 1999。第一次 100 条触顶，拆成 [1000,1500)、[1500,2000)，各返一项，预期 3 次查询、按时间顺序 2 项。未知状态保留。错误数组与部分 data 同时出现时交付 0 项。单毫秒仍饱和时停止，不把样本写入 Usage。
@@ -41,19 +41,23 @@ M1 先冻结 ResourceAdmin、WorkerAnalytics 的 DTO 与两类 transport，在 `
 
 CF10–CF15 使用不同的凭据句柄，混入 Worker env、执行未注册的 Hyperdrive 或专业处理、将 AI Search 请求误送 Vectorize、经管理 HTTP 代理工作流时要求零派发。每个向量记录路径模板、操作、授权范围、页数和拒绝码，日志不得包含真实路径参数、脚本名、账户用量与凭据。任一资源资格失效只关闭对应操作。
 
+CF15 无独立明细时即使 Importable 非空也只显示，导入写入 0。联合应用另用同账户、同 SourceId 的两条完全等值明细，原行键 L1、L2，给定可精确计量的同一窗口。预检后两条各记录一次，换序重放各为 Duplicate。任一行号缺失、重复、来源变成临时下载号或子键超限，整批转复核，零写。缺行时不能按数组顺序补键。
+
 ## M3 · 撤销、分页和组合故障
 
-1. CM01 在 `InventoryTests.cs` 预置已发布旧目录。新扫描首个 R2 响应含桶 a 与 cursor=x，下一次 Move 前撤销授权。预期两次授权、一次 GET、一次响应释放、第二页 denied，旧目录仍可读。重新授权后从无游标开始，读 a、b 两页，替换一次且临时集合清空。重放跨页重名的桶、回环游标、中途取消、break 各不得发布前缀。提前 break 仅一次授权一次发送。与 CF9 的隔离组合只比较独立消费者及其依赖清单，给管理面 r2.buckets.list 不授予运行时 r2.get。反过来，仅有 r2.get 不能建立管理授权。管理客户端不加载 Worker 资产。
+1. CM01 在 `InventoryTests.cs` 预置已发布旧目录。新扫描首个 R2 响应含桶 a 与 cursor=x，下一次 Move 前撤销授权。预期两次授权、一次 GET、一次响应释放、第二页 denied，旧目录仍可读。重新授权后从无游标开始，读 a、b 两页，替换一次且临时集合清空。重放跨页重名的桶、回环游标、中途取消、break 各不得发布前缀。提前 break 仅一次授权一次发送。管理客户端不加载 Worker 资产。M3 移除 Runtime 和 CF9 证据仍能独立运行。
 2. CF10/12 在 `ResourceAdmin.ScanTests.cs` 对 AllDnsAsync 和 AllAccessAsync 分别返回两页。首 50 条 ID 为 d01..d50，末页为 d51，page 为 1、2，per_page=50，total_count=51、total_pages=2，预期按顺序交付 51 条且仅两次 GET。第二页 total_pages 改 1 或删 d51 且仍声明 count=1，分别得到 cloudflare.malformed。仅改 d51 为 d50 得 cloudflare.cursor。去掉两页 total_pages，改为首 49 条、末 2 条，仍读满 51。两次并发扫描不得共用已见 ID 表。累积解压 8 MiB 加 1 字节时拒绝全表，禁止交付前缀。
-3. CF14 使用可控时钟的离线数据验证二分，首次正好 100 行是触顶信号，不加入结果。改为每次都返回 100 行且窗口足够长，最多 63 次调用，达到限制即 cloudflare.cursor。真实授权查询使用实际保留期内的一小时，账号和脚本来自测试部署，不能用离线的 1970 年窗口证明服务支持。缺适用数据时空响应只验证协议，非空样本与分页能力保留未验证。
+3. CF14 使用可控时钟的离线数据验证二分，首次正好 100 行是触顶信号，不加入结果。改用 [1000,1128)，宽度大于 2 ms 返回 100 行，其余叶仅一行，时间为左端。完整树需 127 次，左子树未完就耗尽额度，必须恰好发送 63 次，第 64 次不发送，cloudflare.cursor 且交付零项。对照 [1000,1064) 恰好 63 次、32 行成功，单毫秒饱和单独拒绝。真实授权查询使用实际保留期内的一小时，账号和脚本来自测试部署，不能用离线的 1970 年窗口证明服务支持。缺适用数据时空响应只验证协议，非空样本与分页能力保留未验证。
 
 4. 对 REST、GraphQL、Usage 分开统计凭据查询、实际发送、重试和关闭次数。切断每条路径后，其他已授权路径应能继续读取。以无授权账号、空响应、格式漂移和判定时授权刚失效复验七个操作。
 
-5. F39 / E21 在 `WorkerInventoryTests.cs` 比较管理应用和 CF9 的独立最小 Worker 端口还原清单。R2 首、次页分别给桶 a、b，均给游标 x，断言两次 GET、零第三次 GET、零写、只向枚举者交付首个候选页、完整目录替换次数 0，终止码 cloudflare.cursor。在隔离 Worker 清单副本中分别直接加入管理依赖和经一个测试包间接引入，闭包差异都必须命中 Kx.Cloudflare.Management，启动及部署次数保持 0。恢复清单重验通过。只消费 `PK.Cloudflare.Runtime` 侧证据，不对 N/C 增加管理包或远端要求。
+### 联合验收（独立阶段外）
+
+仅 F39 / E21 在 `WorkerInventoryTests.cs` 比较管理应用和 CF9 的独立最小 Worker 端口还原清单。给管理面 r2.buckets.list 不授予运行时 r2.get，反向也不能推得管理授权。R2 首、次页分别给桶 a、b，均给游标 x，断言两次 GET、零第三次 GET、零写、只向枚举者交付首个候选页、完整目录替换次数 0，终止码 cloudflare.cursor。在隔离 Worker 清单副本中分别直接加入管理依赖和经一个测试包间接引入，闭包差异都必须命中 Kx.Cloudflare.Management，启动及部署次数保持 0。恢复清单重验通过。只消费 `PK.Cloudflare.Runtime` 侧证据，不对 N/C 增加管理包或远端要求。
 
 ## M4 · 独立打包与回滚
 
-独立消费 nupkg，M 和 A 分别运行全套离线向量，记录依赖闭包、发布大小、每页分配、最大在途请求数和失败后的活动响应数。每次扫描同时在途最多 1 个请求，终止后为 0。增量打开一个已取得明确权限的测试资源，使用只读凭据单独确认响应形状，证据仅留静态操作、版本、范围类别、状态和计数。缺少授权时保持该操作未验证。回退时先撤销操作并等待当前响应关闭，再恢复上一版包和通过验收的授权清单。归档 `artifacts/framework/<sha>/management/M4/`。禁止把离线覆盖率折算为生产访问资格。
+PK 仅还原管理包及真实 Core，实编接口替身及只取 BucketPage 的调用者，强引 Worker env 和运行时类型分别失败。独立消费 nupkg，M 和 A 分别运行全套离线向量，记录依赖闭包、发布大小、每页分配、最大在途请求数和失败后的活动响应数。每次扫描同时在途最多 1 个请求，终止后为 0。增量打开一个已取得明确权限的测试资源，使用只读凭据单独确认响应形状，证据仅留静态操作、版本、范围类别、状态和计数。缺少授权时保持该操作未验证。回退时先撤销操作并等待当前响应关闭，再恢复上一版包和通过验收的授权清单。归档 `artifacts/framework/<sha>/management/M4/`。禁止把离线覆盖率折算为生产访问资格。
 
 **本地协议探针。** SDK 11.0.101、net11.0、默认 apphost、隔离本地 NuGet 源。按包图打空壳，只引用管理包时仅还原管理包与 Core，引用运行时类型报 CS0246。对 CF5 字节用 JsonDocument 对照 Utf8JsonReader，仅读 result 找不到 result_info，DOM 查重名 name 与 n\u0061me 返回后者，逐对象验证解码键能拒绝。cursor 编码结果为 `a%2B%2F%25%E4%BD%A0`。CF15 的 9007199254740993 经 double 得 9007199254740992，保留原数值文本可无损读取。实验不包含真实访问或 NativeAOT 发布。
 

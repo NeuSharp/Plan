@@ -9,17 +9,17 @@
 - `Contracts.cs` 和 `StateCodec.cs` 先写独立消费者和固定编码向量。EX01 载荷与检查点 32768 字节通过，32769 失败且零写入。ordinal 缺号和重复、补偿递归、非法签名分别在 `src/Kx.Generators/Features/Execution/` 和配套测试中固定 001..003。改步骤版本不得改变其他注册文件。
 - EX02 预置 job J、version=1、步骤 A/B，A 已完成、B 检查点 schema=2/data=0x19。恢复后仅 B 被调用，Prior 保持，上一轮作用域已释放。重用 J 不同输入冲突，另一授权租户可用 J。
 
-- EX22 在 `JobDeclarationTests.cs` 先编译 Verify 与手写 StepBinding，验证只发一份表、缺序号与递归补偿分别报 001、002。只准备公开调用形状和下文 E19 的组合输入。F36 只取定时方法分支，F37 只取分块分支。
+- EX22 在 `JobDeclarationTests.cs` 先手列 Verify 与手写 StepBinding 的公开形状和预期。M2 编译验证只发一份表、缺序号与递归补偿分别报 001、002。完整组合输入留给 E19。F36 只取定时方法分支，F37 只取分块分支。
 
 ## M2 主实现
 
 1. `JobRepository.cs`、`Lease.cs` 实现 CAS 与事件原子写。EX03 在抢占后、步骤完成前、写入检查点时、提交成功但确认前四处崩溃。强读断言只有最后一处能看到新进度，未知结果先查操作记录。F19 固定 fence=4 的执行者超时，5 号持有人提交偏移 100，4 号随后写 90 必须冲突，重启跳过前 100，事件号连续且不重复。
-2. Scheduler 的 `UtcSchedule.cs` 配合 Execution 的 `Tick.cs` 实现按索引取到期和槽控制。EX04 输入 `0 0 29 2 *` 从 2025-03-01 起首槽 2028-02-29 00:00 UTC；`0 0 31 2 *`、秒字段和带时区声明均拒绝。每 10 秒槽 10/20/30，时钟=35，Skip 下个 40、Coalesce 创建 30、CatchUp 首先创建 10，活跃任务阻止 20。两个扫描者同时推进只能创建 1 次。
+2. `Tick.cs` 只接 IJobSource。M2 用受控端口验证到期与槽控制，不依赖 Scheduler。后述调度行为由 F36 以真实 UtcSchedule 复验。EX04 输入 `0 0 29 2 *` 从 2025-03-01 起首槽 2028-02-29 00:00 UTC；`0 0 31 2 *`、秒字段和带时区声明均拒绝。每 10 秒槽 10/20/30，时钟=35，Skip 下个 40、Coalesce 创建 30、CatchUp 首先创建 10，活跃任务阻止 20。两个扫描者同时推进只能创建 1 次。
 3. `StepRunner.cs`、`Recovery.cs` 实现操作表核对、取消、等待和反向游标。EX05 以 Pause、Cancel 竞争同 Revision，只能一个成功；旧持有者写回失败。A/B 完成后触发补偿，按 B、A 顺序，崩溃在 B 提交之后只恢复 A。无授权恢复零副作用；外部回执不明禁止直接 Retry。
-4. Batch.Execution 的 `ChunkStep.cs` 实现 EX06，201 条分两区分别为 [0,100)、[100,201)，第二区第一批确认后崩溃，仅继续第 200 项。分别计 10 个和 11 个坏项核对跳过与停止。EX07 移除定义版本或换检查点 Schema 后只能暂停，恢复原处理器再继续。已完成分区和隔离数据不得重发。
+4. 用受控 IStagedStep 准备 EX06 的预期，F37 才用 Batch.Execution 的 `ChunkStep.cs` 复验，201 条分两区分别为 [0,100)、[100,201)，第二区第一批确认后崩溃，仅继续第 200 项。分别计 10 个和 11 个坏项核对跳过与停止。EX07 移除定义版本或换检查点 Schema 后只能暂停，恢复原处理器再继续。已完成分区和隔离数据不得重发。
 
-- EX23 在 `ScheduleInstallTests.cs` 固定 effectiveUnixMs=60001、EveryMs=60000，首槽 120000。两安装者并发仅一次创建，两个 Tick 只生一个 `s.watch.120000`。禁用后冷启动不复活，换模板报 conflict，授权并携当前 revision 才能替换。断开唤醒能力时拒绝就绪。手动时钟推进至 300000 时验证在途排他和 Coalesce。
-- EX24 在 `ChunkAdapterTests.cs` 以 101 条、50 条一页执行示例。读取范围依次 [0,50)、[50,100)、[100,101)，writer 共 3 次。检查每页范围、原偏移、业务 Cell、类别 08、事件与新版本。空分区 reader 和 writer 均 0 次。返回短页或版本变化不推进。最后一页到 finish 后 IBatchProgress 仍为 101。
+- EX23 在 F36 的 `ScheduleInstallTests.cs` 固定 effectiveUnixMs=60001、EveryMs=60000，首槽 120000。两安装者并发仅一次创建，两个 Tick 只生一个 `s.watch.120000`。禁用后冷启动不复活，换模板报 conflict，授权并携当前 revision 才能替换。断开唤醒能力时拒绝就绪。手动时钟推进至 300000 时验证在途排他和 Coalesce。
+- EX24 在 F37 的 `ChunkAdapterTests.cs` 以 101 条、50 条一页执行示例。读取范围依次 [0,50)、[50,100)、[100,101)，writer 共 3 次。检查每页范围、原偏移、业务 Cell、类别 08、事件与新版本。空分区 reader 和 writer 均 0 次。返回短页或版本变化不推进。最后一页到 finish 后 IBatchProgress 仍为 101。
 
 ## M3 集成故障
 
@@ -27,7 +27,7 @@
 
 - EX08 组合 Messaging 与 Relay，分别丢启动响应、重复回执、重复携不同载荷、入队确认后尚无业务结果。期望同一 Job、同一回复、冲突、继续等待。时钟设为 1000，首次等待 Due=31000。30999 不查，31000 的已入队无回复（Response=null）仅续到 61000，零步骤租约，零新增发送。暂停后 61000 让核对与有效 Signal 竞争，双顺序均为 Paused、pausedFrom=Ready、waitKey 与 Due 清空、已保存原回复。重启再 Resume 只推进一次。另一路给 NeedsReview，确认不重发且暂停标记保留。断开 Streaming 后任务继续，重新订阅 Sequence 归 1、Number 接续，错误租户和过期 Cursor 拒绝。
 - EX11 以 Harness 的单步 Wait→Complete 为例，手动停在提交前、提交后、唤醒后与终态。ReadCheckpointAsync 必须依次返回 null、Wait 的快照、同一已提交快照、终态快照。篡改调用者持有的 Data 后回读无变化；撤销主体权限后必须拒绝读取。JobEvent 不得包含工具载荷。
-- EX09 先用 workerd，再用受控云 DO。一次设置 30/10/20 秒任务，验证单闹钟依次服务；模拟提交后设闹钟前崩溃，由 Cron 发现。注入迟到唤醒与重复队列，任务不重复推进。分别记录输出门故障、资源耗尽、用户异常的重试证据，无法真实触发的项目单列模拟来源。Workflow 创建响应丢失时先查询同 ID，禁止启动新 ID。
+- EX09 在 M3 单装云桥，用公开 JobAlarm 和原生端口替身，禁止测试自写扫描。F19 用 workerd，E19 再用受控云 DO。一次设置 30/10/20 秒任务，验证单闹钟依次服务；模拟提交后设闹钟前崩溃，用新域 CronAsync 恢复。逐笔调用 RefreshAsync，首次漏设、刷新中插入更早到期、末项完成三组分别断言补设、重读改早、Delete。无 source 零读 07。AlarmAsync 与 CronAsync 重叠仍只推进一轮到期工作。注入迟到唤醒与重复队列，任务不重复推进。分别记录输出门故障、资源耗尽、用户异常的重试证据，无法真实触发的项目单列模拟来源。Workflow 创建响应丢失时先查询同 ID，禁止启动新 ID。
 - EX10 100 个任务同一租户并发，4 个槽同时占用后无第 5 个未过期租约，切到第二租户不受阻。低优先级等待 9 分钟后与新到最高优先级同优先，先运行较早到期者。
 
 ### 二进制与升级矩阵
@@ -39,7 +39,7 @@
 ### 停机与控制面交错
 
 - EX15 `ControlTests.cs` 定时 Wait(7000)，5000 暂停，断电后 6000 Resume。暂停时只有 pausedDue=7000，恢复后 6999 不执行、7000 正好一次。换成 8000 恢复则立即有资格。无效 Wait 同时带时间与意图，断言 Failed、invalid_result、旧快照不变、Outbox 增量 0。让第 5 次抢占后强停，租约到期后确认无第 6 次调用。
-- EX16 `SignalTests.cs` 按键 k 先写取消待核对，Relay 先 NeedsReview 后 Accepted/null，保持 cancelPending 且步骤零调用。核准 Signal(k,ff) 后 Cancelled，重复返回同一历史视图，无新事件；Signal(k,00) 冲突。未取消目标改用已登记允许空字节的最终回复，Ready 的 Payload 长度为 0。检查 Dead 与 missing_effect 均无自动补投。
+- EX16 `SignalTests.cs` 按键 k 先写取消待核对，Relay 先 NeedsReview 后 Accepted/null，冷启后 ReadStatusAsync 必须从同一修订投影 CancelPending=true 且步骤零调用，结算后为 false。核准 Signal(k,ff) 后 Cancelled，重复返回同一历史视图，无新事件；Signal(k,00) 冲突。未取消目标改用已登记允许空字节的最终回复，Ready 的 Payload 长度为 0。检查 Dead 与 missing_effect 均无自动补投。
 - EX17 `ScheduleTests.cs` 预置 9 个定义，首 8 个 nextSlot=10000 且前任仍 Running，末个 11000，当前时刻 12000。第一轮只把 8 个检查时间推至 13000，所有 nextSlot 不动。重启立即扫描仍能创建第 9 个。前 8 个结束后再按 EX04 核验原逻辑槽，禁用重启不得重复高水位。类别 06、07 各测新增可空时间戳的 00、01+八字节、截断和状态不匹配，拒绝遗漏标签。
 
 ### F19 · 租约、授权与并发恢复
@@ -56,6 +56,8 @@
 
 M1 在 `JobMonitorTests.cs` 预置同一批次 load.1=Running、load.2=Paused、load.3=Completed。M2 主包 JobMonitor.cs 按签名实现。M3 查询顺序为 3、1、2，过滤 Running 只见 1，空过滤按原顺序见三条。释放运行中的闸门使 1 完成，再查 Running 为空，先前命令 Pause 仍带旧 Revision，不得改变 Completed，事件新增数 0。另用同分区 32 个有效键重放，恰 32 次 read，Tick、ReadCheckpoint、ReadEvents、提交均为 0。
 
+EX28 在 M2 用分页模型、M3 用真实 JobCatalog 配受控 ICellKeys，F19 用 SqliteJournal 的实际端口。按键 a=Completed、b=其他版、c=Paused、d=NeedsReview 同分区，另一租户也有 c。按定义版本每页限 2，首屏空且 NextId=b，续查只见 c、d 且 NextId=null。无列表权零访问，单项拒绝整页失败。禁用调度后冷启仍能发现 c、d，Tick 和写计数均为 0。E19 只核验目录与停写结果。另在 E17 应用组合中撤下该版本，内部 InspectReadyAsync 只见对应静态检查为 Down，恢复同版后才能通过。只扫到期索引的负控会漏掉无 Due 的 c。
+
 EX28 的进度用例只由 Batch.Execution 的 BatchMonitor 在 F37 复验，取 Load 第一页已提交 Next=50 的样本。强读同版视图两次，中间读取一次分区得到 50。在进度读取后推进第二页再读末视图，只报 execution.stale，不展示旧偏移。显式刷新再得到新修订和 100。无第一页进度的合法运行返回 Progress=null。移除末次强读，观察混合修订的负控必须失败。
 
 M4 先运行 `dotnet kx test-slice jobs`。第 2 项拒绝时第 3 项读取次数为 0、无部分列表。空集合、重复键、末项非法、33 项均零读取。另将实现错误替换为只查 DueAsync，未到期的 Running 和暂停项会丢失，正例必须失败。关闭再打开宿主，重查原三个键，仍无重启副作用。
@@ -70,11 +72,13 @@ M4 先运行 `dotnet kx test-slice jobs`。第 2 项拒绝时第 3 项读取次�
 
 仅在场景驱动中装配以下完整样例，输入为 F36、F37 已验证的各自实现与 F19 的作业端口，独立模块测试不引用此场景工程。模板依赖追加至 `tests/jobs/Slice.csproj` 的独立场景副本，禁止写回最小 jobs 模板。
 
-- EX22 在 `JobDeclarationTests.cs` 编译 [Probe](scheduler.md)（此夹具名 Health，注入 IJobStore 并在 Observe 中 await GetAsync("load.7",context)）、[Load、Bins、Pages](batch.md)，附加 `[assembly: Kx.Scheduler.Execution.DurableSchedules]`，对照手写两份定义和一份 Schedule。每份 JobTable 同时包含旧式 StepBinding，打乱文件次序不改输出。缺首步、递归补偿、双时间源、Size=101、Processor 输出类型错误依次报 001、002、003、003、003。声明路径不生成第二个 IJobWorker。额外编译只导出 Jobs、Schedules、Progress、Worker 和 Relay 的 App，验证 JobTable.Create 的解析委托按类型稳定去重，步骤未导出仍可执行。安装时 Health、Bins 与 Pages 构造次数为零，移除受信开域工厂应在构图阶段报 KXDI001。
+- EX22 在 `JobDeclarationTests.cs` 编译 [Probe](scheduler.md)（此夹具名 Health，注入 IJobStore 并在 Observe 中 await GetAsync("load.7",context)）、[Load、Bins、Pages](batch.md)，附加 `[assembly: Kx.Scheduler.Execution.DurableSchedules]`，对照手写两份定义和一份 Schedule。每份 JobTable 同时包含旧式 StepBinding，打乱文件次序不改输出。缺首步、递归补偿、双时间源、Size=101、Processor 输出类型错误依次报 001、002、003、003、003。声明路径不生成第二个 IJobWorker。额外编译只导出 Jobs、Schedules、Progress、Worker 和 Relay 的 App，验证 JobTable.Create 的解析委托按类型稳定去重，具体类之后追加 store、clock，步骤未导出仍可执行。安装时 Health、Bins 与 Pages 构造次数为零，移除受信开域工厂应在构图阶段报 KXDI001。
 
-- EX27 执行 `dotnet kx test-slice jobs`。在 `tests/jobs/Slice.csproj` 仅换最外层资源，在基础一步作业之外，显式引用 Scheduler、Scheduler.Execution、Batch、Batch.Execution，加载 EX22 的 Health 和 Load 扩展，按 App.StartAsync、授权后 OpenScope、JobTable.InstallAsync、App.Jobs(scope).StartAsync、App.Worker(tick).TickAsync、App.Relay(send).PumpAsync、App.Progress(scope) 走全程。安装、扫描、发送各自注入事件资源。断言同域五个接口和 Schedules 返回同一个 JobServices，并只委托同一 JobRuntime，重新授权的步骤域另建实例，扫描前零步骤构造，101 项按三页及 finish 四轮推进。关闭宿主后重开同库，重复 start 不新增行。记录定义和步版本、调度游标、读写次数、作用域释放次数，逐项核对没有重复应用或多余常驻定时器。
+- EX27 执行 `dotnet kx test-slice jobs`。在 `tests/jobs/Slice.csproj` 仅换最外层资源，在基础一步作业之外，显式引用 Scheduler、Scheduler.Execution、Batch、Batch.Execution，加载 EX22 的 Health 和 Load 扩展，按 App.StartAsync、授权后 OpenScope、JobTable.InstallAsync、App.Jobs(scope).StartAsync、App.Worker(tick).TickAsync、App.Relay(send).PumpAsync、App.Progress(scope) 走全程。安装、扫描、发送各自注入事件资源。断言同域 Jobs、Schedules、Progress、Worker 返回同一个 JobServices，Relay 独立，作业端口只委托同一 JobRuntime，重新授权的步骤域另建实例，扫描前零步骤构造，101 项按三页及 finish 四轮推进。关闭宿主后重开同库，重复 start 不新增行。记录定义和步版本、调度游标、读写次数、作用域释放次数，逐项核对没有重复应用或多余常驻定时器。
 
-同一 UTC 槽重复送达时只启动一个导入实例。第二页提交前强停，换租约后延迟交回第一持有人的结果，应仍只有 50 条有效，过期持有人零推进、未闭组零输出。重开继续至 101 条唯一结果、完成组只发布一次。分别撤掉调度桥保留显式 Load，再撤掉分块桥保留 Health，两个应用都必须独立编译并按各自语义运行。
+先重复投 watch 槽只建一个 Health 实例，去掉手启仅有查询，无 load.7、无输出。重复手动启动 load.7 只建一个 Load，与 watch 相互独立。
+
+另开 E19 库，保留 Load 定义，直接经 `App.Schedules(install).PutScheduleAsync(new Schedule("load", Batch.Request("load","load",1,"s7",101,dueUnixMs:10000),null,10000,Misfire.CatchUp),0,install.Context)` 安装；不走空载荷的 Scheduled 方法，也不手启。重复送达 10000 只建 s.load.10000。第二页提交前强停，换租约后延迟交回第一持有人的结果，应仍只有 50 条有效，过期持有人零推进、未闭组零输出。重开继续至 101 条唯一结果、完成组只发布一次。再取下一未消费槽 20000（恢复时可已积压），在 s.load.20000 已创建时按当前 revision 禁用将来槽，完成 s.load.20000，重投首槽。两个 08 的 JobId、页范围和业务键各带自己的槽号，分别 50/50/1 和一次 finish，互不覆盖。分组输出另用 F20 的两片同组输入核对，纯页 writer 不自带发布。分别撤掉调度桥保留显式 Load，再撤掉分块桥保留 Health，两个应用都必须独立编译并按各自语义运行。
 
 ## 文档校验
 

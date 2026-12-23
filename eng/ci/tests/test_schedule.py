@@ -182,6 +182,9 @@ class Schedule(unittest.TestCase):
         build = dict(product="1"*40, plan="2"*40, design="3"*40, input="4"*64, toolchains="5"*64)
         rows = [dict(id=name, lane="N", build=build, status="passed", evidence="6"*64)
                 for name in packet["runs"]["N"]]
+        for item in rows:
+            if item["id"].endswith("@C"):
+                item.update(sourceLane="N", sourceEvidence="6"*64, evidence="7"*64)
         doc = dict(scenario="E07", target="N", build=build, proofs=rows)
         s.check_evidence(packet, "N", doc, build["design"])
         for delta in (dict(build=dict(build, toolchains="7"*64)), dict(lane="W"), dict(status="blocked"),
@@ -191,6 +194,29 @@ class Schedule(unittest.TestCase):
         for bad in (rows[1:], rows + [rows[0]]):
             with self.assertRaises(ValueError):
                 s.check_evidence(packet, "N", dict(doc, proofs=bad), build["design"])
+
+    def test_cloud_source_is_bound_to_the_same_gate_in_any_lane(self):
+        packet = {"id": "Fixture", "runs": {"M": ["F09@M", "F09@N", "F09@C", "F17@N"]}}
+        build = dict(product="1"*40, plan="2"*40, design="3"*40, input="4"*64, toolchains="5"*64)
+        rows = [dict(id=k, lane="M", build=build, status="passed", evidence=str(i)*64)
+                for i, k in enumerate(packet["runs"]["M"], 1)]
+        rows[2].update(sourceLane="N", sourceEvidence=rows[1]["evidence"])
+        doc = dict(scenario="Fixture", target="M", build=build, proofs=rows[::-1])
+        s.check_evidence(packet, "M", doc, build["design"])
+        for change in ({"sourceLane": "M"}, {"sourceEvidence": "4"*64}, {"evidence": "2"*64}):
+            with self.assertRaises(ValueError):
+                s.check_evidence(packet, "M", dict(doc, proofs=[*rows[:2], {**rows[2], **change}, rows[3]]),
+                                 build["design"])
+        for field in ("sourceLane", "sourceEvidence"):
+            bad = {k: v for k, v in rows[2].items() if k != field}
+            with self.assertRaises(ValueError):
+                s.check_evidence(packet, "M", dict(doc, proofs=[*rows[:2], bad, rows[3]]), build["design"])
+        gates = fw.read_catalog()[2]
+        for record in s.scenario_packets(gates, fw.acceptance(gates, fw.MODULES)).values():
+            for ids in record["runs"].values():
+                for proof in ids:
+                    if proof.endswith("@C"):
+                        self.assertIn(proof[:-1] + "N", ids)
 
     def test_dropping_a_required_case_fails(self):
         gates = fw.read_catalog()[2]

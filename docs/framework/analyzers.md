@@ -18,7 +18,7 @@ N11 `ProtocolFixtureTests.cs` 从领域公开声明编译内存引用，按 Desi
 
 | 编号与实现文件 | 负向输入 | 正向对照与断言 |
 | --- | --- | --- |
-| N02 `Rules/StaticContext.cs` | alias 指向 KxContext 的 static readonly 字段、KxScope 自动属性、KxContextLease 装箱直接赋 static object | 各一条 KXANA001，前两条定位标识符，第三条左侧。局部变量、普通参数、static KxSlot、同名异程序集类型均无诊断 |
+| N02 `Rules/StaticContext.cs` | alias 指向 KxContext 的 static readonly 字段、KxScope 自动属性、参数类型为类 KxContextLease，经隐式引用转换直接赋 static object | 各一条 KXANA001，前两条定位标识符，第三条左侧。局部变量、普通参数、static KxSlot、同名异程序集类型均无诊断 |
 | N03 `Rules/ProxyBypass.cs` | 具体变量、new 后直调、隐式 this、显式 this、base 调受保护成员 | 前两条各 KXANA002，后三条各 KXANA003，不重复。接口变量调用和未标记同名重载无诊断。以实现映射确认引用程序集的接口 |
 | N04 `Rules/ContinuationEscape.cs`、`Rules/DroppedAwait.cs` | 返回 next、存字段、返回捕获委托、局部函数转换后赋属性、直接丢弃异步 next、丢弃 Pipeline.InvokeAsync、直接丢弃两种 DisposeAsync | 前四项 KXANA004，中两项 KXANA005，末两项 KXANA006。内部局部函数即时执行、直接 await、返回实际 Task、await using、无关同名方法均无诊断 |
 
@@ -37,6 +37,8 @@ N12 的领域组在直接 Never 回调内固定 `var r = await vendor.WriteAsync
 | `if (r.Observation != Unknown) return r; Resend` | 1 |
 | `if (r.Observation == Unknown) { Log(); } Resend` | 0 |
 
+**N15**　交付 Design 的静态 Descriptors、Register 及 KnownTypes 查询接口，用两个内部假领域注册实际 OperationAction，分开统计入口绑定和命中。移除 Data 的 CommitAsync 符号但保留其描述符时，描述符去重通过而 N10 的 writer 逃逸必须漏报，负控据此失败。恢复后每编译重新绑定，零跨编译符号。SDK 11.0.101 Roslyn 5.12 独立探针中类 lease 和接口 writer 转 object 都是 IsReference=true、IsBoxing=false，N02、N10 分别对只认装箱的变体检出漏报。
+
 **N15**　复用 KnownTypes 的逐程序集核对，各分支只返回已绑定项。在同一进程依次编译空项目、违规 PriceBook、修复版本及空项目，预期 0、仅 KXANA006、0、0。再并发反序运行，无跨编译残留。修复为返回 ValueTask 并在外部等待。未绑定 Aop 时 Core 结果不变。
 
 ## M3 集成与故障
@@ -47,13 +49,33 @@ N12 的领域组在直接 Never 回调内固定 `var r = await vendor.WriteAsync
 - N06 `IsolationTests.cs` 以两个不同引用集合同时创建 100 个独立 Compilation，交错重复 10 轮。一个包含 Kx.Core，另一个只有同名替身。并发与串行诊断集合逐项相同，无跨编译污染。至少两逻辑核心环境验证并发，单核只记串行。分别在开始、操作遍历、汇总时取消，重跑与干净启动相同，无 AD0001。
 - N07 `DiagnosticTests.cs` 输入带 emoji、中文、空白变更和大小写别名，验证每个位置均属于本次编译对应树且不越界。用测试专用坏分析器报告另一棵树的位置和未声明的 ID，断言测试装置能检测失败。消息不得含原始参数字面量和绝对路径。
 - N11 再把 `next(); scope.DisposeAsync();` 放在同一用户文件中。完整 v1 得 KXANA005、006 各一条。仅把 Aop 协议改 2，保留有效 Core，得 006 一条，N08 对 005 的必命中检查须失败。恢复得到两条。只移除 Sqlite 叶包，基础 CommitAsync 的异步 stage 仍报 KXRELIABILITY001。
-- F08 复跑 N11、N12 全组并单独使用实际 Aop 运行库、Generators 与 Analyzers 的联合消费者，重跑 N01 的真实规则去重和 N08 全部向量。经别名声明带 ref 的代理接口方法，另有生成文件内同签名普通成员，预期恰好一条定位用户参数的 KXAOP002，零 KXANA 重复。改成单 DTO 后诊断清空、代理可调用。把代理替换为具体目标验证新增一条 KXANA002。领域专有异步事务、重试嵌套和逃逸向量各自复用 N05–N07 骨架。
+- F08 复跑 N11、N12 全组并单独使用实际 Aop 运行库、Generators 与 Analyzers 的联合消费者，重跑 N01 的真实规则去重和 N08 全部向量。经别名声明带 ref 的代理接口方法，另有生成文件内同签名普通成员，预期恰好一条定位用户参数的 KXAOP002，零 KXANA 重复。改成单 DTO 后诊断清空、代理可调用。按 A17 分别用 `new IQuoteProxy(target,clock,positive).Read(7,ctx)` 和 `((IQuote)new IQuoteProxy(target,clock,positive)).Read(7,ctx)`，每组零绕过诊断、策略和目标各一次。每次仅改为对应的 new Quote() 原目标，须恰有一条 KXANA002、策略零次、目标一次。独立 N03/N14 以同形标记桩验证，标记换成其他工具、版本或同名非 BCL 类型都不得豁免。领域专有异步事务、重试嵌套和逃逸向量各自复用 N05–N07 骨架。
 
-N08 `VersionAndOwnershipTests.cs` 独立阶段用版本 1 的公开签名夹具对每条已接入规则运行已知违规，确认依赖解析与回调实际命中。缺失引用时不生成虚假诊断。注入版本 2 或删去必要签名后，仅分析器消费者的正向命中测试必须失败，不能将零诊断判为可用。F08 换成真实运行库，先重放合法基线和版本变异。双插件消费者分别收到唯一 KXGEN001/002。为一个用户 DTO 同时声明 KxJson 和 RPC，嵌入 CredentialRef 后确认 Security 检查只在同一用户成员发 KXSECURITY004 一次。将字段改为普通 string 并只引入非法 JSON 版本，仅报 KXSERIALIZATION001，零 KXANA 重复。
+N08 `VersionAndOwnershipTests.cs` 独立阶段用版本 1 的公开签名夹具对每条已接入规则运行已知违规，确认依赖解析与回调实际命中。缺失引用时不生成虚假诊断。注入版本 2 或删去必要签名后，仅分析器消费者的正向命中测试必须失败，不能将零诊断判为可用。F08 换成真实运行库，先重放合法基线和版本变异。双插件消费者分别收到唯一 KXGEN001/002。F08 用以下独立用户源，真实引用 Kx.Core、Kx.Rpc、Kx.Rpc.Http、Kx.Http、Kx.Security、Kx.Serialization 及两个私有插件。声明以实际 v1 为准，RpcBinding.Http=0，KxJsonAttribute(string typeId,int version) 接受 1..65535，CredentialRef 是 Kx.Security 的 public sealed class，公开无参构造。分别在仅生成器和双插件下执行同一套输入。
 
-N10 `DomainOperationTests.cs` 在已接入领域规则的版本 1 夹具运行，F08 换真实包。CommitAsync 的 stage 由具名参数传入 async void 方法组、直接把 writer 装箱存字段、在同一 store 内再次提交，按次只得 KXRELIABILITY001、002、003。修正为普通同步方法、只调用 Put、把第二次提交移至外层 await 之后，各为零。用两个默认 Options 实例嵌套 RunAsync 得 KXRESILIENCE001，内层改成 MaxAttempts=1 清零。Never 回调中先等待 vendor.WriteAsync(req)，若返回 Unknown 再写同一 req 得 KXRESILIENCE002，换成 vendor.LookupAsync(req) 清零。相同源放在标记为自动生成的树中不报告，交换语法树顺序后用户位置不变。Sqlite 叶包缺席时只停用 CommitSqliteAsync 检查，基础提交违规必须仍命中。
+```csharp
+#nullable enable
+using System.Threading.Tasks;
+using Kx.Core;
+using Kx.Rpc;
+using Kx.Security;
+using Kx.Serialization;
+[assembly: RpcGenerate(typeof(Shop.ICatalog), RpcBinding.Http)]
+namespace Shop;
+[KxJson("catalog.update",1)]
+public sealed partial record class Update(string Label);
+[AccessSurface, RpcService("catalog",1)]
+public interface ICatalog {
+    [PublicAccess("catalog.v1.submit"), RpcOperation("submit","POST")]
+    Task SubmitAsync(Update input, KxContext context);
+}
+```
 
-N10 的 Data 分支由 Data 在驱动 M2 后实现。只读 Data 的 IDataWork、DataOperation、DataCommit、DataPropagation、IWriteSet、IDataSession（含只读 long Generation）、可选 Kx.Data.Projection 中的 ProjectionStore.Stage、ProjectionImage、ProjectionStamp 公开声明和 Repositories 的 CRUD 签名，按需提供具名依赖桩。以具名实参传 async void 方法组 SaveAsync、异步 lambda、Transaction 返回装箱的 Task，分别只报 KXDATA001，参数 0 为 SaveAsync、async、Transaction。改成同步且已物化的结果清零。把 w 赋到字段、外部局部变量、存储的闭包中分别命中 KXDATA002。在同步 stage 内调 CommitAsync 或 Transaction 分别只得 KXDATA003。顺序 StageUpdate、StageInsert、StageDelete、Publish 及 Transaction 内合法 Nested 各零条。移除 Repositories 后前三条规则仍须命中。另建同名异程序集夹具保证零误报，真实包由 DA05、DA06 和 F08 复测。
+先验证合法基线无错。仅换为 `CredentialRef Label`，Security 在同一用户成员报 KXSECURITY004 一次，禁止重复报普通字段类型错误和 KXANA，撤销禁止成员的 JSON、访问表与依赖 RPC。改为 `[property: SecuritySensitive] string Label` 再核对唯一安全诊断。恢复普通 string，再只将 JSON 版本改成 0，仅报 KXSERIALIZATION001。恢复 1 后所有输出和干净编译一致。另仅加载 Serialization 的读取器重跑 CredentialRef，以领域不支持的类型拒绝，不凭 Security 缺席而生成。
+
+N10 `DomainOperationTests.cs` 在已接入领域规则的版本 1 夹具运行，F08 换真实包。CommitAsync 的 stage 由具名参数传入 async void 方法组、把静态类型为 IAtomicWriter 的 writer 直接经引用转换存入 object 字段、在同一 store 内再次提交，按次只得 KXRELIABILITY001、002、003。修正为普通同步方法、只调用 Put、把第二次提交移至外层 await 之后，各为零。用两个默认 Options 实例嵌套 RunAsync 得 KXRESILIENCE001，内层改成 MaxAttempts=1 清零。Never 回调中先等待 vendor.WriteAsync(req)，若返回 Unknown 再写同一 req 得 KXRESILIENCE002，换成 vendor.LookupAsync(req) 清零。相同源放在标记为自动生成的树中不报告，交换语法树顺序后用户位置不变。Sqlite 叶包缺席时只停用 CommitSqliteAsync 检查，基础提交违规必须仍命中。
+
+N10 的 Data 分支由 Data 在驱动 M2 后实现。只读 Data 的 IDataWork、DataOperation、DataCommit、DataPropagation、IWriteSet、IDataSession（含只读 long Generation）、可选 Kx.Data.Projection 中的 ProjectionStore.Stage、ProjectionImage、ProjectionStamp 公开声明和 Repositories 的 CRUD 签名，按需提供具名依赖桩。以具名实参传 async void 方法组 SaveAsync、异步 lambda、Transaction<object> 的回调以引用转换把 Task 作为 object 返回，分别只报 KXDATA001，参数 0 为 SaveAsync、async、Transaction。改成同步且已物化的结果清零。把 w 赋到字段、外部局部变量、存储的闭包中分别命中 KXDATA002。在同步 stage 内调 CommitAsync 或 Transaction 分别只得 KXDATA003。顺序 StageUpdate、StageInsert、StageDelete、Publish 及 Transaction 内合法 Nested 各零条。移除 Repositories 后前三条规则仍须命中。另建同名异程序集夹具保证零误报，真实包由 DA05、DA06 和 F08 复测。
 
 N10 增加 Data 回调来源矩阵。令 work 静态类型为 IDataWork，op 为 DataOperation，reply 为 ReadOnlyMemory<byte>，d 为 dynamic。分别替换 `work.CommitAsync(op, stage, reply)` 和两种 Transaction 的回调实参。每个负例单独编译并确认没有 C# 本身的错误，按 Design 断言 KXDATA001 一条、位置与英文参数。再以 pragma、NoWarn、规则级别 none 复跑，结果不变。
 
@@ -74,7 +96,7 @@ N13 `ConsumerBuildTests.cs` 在空项目从候选包直接加载分析器，使�
 ### N14 验证诊断实际生效并修复自调用
 
 1. M1 在 `tests/Kx.Analyzers.Tests/ProxyCastTests.cs` 用本地签名夹具定义有 KxProxy 的 IFind，Read 方法有 KxUse，Find 实现并有调用方 Preview。按顺序替换接收者为 `this`、`((IFind)this)`、`((IFind)new Find())`、构造注入的 IFind、接口局部变量及 `((IFind)(object)this)`。依次预期 KXANA003、003、002、无、无、无，均定位 Read。未标 KxUse 的同名成员、来自其他程序集的同名标记和生成文件均为 0。前两条的消息必须具体建议移动到独立服务。
-2. M2 在 `Rules/ProxyBypass.cs` 加一条只解一层直接转换的分支，先核验源类型与接口实现，再进入既有合并与定位。C# 14/15、别名、显式接口实现、partial 声明跨文件分别复跑，重排编译树仍给同一结果。新增警告不能抢占生成器负责的签名错误。
+2. M2 在 `Rules/ProxyBypass.cs` 对两个具体接收路径共用生成代理符号识别，再加一条只解一层直接转换的分支，先核验源类型与接口实现，再进入既有合并与定位。C# 14/15、别名、显式接口实现、partial 声明跨文件分别复跑，重排编译树仍给同一结果。新增警告不能抢占生成器负责的签名错误。
 3. M3 在消费工程的诊断副本加入 `_ = scope.DisposeAsync();` 和两条强转调用。`dotnet build --no-incremental` 的结果必须含一条 006 Error 和两条 Warning 002、003，按原始位置去重，忽略控制台重复摘要。换成 await 后将 002、003 提升为错误，应仅失败于两处 Read。拆为注入 IFind 后成功。删除插件或设置 RunAnalyzers=false 再放回负例，此时本验收必须因缺少预期诊断而拒绝。不得把缺失的诊断计作通过。独立 M4 从候选包重放，F08 另在真实接口执行 A16 的计数对照。
 4. 本地 2026-12-24，SDK 11.0.101、Roslyn 5.12.0.0 双语言版本探针中，单次强转的两种源分别为 Conversion → InstanceReference 和 Conversion → ObjectCreation，均是引用转换且非自定义。接口入参及别名分别为 ParameterReference、LocalReference，双次转换的直接源为 Conversion。此处只验证编译器操作模型。
 

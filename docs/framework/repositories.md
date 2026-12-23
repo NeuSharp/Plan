@@ -4,8 +4,8 @@
 
 ## M1 冻结接口、迁移与反例
 
-1. `Contracts.cs`、`Requests.cs`、`RepositoryCursor.cs` 与 `ContractTests.cs` 先锁公开签名、可空、默认值、同步和 Stage 重载、两个特性、Kx.Generation=1。RP01 先编译 Shop.Schema，再编译无生成器的手写 Shop 和带生成器的 Shop。SQL 的 (DTO,DAO) 分别取 (关,关)、(开,关)、(开,开)。先用同签名已编译夹具锁负例，M3 换真实包。断言仅一个 IOrderRepositoryImpl、零重复 Table/Record/Mapper，生成类不进入工厂签名。无标记、只用 DAO、同名假标记均零仓库输出。私有运行包版本 2 报 KXGEN001，删 RequireSchema 报 KXGEN002，预占实现名报 KXGEN003。
-2. RP02 `DiagnosticTests.cs` 将下列变异逐个应用，核对 Error、唯一主码和 Design 的标记位置。双基接口、换同轮才生成的表、Status 和 StatusIn 同时存在时 FindByStatusInAsync、Between 缺后界、OrderCard.Status 改 long、Scroll 按 Status 排序、显式谓词调用外部方法、Children 缺 ParentKey 依次为 KXREPOSITORIES001 至 008。涉及外部编译错误时分别收集 C# 原生诊断。失败根无文件，第二根正常。逐次恢复，结果与全新编译相同。
+1. `Contracts.cs`、`Requests.cs`、`RepositoryCursor.cs` 与 `ContractTests.cs` 先锁公开签名、可空、默认值、同步和 Stage 重载、两个特性、Kx.Generation=1。RP01 取 SQLite S7 四份原件核对摘要，M1 只用预编译 Schema 签名与手写消费者冻结预期。M2 再以共享驱动编译带生成器的 Shop 与手写对照。SQL 的 (DTO,DAO) 分别取 (关,关)、(开,关)、(开,开)。先用同签名已编译夹具锁负例，M3 换真实包。断言仅一个 IOrderRepositoryImpl、零重复 Table/Record/Mapper，生成类不进入工厂签名。无标记、只用 DAO、同名假标记均零仓库输出。私有运行包版本 2 报 KXGEN001，单删 RequireSchema、RequireSession 或 Tables.Catalog 返回类型的 Fingerprint getter 分别在仓库标记报 KXGEN002 且撤销原输出，预占实现名报 KXGEN003。
+2. RP02 `DiagnosticTests.cs` 将下列变异逐个应用，核对 Error、唯一主码和 Design 的标记位置。双基接口、换同轮才生成的表、Status 和 StatusIn 同时存在时 FindByStatusInAsync、Between 缺后界、OrderCard.Status 改 long、Scroll 按 Status 排序、显式谓词调用外部方法、Children 缺 ParentKey 依次为 KXREPOSITORIES001 至 008。涉及外部编译错误时分别收集 C# 原生诊断。StatusIn 歧义时显式 In 仍报 007，按 Design 的 names 只改 CLR 名和 DTO 后原集合方法通过，空集合零命中。失败根无文件，第二根正常。逐次恢复，结果与全新编译相同。
 3. `Fixtures/Orders.sql` 取 Design 六列表。另建独立版本在建表时追加可空 deleted_ms INTEGER，索引换成 `(tenant_id,buyer_id,created_ms DESC,id ASC) WHERE deleted_ms IS NULL`。加 `lines(tenant_id TEXT NOT NULL,id TEXT NOT NULL,order_id TEXT NOT NULL,version INTEGER NOT NULL,PRIMARY KEY(tenant_id,id),FOREIGN KEY(tenant_id,order_id) REFERENCES orders(tenant_id,id)) STRICT`。开启 FK。软删版本给订单声明增加 DeletedAt="DeletedMs"，关系读指定 Children="Lines"、ParentKey="OrderId"、ChildType=typeof(Line)，子仓库声明 Parent="Orders"、ParentKey="OrderId"、ParentDeletedAt="DeletedMs"。固定每例重建，初始化如下，均为 u1、版本 1。
 
 | 租户 | 订单 | 状态 | created_ms | deleted_ms | 明细 |
@@ -16,11 +16,11 @@
 | A | o4 | paid | 40 | 100 | 无 |
 | B | o1 | new | 50 | NULL | l1 |
 
-RP03 `SchemaTests.cs` 独立变换版本可空、同名列使用自定义命名、错误复合键次序、租户 NOCASE、全库唯一业务键、缺租户的外键、未知触发器和已过期快照。命名覆盖后按实际 CLR 字段可通过，旧字段拒绝。可证明的类型错误编译失败，仅目录可见的错误在首次绑定报 repositories.schema，过期未批准指纹报 data.schema，业务请求均零派发。迁移增加非必需列时，旧显式投影仅在部署批准兼容后继续工作。
+RP03 `SchemaTests.cs` 独立变换版本可空、同名列使用自定义命名、错误复合键次序、租户 NOCASE、全库唯一业务键、缺租户的外键、未知触发器和已过期快照。命名覆盖后按实际 CLR 字段可通过，旧字段拒绝。可证明的类型错误编译失败，仅目录可见的错误在首次绑定报 repositories.schema，过期未批准指纹报 data.schema，业务请求均零派发。另一个程序集仅声明 Line 只读仓库且省略 Parent，发布方按 roles.json 拒绝。补齐后删除 A/o1 不可见 A/l1，B/l1 仍见。手写绕过 EXISTS 必须被发布副本反例检出。迁移增加非必需列时，旧显式投影仅在部署批准兼容后继续工作。
 
 ## M2 生成、读写与本地差分
 
-`Features/Repositories/Reader.cs` 把声明、引用及显式谓词检查结果压成值模型。`Grammar.cs`、`Binding.cs` 只消费不可变模型。`Emitter.cs` 对接 KxOutputs，输出对实际 SQL API 的直接调用。并行实现运行库 `DirectoryPolicy.cs`、`ReadBounds.cs`、`Changes.cs` 和游标。每例比较手写同一 DSL 与生成结果的投影、绑定顺序、返回值及派发次数，先对可记录执行器，再到 M3 的实际执行器。
+`Features/Repositories/Reader.cs` 把声明、引用及显式谓词检查结果压成值模型。`Grammar.cs`、`Binding.cs` 只消费不可变模型。`Emitter.cs` 对接 KxOutputs，输出对实际 SQL API 的直接调用。并行实现运行库 `DirectoryPolicy.cs`、`ReadBounds.cs`、`Changes.cs` 和游标。每例比较手写同一 DSL 与生成结果的投影、绑定顺序、返回值及派发次数，M2 先对可记录执行器再用显式安装 Sqlite.Local 与驱动的单测工程运行 RP04–10 真实文件库，M3 复测桥与故障。
 
 | 编号与文件 | 刺激 | 必须观察到 |
 | --- | --- | --- |
@@ -35,9 +35,9 @@ RP03 `SchemaTests.cs` 独立变换版本可空、同名列使用自定义命名�
 ## M3 原子提交、宿主与故障恢复
 
 * RP11 `IncrementalTests.cs` 用实际插件在同一 driver 改注释、移动诊断两行、改一个 DTO 字段类型、撤销一接口、换引用程序集顺序与路径、取消读取和发射。比对 Read/Bind/Emit、hint 与字节，无关实现不重发，位置随动，移除后旧 hint 消失。将显式谓词体改为非法调用，必须重新验证。恢复后的输出等于清洁构建。两插件次序互换不能消除同轮 schema 依赖错误。
-* RP12 `AtomicTests.cs` 在 M1 软删库读 o1/l1。每轮以独立 DataOperation 和写集依次 StageUpdate 订单、StageUpdate 明细、Publish 一个唯一意图，预期版本分别 (1,2)、(1,1)、(1,1)，每轮独立操作键和意图键，新会话读回。第一轮第二项未命中，根、子、操作、意图和守卫计数为 (1,1,0,0,0)，前两项 1 表示版本。第二轮 (2,2,1,1,0)。第三轮首项未命中，维持第二轮。另以第二轮原键原请求重投，取得已存响应，版本与意图不变。换请求拒绝。故意只去掉失败项守卫，必须能观察到先前更新与孤儿意图。子改父、跨会话 Stage、交叠调用、17 项超限分别失败，不得有部分提交。区分查重读与写派发，重复提交 Stage 0 次，跨会话 Stage 与 17 项各一次查重、零写。另以新库先 StageUpdate 根再 StageInsert l4，确认子项 INSERT SELECT 只写明细、同库 EXISTS 只读父表。将父键换成不可见父键，直接计数为零的守卫撤销同组根更新与意图。B/o1 与 B/l1 始终版本 1。
+* RP12 `AtomicTests.cs` 在 M1 软删库读 o1/l1。每轮以独立 DataOperation 和写集依次 StageUpdate 订单、StageUpdate 明细、Publish 一个唯一意图，预期版本分别 (1,2)、(1,1)、(1,1)，每轮独立操作键和意图键，新会话读回。第一轮第二项未命中，根、子、操作、意图和守卫计数为 (1,1,0,0,0)，前两项 1 表示版本。第二轮 (2,2,1,1,0)。第三轮首项未命中，维持第二轮。另以第二轮原键原请求重投，取得已存响应，版本与意图不变。换请求拒绝。故意只去掉失败项守卫，必须能观察到先前更新与孤儿意图。另在成功登记根更新后捕获外会话明细 Stage 异常并正常返回，仍须 data.foreign_session、一次查重零写，重开根版本不变。子改父、跨会话 Stage、交叠调用、17 项超限分别失败，不得有部分提交。区分查重读与写派发，重复提交 Stage 0 次，跨会话 Stage 与 17 项各一次查重、零写。另以新库先 StageUpdate 根再 StageInsert l4，确认子项 INSERT SELECT 只写明细、同库 EXISTS 只读父表。将父键换成不可见父键，直接计数为零的守卫撤销同组根更新与意图。B/o1 与 B/l1 始终版本 1。
 * RP13 `OutcomeTests.cs` 在派发前取消、已发断线、确认提交后打乱计数别名、回调写完抛异常、父事务随后失败、DO 事件结束六处切断。按 Data 结果表分别核对零写、Unknown、Committed 且零计数交付、回滚、子成功仍回滚、旧租约零调用。保留首次观察，未知时只核对，自动重放数 0。Local 和 DO 以同步子会话读写，捕获父仓库时失败。D1 Transaction 体执行 0 次。禁止多个 D1 请求模拟一批。由 [Analyzers](analyzers.md) 的 N10 联合消费者重放仓库页的 CommitAsync 和 Transaction 原样同步 lambda，KXDATA001 均为 0 条。各自仅改成先存局部委托再传，均须在实参位置报一条 001。独立 RP13 不等待分析器。
-* F31 用候选 Sqlite、Data、Generators 和 Repositories 实包及真实组合根跑 RP01、RP04、RP07、RP10、RP12、RP13、RP14、RP17。Local 用新连接，D1 用新 first-primary 会话，DO 用新事件。实际 Worker 记录每次派发、绑定资源和最终状态。受控故障端口只补无法直接切断的时序。单独用六列表核对 A 的 01、02、03 创建于 100，o1 创建于 99，B 的 04 创建于 101，均属 u1。按示例默认降序每页 2，依次 03、02 和 01、o1，B 看不见 A。隐藏主键排序项不可删除。
+* F31 `tests/framework/F31/OrderRepositoryTests.cs` 调用 DA08/09 的三端付款向量并用候选 Sqlite、Data、Generators 和 Repositories 实包及真实组合根跑 RP01、RP04、RP07、RP10、RP12、RP13、RP14、RP17。Local 用新连接，D1 用新 first-primary 会话，DO 用新事件。实际 Worker 记录每次派发、绑定资源和最终状态。受控故障端口只补无法直接切断的时序。单独用六列表核对 A 的 01、02、03 创建于 100，o1 创建于 99，B 的 04 创建于 101，均属 u1。按示例默认降序每页 2，依次 03、02 和 01、o1，B 看不见 A。隐藏主键排序项不可删除。
 
 ### RP14 · 独立消费和可选引用
 
@@ -46,8 +46,8 @@ RP03 `SchemaTests.cs` 独立变换版本可空、同名列使用自定义命名�
 ### RP17 · 付款回执、列表水位和只读投影
 
 1. **M1 用手写期望约束查询。** 在独立 `tests/consumers/RepositoryProjection/` 工程增加软删 IOrderRepository、付款命令与仅读订单摘要的服务。命令只注入来源端仓库、IDataSession、来源 ProjectionStore。查询只注入 ProjectedRepository<OrderCard>，不得接触发布器、Queue、DO Stub 或数据库原始绑定。错把查询端导出为可写接口必须编译失败。用签名夹具复核命令在手写和生成仓库上都可编译。
-2. **M2 独立实现。** 在组合工程 `Shop.ReadModels/ProjectedRepository.cs` 实现 Design 的查询包装、命中记录和分页记录，独立签名夹具使用与 `Kx.Data.Projection` 同形的公开契约，实际包仅装入 F31 组合。此处只使用公开签名，不封装底层实现。本节两个测试类均归组合工程，单包项目无投影测试依赖。对每个返回映射先完成数据和作用域检查，再解码可见行。使用只读副本与传入顺序。列表上界 32+1，Item 2048 字节，取所有既有限额最小值。读取 pending、墓碑及无记录时解码次数为零。第 2 项映射失败则整页交付零项和零新游标。用 `ProjectionReadTests.cs` 对照直接调用 ProjectionStore 的派发次数、桥字节和物化行数。代码生成、普通仓库和直接使用 SQL 的基线不变。
-3. **M3 共用订单样本。** `ProjectionCommandTests.cs` 从 A/o1、u1、created_ms=100、v1 new 开始。用 `c1.2.o1.01` 绑定订单 Id，把付款命令的主体分区、期望版本 1 和新状态 paid 冻结于操作请求。先查原键，再加载付款前行。用 StageUpdate 及同写集 Stage 提交。仅当结果确证时把原始响应的版本与代际交给查询方。手写期望为 `00000000000000070000000000000002`，两个大端 i64。错误示范为在提交后另起一次发布，注入进程退出必须看到永久缺失事件。正例恢复后同一键行、操作、发布意图均只有一份。禁止回源后直接改写查询索引以绕开接收去重。
+2. **M2 独立实现。** 在组合工程 `Shop.ReadModels/ProjectedRepository.cs` 实现 Design 的查询包装、命中记录和分页记录，独立签名夹具使用与 `Kx.Data.Projection` 同形的公开契约，实际包仅装入 F31 组合。此处只使用公开签名，不封装底层实现。本节两个测试类均归组合工程，单包项目无投影测试依赖。对每个返回映射先完成数据和作用域检查，再按 PJ07 通过 canReadAll 批量授权，失败零解码、零交付、无新锚点。使用只读副本与传入顺序。列表上界 32+1，Item 2048 字节，取所有既有限额最小值。读取 pending、墓碑及无记录时解码次数为零。第 2 项映射失败则整页交付零项和零新游标。用 `ProjectionReadTests.cs` 对照直接调用 ProjectionStore 的派发次数、桥字节和物化行数。代码生成、普通仓库和直接使用 SQL 的基线不变。
+3. **M3 共用订单样本。** `ProjectionCommandTests.cs` 从 A/o1、u1、created_ms=100、v1 new 开始。用 `c1.2.o1.01` 绑定订单 Id，把付款命令的主体分区、期望版本 1 和新状态 paid 冻结于操作请求。先查原键，再加载付款前行。用 StageUpdate 及同写集 Stage 提交。仅当结果确证时把原始响应的版本与代际交给查询方。手写期望为 `00000000000000070000000000000002`，两个大端 i64。另验递增时钟的新单，用 w.AuditUnixMs 同时写入订单 CreatedMs 与投影 Sort。预存 o2=100，新插 o1 的冻结值为 101，两端降序翻页均 o1、o2。改为投影预取 100 应产生 o2、o1。重复键无新增票。错误示范为在提交后另起一次发布，注入进程退出必须看到永久缺失事件。正例恢复后同一键行、操作、发布意图均只有一份。禁止回源后直接改写查询索引以绕开接收去重。
 4. **F31 联合产品消费。** PK.Data.Projection 就绪后在独立组合工程替换签名夹具，E14 再接真实跨对象投递。 使用同一份 DAO 与仓库模型，对照 [DA14](data.md) 与 [PJ03–05](projection.md) 运行带水位与无水位两种读取。在目标空库时，允许最终一致的无水位查询拿不到结果。带水位详情仅一次目标读和一次权威回源即得 paid。带水位列表返回 Pending、空 Items、无 Next、零回源，付款调用不增加。投影满足后，详情仅一次点读。带水位列表两次目标读、无水位列表一次。再插 o2，两个创建时间均 100，按一项翻页先 o2 后 o1。将 A/o1 和 B/o1 同时写入后串换主体、tenant、组、代、锚点与水位，必须拒绝错误复用。对同键删除后再送旧事件，查询不复活，关闭租约后所有读零派发。另跑 32/33、2048/2049 的正负边界。
 
 5. **RP16 联合升级。** 在上一通过组合的副本中用指向旧包装的编译夹具模拟旧提案。只替换主包，预检应在切流前发现缺失类型。按 Design 改应用命名空间、重编并跑第 4 项与原版本回执。选错代、未装 Projection、错误角色和重复读角色四次均不得打开数据库。移除整个组合工程后重跑 RP14，旧键及未确认记录均保留。
@@ -57,6 +57,8 @@ RP03 `SchemaTests.cs` 独立变换版本可空、同名列使用自定义命名�
 **拆分后独立签名实验。** 另取本轮的 Data 两段声明及 Generation、DataRoute，编译成独立签名程序集。只引用它和 net11.0 引用集，各自编译最小仓库签名与含 Stage、GetAsync、ListAsync、ApplyAsync、ConfirmAsync 的 Projection 签名。最后单独编译本页对应的 RP17 付款消费者。SDK 11.0.101、C# 14/15、可空和警告即错误，两组均通过。只从付款消费者移除投影引用，两组均按预期报 CS0234 和 CS0246，仓库声明仍独立通过。仅使用声明及空依赖桩，未执行产品方法。
 
 **2026-12-24 对照。** 用 RP04 同一批 JAR 和工具链额外编译 Spring Data Commons 4.1.4 事件代理原测试及同包 DummyRepositoryInformation。JUnit 报告 23 个通过，无跳过和失败。特别核对 save、delete(entity)、deleteById、非写方法和重复事件。Kx 要求发布显式进入受控写集，不在方法名匹配后隐式触发。 同日从 Data 公开签名、ProjectionStore 的五个签名、RP17 付款调用和最小依赖桩构造独立可编译声明，补入正文单列的 DataRoute record。SDK 11.0.101、Roslyn 5.12、net11.0 引用，nullable 与警告即错误，C# 14、15 编译均通过。仅验证签名可用性，未运行产品生成器或数据桥。
+
+2026-12-24 用 SDK 11.0.101、C# 14/15 分程序集编译 S7 目录及其消费者，读取 Tables.Catalog.Fingerprint 通过，仅删除该 getter 的消费者报 CS1061。KXGEN002 仍需产品驱动复测。SQLite 3.55.0 以 o1=101、o2=100 验双降序为 o1、o2，将投影时间预取成 100 即变为 o2、o1。此次只对照排序原语和公开签名。
 
 ### 已运行的参考实验
 

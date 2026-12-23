@@ -6,6 +6,8 @@ F06 的跨模块样本由本模块在 M3 定义，先用受控替身跑通。实
 
 ## M1 合同与边界样本
 
+M1 只冻结公开签名、输入和手工预期，执行性断言在 M2 跑主包与 Memory，M3 另跑 KV 桥。
+
 1. 由 `src/Kx.Cache/{Contracts,CacheKey,CacheFrame}.cs` 持有 Design 定义的公开签名、物理键和帧。不允许以运行时反射推断类型。建立 `tests/Kx.Cache.Tests/{Keys,Frames}Tests.cs` 和 `tests/Kx.Cache.Memory.Tests/{Local,Flights,Composition}Tests.cs`，包含故意返回引用的测试 codec、可计数 loader 和可用屏障。
 2. CA01 对 Region=profile，TypeId=v，Schema=1，TenantId=A，SubjectId=u，Id=x，默认键精确为 `kx1|profile|v|1|0|41|75|78`。改变租户大小写、主体、类型或 Schema 任一项均 miss。Tenant 键只在同租户跨主体命中。匿名 Subject、空租户 Tenant、带身份 Public 各报 cache.scope。含分隔符和不同 Unicode 组合不碰撞，字段 ["ab","c"] 与 ["a","bc"] 编码不同，null 和空串不同。以 Region 长度调出 512 与 513 字节物理键，后者报 cache.key，底层 0 调用。
 3. CA02 写入时间为 1000，TTL=1，1999 仍命中，2000 为 miss 且删除。另测回拨到 999、溢出、TTL=0、86401，KV 的 59 与 60。总帧长度 65536 可存，65537 报 limit。用独立逐字节向量核对大端时间值、非法魔数、短帧、倒序时间和非法载荷。值 0、false 必须 Found=true，解码空值报 corrupt。
@@ -28,7 +30,7 @@ bytes1      4b58433100000000000003e800000000000007d000ff
 empty1      4b58433100000000000003e800000000000007d0
 ```
 
-另建 `tests/Kx.Cache.JsonConsumer/`，按 Design 的四个引用编译 Counter 与 Filter，以 Counter.JsonCodec 构造 CounterCodec。生成端写 9007199254740993L，独立手写端以十进制字符串精确读回，再以手写端输出让生成端读回。两次载荷逐字节对照 json60 去掉 20 字节头的内容。Version=2 或 TypeId=w 的受控 IJsonCodec 均使构造失败，缓存 I/O 为 0。此工程不并入主包或 KV 桥。
+M2 先用手写载荷跑主包和 Memory。F28 再使用已有的 `tests/Kx.Cache.JsonConsumer/`，直接引用 Kx.Core、Kx.Cache、Kx.Serialization、私有 Kx.Generators 和 Kx.Cache.Memory 编译 Counter 与 Filter。仅移除第五项且检查无传递 Memory 时，构造 MemoryCache<Counter> 处必须编译失败，恢复后以 Counter.JsonCodec 构造 CounterCodec。生成端写 9007199254740993L，独立手写端以十进制字符串精确读回，再以手写端输出让生成端读回。两次载荷逐字节对照 json60 去掉 20 字节头的内容。Version=2 或 TypeId=w 的受控 IJsonCodec 均使构造失败，缓存 I/O 为 0。此工程不并入主包或 KV 桥。
 
 - json60 对应 Design 的 Filter、Counter 示例。独立带 JSON 的消费者写，纯缓存测试只断言传递给 codec 的 24 字节；换手写 codec 读，再反向写读。预期 44 字节完整帧。内存 maxBytes=96 成功，95 报 cache.limit。KV 仅一次 Put，expirationTtlSeconds=60，60999 命中，61000 miss。bytes1、empty1 使用 TypeId=raw 的字节复制 codec，TTL=1，分别得到 [0,255] 与长度 0 的非空数组。两者在 KV 读路径因低于最短 TTL 拒绝。
 - 逐个把 json60 截为 0..19 字节、把第 3 字节从 31 改为 32（十六进制，索引从 0 开始）、把第 19 字节加一、交换两个时间段、令写入为 Int64.MinValue 且过期为 Int64.MaxValue，预期 cache.corrupt，Decode 0 次。删除最后一个字节、追加第二个 JSON 值、重复 n、把 n 改为数值或超出 Int64，时钟 1000 时均 corrupt 且 Decode 1 次。将同一坏载荷的时钟改为 61000，预期 miss，Decode 0 次。损坏路径不得额外发起写入和删除。
@@ -36,7 +38,7 @@ empty1      4b58433100000000000003e800000000000007d0
 
 ## M3 云适配与跨模块验证
 
-`src/Kx.Cloudflare.Cache/KvCache.cs` 接入 Runtime，`tests/Kx.Cloudflare.Cache.Tests/` 以逐次记录调用的 ICfKv、workerd 和隔离云命名空间分别运行。
+`src/Kx.Cloudflare.Cache/KvCache.cs` 接入 Runtime，`tests/Kx.Cloudflare.Cache.Tests/` 以逐次记录调用的 ICfKv 实测 KV 桥。workerd 和隔离云命名空间另在联合验收运行。
 
 | 场景 | 必须观察的结果 |
 | --- | --- |
@@ -57,12 +59,12 @@ empty1      4b58433100000000000003e800000000000007d0
 
 ### CA11 可声明查询与失效的消费切片
 
-从 [Boot](boot.md) 的 minimal 工程开始，将本切片放入 `tests/app/Program.cs`。按需加入领域包与受控替身，使用 `dotnet kx build`、`dotnet kx explain --format json`、`dotnet kx test-slice app` 检查实际注册、覆盖和运行结果。仅切片构建启用测试替身，单独验证生产构建不含替身。
+独立阶段用 Boot、Aop 的公开签名夹具和实际本地缓存。F06 联合验收才从 [Boot](boot.md) 的 minimal 工程开始，将本切片放入 `tests/app/Program.cs`。按需加入领域包与受控替身，使用 `dotnet kx build`、`dotnet kx explain --format json`、`dotnet kx test-slice app` 检查实际注册、覆盖和运行结果。仅切片构建启用测试替身，单独验证生产构建不含替身。
 
-1. M1 在 `src/Kx.Cache/Attributes.cs` 固定两个方法特性。用空项目编译 Design 的 Prices，显式安装 Cache.Memory 并在应用程序集标记 UseMemoryCache，一份静态 codec、两个方法标记，无手写缓存策略。用 `tests/Kx.Generators.Tests/Features/Boot/CacheTests.cs` 验证漏 UseService、未标键、同区域两条读、失效参数不一致、流返回和与显式 Cache 步骤争用均报 KXBOOT005。失效方法移到源码最前不影响生成结果。
-2. M2 在 `src/Kx.Generators/Features/Boot/Cache.cs` 归并区域，在 `Features/Aop/` 合成两条步骤。以可计数 codec 和同键 ICache 替身分别测试默认生成与覆盖。缺提供者 KXDI001、两份同键覆盖 KXDI002，覆盖时默认缓存构造数 0。用 App.Prices 与槽解析同一代理，重复读命中只解码，跨租户、换版本各新增一次目标调用。
-3. M3 在 `tests/Kx.Cache.Memory.Tests/Composition/PriceTests.cs` 预填后让 Retire 冲突，旧值保留且 Remove=0；成功时 Remove=1，注入 unknown 后仍只写一次、记录一次，改为新权威版本可恢复。切换到请求级 KV 替身，TTL=59 在调用前拒绝。拒绝授权及校验失败时读取数 0，读取版本不一致时 Put=0。重放 CA09 的在途失效和手写同序列，核对发布者身份。
-4. M4 在下述矩阵保存 CA11 装配图、缓存实例数和目标/失效次数。另跑 [五次调用](validation.md#五个模块的本地对照实验)，三次读、两次回填、同租户命中一次。真实加载协调与帧隔离必须另测。
+1. M1 在 `src/Kx.Cache/Attributes.cs` 固定两个方法特性与 ICacheEvictionSink。保存下列预期，M2 用签名夹具编译 Design 的 Prices，显式安装 Cache.Memory 并在应用程序集标记 UseMemoryCache，一份静态 codec、两个方法标记，无手写缓存策略。用 `tests/Kx.Generators.Tests/Features/Boot/CacheTests.cs` 验证漏 UseService、未标键、同区域两条读、失效参数不一致、流返回和与显式 Cache 步骤争用均报 KXBOOT005。失效方法移到源码最前不影响生成结果。
+2. M2 在 `src/Kx.Generators/Features/Boot/Cache.cs` 归并区域，在 `Features/Aop/` 合成两条步骤。以可计数 codec 和同键 ICache 替身分别测试默认生成与覆盖。缺提供者 KXDI001、prices 两份同键 ICache<Counter> 工厂仅其一 Primary=true 仍报 KXDI002，撤一份恢复，覆盖时默认缓存构造数 0。F06 用 App.Prices 与槽解析同一代理，重复读命中只解码，跨租户、换版本各新增一次目标调用。
+3. M3 在 `tests/Kx.Cache.Memory.Tests/Composition/PriceTests.cs` 预填后让 Retire 冲突，旧值保留且 Remove=0；成功时 Remove=1，注入 cache.unknown 后 ICacheEvictionSink.Record 计数并抛带哨兵的异常，仍须 Retire 成功，写、删、报告各一次，只记录 cache.unknown，错误原文零泄露。改为正常删除、业务抛错时报告均为零；移除 sink 启用空实现不得改变提交结果。改为新权威版本可恢复。切换到请求级 KV 替身，TTL=59 在调用前拒绝。拒绝授权及校验失败时读取数 0，读取版本不一致时 Put=0。重放 CA09 的在途失效和手写同序列，核对发布者身份。
+4. M4 在下述矩阵保存独立包实例数和目标/失效次数，CA11 真实应用装配图归 F06。另跑 [五次调用](validation.md#五个模块的本地对照实验)，三次读、两次回填、同租户命中一次。真实加载协调与帧隔离必须另测。
 
 ### CA12 用读取阶段区分回源和业务失败
 
@@ -75,9 +77,11 @@ empty1      4b58433100000000000003e800000000000007d0
 ### CA13 · 按后端安装，默认值只能由应用激活
 
 1. M1 建立 `tests/consumers/Cache/{Custom,Memory,Kv,Both,Transitive}/`。Custom 仅引用 Cache，用手写 codec 和计数 ICache。对 0、false 与 miss 分别断言 Found、调用数、帧长和到期时间，编译引用 MemoryCache 或 KvCache 均须失败。
-2. M2 在主包 CacheWire.cs 实现三项公用操作，分别独立编译 Memory 与 KV。用 CA08 金样在两实现之间互读 TTL=60 的帧，修改传出字节或在解码后改原数组不影响另一个读者。发送前变更 TypeId，两个后端均报 cache.codec，写入零次。
+2. M2 在主包 CacheWire.cs 实现 Key、Encode、Frame、Decode 并独立编译 Memory。CA02/09 在 1000 开始加载，Encode 推进到 2000，试读推进到 2500，TTL=1。只编码一次，试读一次，断言写入 2500、到期 3500，3499 命中，3500 miss。负控在 Encode 前或试读前取得时间必须失败。普通 Put 不试读，取 2000。M3 单独构建 KV 桥，重测普通 Put 且 TTL=60，到期 62000。用 CA08 金样在两实现之间互读 TTL=60 的帧，修改传出字节或在解码后改原数组不影响另一个读者。发送前变更 TypeId，两个后端均报 cache.codec，写入零次。
 3. M3 在上述消费者执行 CA11 覆盖顺序。Both 启用默认并显式覆盖一种区域，其它区域仍用 Memory。只有传递依赖或只加引用未加特性且缺覆盖时均 KXDI001。移除默认标记后仅保留显式 KV，重新编译成功，内存实现构造计数零。重复标记由 C# 编译器拒绝。
 4. M4 按 PK.Cache、PK.Cache.Memory、PK.Cloudflare.Cache 分别检查资产。KV 单独还原和发布均不得携带 Memory 或 SQL。撤销 Memory 后再跑 CA12 和 KV，恢复后重放 CA03、04、09 的重叠故障。
+
+2026-12-24 用 SDK 11.0.101 手写受控时钟对照，读钟在编码前、试读前、试读后分别得到到期 2000、3000、3500。三次结果一致。仅为时序负控，两个后端仍需实测。
 
 ## M4 发布验收
 

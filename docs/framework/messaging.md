@@ -4,32 +4,32 @@ Kx 的模块目录为 `src/Kx.Messaging/`、`src/Kx.Messaging.Cloudflare/`，测
 
 ## M1 合同与负例
 
-- MSG20 独立消费者只装 Messaging，先禁用生成器，按 Design 的 Counted 发送，输出一份长度为 1 的正文 07，提交 1 次，IIdSource 1 次，核对 Kind、Version、目标、UTC 和回执。再开生成器对比同一固定输入的逐字节帧。用会在构造时抛错的隔离器、接收者与持久端口做负控，三者均不触达。缺目标和错误版本零提交。接单确认丢失只回原 Id 的 SubmittedUnknown。M2 在 `MessageSender.cs` 实现，不从云叶包取工厂。M3 只装本地事件且无 transport 仍可通知，反向只装 sender 无 IQuarantine 仍可提交。M4 对比发布依赖与 AOT 引用，禁止传递引入可靠、集成、SQL 和作业模块。
+- MSG20 独立消费者只装 Messaging，先禁用生成器，按 Design 的 Counted 发送，输出一份长度为 1 的正文 07，提交 1 次，IIdSource 1 次，核对 Kind、Version、目标、UTC 和回执。M1 手录输出，M2 再开生成器对比同一固定输入的逐字节帧。用会在构造时抛错的隔离器、接收者与持久端口做负控，三者均不触达。缺目标和错误版本零提交。接单确认丢失只回原 Id 的 SubmittedUnknown。M2 在 `MessageSender.cs` 实现，不从云叶包取工厂。M3 只装本地事件且无 transport 仍可通知，反向只装 sender 无 IQuarantine 仍可提交。M4 对比发布依赖与 AOT 引用，禁止传递引入可靠、集成、SQL 和作业模块。
 - 本地取固定提交 6774ccd8e29d35898ef2fa47073e86ade0fc0501 的 MessageSendingTemplateTests 和 TestMessagePostProcessor，以 spring-messaging 7.1.1 运行 JUnit。最初 10/11，失败项缺 tools.jackson.core.JacksonException。补齐测试类路径的 Jackson core/databind 3.1.3、annotations 2.21 后 11/11。这里只验证 Spring 参照，不能据此为 Kx 引入 JSON 依赖。
 
 - `Contracts.cs`、`Frame.cs` 先冻结 public API 与独立消费快照。MSG01 手写参照帧 `4b5801` 应失败。正例 Id=A、Kind=k、v1、两个空引用、时刻 0、body=ff，完整十六进制 `4b584d01 0141 016b 0001 00 00 0000000000000000 00000001 ff`。逐字节截断、超长前缀、版本 0 和追加尾字节，处理器计数全零。
 - `src/Kx.Generators/Features/Messaging/` 及 `tests/Kx.Generators.Tests/Features/Messaging/` 开 MSG02。重复三元组、错误 codec 分别锁定 KXMESSAGING001/002，旧新版本各注册一次编译成功。同一 ID 重投两次不被本层去重；将结果发成新事件，断言新 ID、父 ID 与原关联 ID。
 
-- MSG14 在 `ListenerGenerationTests.cs` 原样编译 Design 的 Counted 和 Stock。分别只选本地事件、再加输出、再加队列输入。应得 0/1/1 个发送绑定，0/0/1 个接收绑定，事件始终只登记一次。打乱 partial 顺序应逐字节相同。多加 Again 与改 When 为字符串表达式分别只报 KXMESSAGING001、002。移走 Reliability 引用后仍编译。
+- MSG14 在 `ListenerGenerationTests.cs` 按 Design 的 Counted 和 Stock 固定三份源。第一份删去 Destination 命名实参和 Receive 上的 MessageListener，保留 EventListener。第二份只恢复 Destination，第三份再恢复 MessageListener。M1 手录快照，M2 分别编译运行。应得 0/1/1 个发送绑定，0/0/1 个接收绑定，事件始终只登记一次。打乱 partial 顺序应逐字节相同。多加 Again 与改 When 为字符串表达式分别只报 KXMESSAGING001、002。移走 Reliability 引用后仍编译。首份误留 Destination 必须被输出多一项的断言捕获。单独只调 CreateEvents(root.OpenScope,clock,resolve0)，不用 Bind、Boot 或 transport，装配时解析 0 次，发布后才解析 Stock，独立域释放一次。
 
 ## M2 主实现
 
 - `MessageBus.cs` 先整批预编码再提交。MSG03 两条 body 为切片与空数组，SendBatchAsync 返回未完成任务后修改原数组，provider 仍收到原值。空批次 0 次提交，重复 ID、101 条、最后一条超限均 0 次；恰好 120000 字节两帧 1 次，返回顺序与输入一致。
 - `ManualDispatch.cs` 分版本派发，`QueueConsumer.cs` 与 `QueueBus.cs` 放适配包。MSG04 配置 503 有/无错误头、提交后断线、已确认后取消，分别保存可证明的提交状态。无证据均 SubmittedUnknown，无自动重投。MSG05 模拟 A 成功 B 异常 C 未知版本且隔离成功 D 请求 17 秒，按 A/Ack、B/Retry(5)、C/Ack、D/Retry(17) 逐条断言，无重复决定。取消 B 时阻止 C/D 进入处理器，批次失败，A 保留 Ack。
 
-- MSG15 在 `TypedSenderTests.cs` 脚本 ID=A、时钟=10，以 Counted(7) 对照手写 Envelope 和原始十六进制。时钟改为 20 后复发同一 Envelope，两个提交的字节完全一致。第二次模拟断线只见 SubmittedUnknown 和两次总提交。覆写同闭合发送器后只命中替代实现。缺 transport 只阻断外发。
+- MSG15 在 `TypedSenderTests.cs` 脚本 ID=A、时钟=10，以 Counted(7) 对照手写 Envelope 和原始十六进制。完整 35 字节为 `4b584d0101410b62696e2e636f756e74656400010000000000000000000a0000000107`。时钟改为 20 后复发同一 Envelope，两个提交的字节完全一致。第二次模拟断线只见 SubmittedUnknown 和两次总提交。覆写同闭合发送器后只命中替代实现。缺 transport 只阻断外发。
 - MSG16 在 `EventListenerTests.cs` 让顺序值为 20、10、10 的 C、B、A 监听同类型。锁住 A 的 Task，B、C 和发布返回均须等待，放行后记录 A/B/C。同序按签名。令 B 条件为 false 时 A/C，令 B 抛错时 A/B，调用者收到原异常。无订阅正常完成。连续两次发布的域分离，域内共享，异常路径也释放。
 
 ## M3 集成故障
 
 - MSG06 给隔离端口注入保存失败和回执丢失，两次都 Retry，随后同一来源及回执重入只存一份并 Ack。换来源同回执应独立。覆盖伪造租户正文、跨调用作用域残留和注册缺失。
 - MSG07 以 workerd 真实队列绑定运行 MSG01/04/05。分别记录绑定能直接注入的故障和测试桥模拟故障。以同一消息 ID、不同 ReceiptId 倒序投递，断言两次处理；组合 Reliability 时额外断言持久写一次。人为使 Ack 抛错，批次失败且不再调用 Retry 同一条。
-- F16 以同一已验证租户、同一消费者接收 A、B、C 三条不同 ReceiptId。A 的业务写入与 Inbox 已提交，B 回滚，C 为 A 的完整原帧重投。验证决定依次为 Ack、Retry(5)、Ack，只有 B 再投，重开数据库仅一条 A 的业务效果。
+- F16 与 REL17 用私有 Generators、Messaging、Reliability 与云消费桥，移去 Stock.Receive 标记，编译 Inventory.Audit 的 InboxListener，外层登记冲突码，Bind 传入 CountCodec、Inventory 与 store 的域工厂，禁止另加手写 Inbox 包装或 Boot。测试变体以独立流水号累加业务写入，B 在 stage 内抛错。以同一已验证租户、同一消费者接收 A、B、C 三条不同 ReceiptId。A 的业务写入与 Inbox 已提交，B 回滚，C 为 A 的完整原帧重投。验证决定依次为 Ack、Retry(5)、Ack，只有 B 再投，重开数据库仅一条 A 的业务效果。换成不查重的普通订阅后 A 与 C 都执行，计数必须为 2。再以同 ID 异帧触发冲突，确认隔离后才 Ack。
 - MSG08 在受控 Cloudflare 环境验证实际批处理、过大请求、重试后死信接收以及缺失队列指标不改变决定。以每条稳定 ID 比对源、消费者与死信，测试期间禁依靠到达顺序。队列未配置或无真实投递记录不能签发云验收。
 
 ### 版本与真实字节
 
-MSG09 将 Design 两个帧分别交原始 codec，以及装配了应用静态 JSON codec 的另一 Kind。原始 ff 和空字节均合法；JSON 目标必须隔离相同原始正文。核对第二个帧中两个 ID 都是 A，修改外层版本或未注册的内层版本只产生一条隔离记录。恢复旧 handler 后原帧重放，Id、父 ID、时间与版本全部不变。MSG10 同一条消息第 1 次保存原帧成功但隔离回执丢失，第 2 次消费原始 Host Receipt，不能出现两个隔离对象。
+MSG09 在 M1 冻结 ByteArrayCodec 无参签名，M2 仅用主包按 Input/Output 注册，验证 ff 子切片与空正文，修改输入或解码结果后原编码和原帧不变。M3 将 Design 两个帧分别交原始 codec，以及装配了应用静态 JSON codec 的另一 Kind。原始 ff 和空字节均合法；JSON 目标必须隔离相同原始正文。核对第二个帧中两个 ID 都是 A，修改外层版本或未注册的内层版本只产生一条隔离记录。恢复旧 handler 后原帧重放，Id、父 ID、时间与版本全部不变。MSG10 同一条消息第 1 次保存原帧成功但隔离回执丢失，第 2 次消费原始 Host Receipt，不能出现两个隔离对象。
 
 ### 主机与协议边界
 
@@ -48,7 +48,7 @@ MSG09 将 Design 两个帧分别交原始 codec，以及装配了应用静态 JS
 
 独立恢复两份包，纯 Messaging 消费者不得引用 Cloudflare、数据库或生成器程序集。手写与生成分发重放同一帧。当前 NetWasm（N）独立发布，比较 1/10/100 条每条 256 字节的手写直连对照、编码分配峰值、每批提交次数、每秒消息数和失败批 p99。门槛为每批 1 次提交，最多 1 个在处理条目，结束无挂起作用域，未使用的 codec 不进入最小 Worker。
 
-- MSG18 用 `dotnet kx test-slice worker` 编译 `tests/worker/Slice.csproj`，只替换外层宿主、时钟和 ID。通过 App.StartAsync、host.OpenScope、App.Counts(scope) 完成一次收发。生产 explain 仅对照绑定来源和依赖。输入键从冻结后的测试登记轨迹核对，过滤和隔离计数从本次测试执行核对，三处均不得包含消息原文。另用 Stock 在接收时发布本地事件，无显式导出 Stock 也能编译，接收域和订阅域各构造一次，两个域均完成释放。单独裁剪本地事件例，产物没有云和数据库程序集。
+- MSG18 由 E13 用 `dotnet kx test-slice worker` 编译 `tests/worker/Slice.csproj`，只替换外层宿主、时钟和 ID。通过 App.StartAsync、host.OpenScope、App.Counts(scope) 完成一次收发。生产 explain 仅对照绑定来源和依赖。输入键从冻结后的测试登记轨迹核对，过滤和隔离计数从本次测试执行核对，三处均不得包含消息原文。另用 Stock 在接收时发布本地事件，无显式导出 Stock 也能编译，接收域和订阅域各构造一次，两个域均完成释放。单独裁剪本地事件例，产物没有云和数据库程序集。
 
 ## 文档校验
 

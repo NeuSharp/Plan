@@ -4,6 +4,8 @@
 
 ## M1 合同与负例
 
+此处冻结公开签名、可编译输入、手写预期与变异，不要求插件已交付。M2 执行实际手写管道，M3 验证本特性的真实发射，跨领域真实调用归 F02、F07、F08 和 E02。
+
 1. `Contracts.cs`、`Attributes.cs`、`KxPipeline.cs` 固定了 Design 的 KxCall、KxPhase 数值、delegate、策略、流清理、同步事务能力、Invoke、InvokeAsync、两种 Stream 签名和声明特性。独立消费者在两个目标各编译一次。搭建 `RecordingAdvice.cs`，事件记录包含操作名、阶段、前后顺序、Attempt、身份、异常分类，严禁原始请求体。
 2. A01 `ChainValidationTests.cs` 用无步骤、全阶段、同阶段 -1/0/1、32 项验证合法输入。分别注入顺序倒置、相同相位同序号、未知值、空项、两次 Resilience/Transaction 和第 33 项。确认 aop.invalid_chain，步骤和目标调用均为 0。传入已取消上下文，目标调用仍为 0。
 3. 创建 `Features/Aop/ProxyDiagnosticsTests.cs` 的正负声明源文本，按 A07 表中定位建立预期，构建项目不直接引用尚未生成类型。替身事件日志和输入变异必须能独立识别切错顺序、吞掉错误和重复释放。
@@ -18,13 +20,17 @@ A12 `TransactionCapabilityTests.cs` 用只返回 next() 的普通同步策略。
 - A02 `OrderTests.cs` 以 Trace、Security、Validate、Idempotency、Cache、Resilience、Transaction、User 和目标组成同步链。期望日志先按此序进入、一次目标、逆序离开。另跑异步链移除 Transaction。缓存命中时最后一层 Cache；授权拒绝和输入失败时 Cache 读取均为 0。两条错误路径留下同一个异常对象。Trace 只结束一次。
 - A03 `ReentryTests.cs` 让目标通过 this 调第二方法，再由独立对象通过代理调第二方法，分别只观测 1 和 2 次入口。并发 A/B 共享策略，交换放行顺序，日志互不污染。策略不调 next 正常返回报 aop.missing_next；重复、并发、离开后再调报 aop.invalid_next；故意丢弃未完成 Task 必须等目标清理后报 aop.unjoined。不允许产生第二个目标副作用。
 - A04 `ReplayTests.cs` 写入替身前两次抛瞬态错误，第三次成功。开启 replaySafe 且授权一次、校验一次、Resilience 一层时，事务日志为 begin1/rollback1、begin2/rollback2、begin3/commit3，缓存只发布一次。关闭许可后第二次 next 失败且无 begin2。将 Q 的取消注入第一次尝试的额外令牌，P 仍未取消。超时但副作用未知时用不重放策略，目标计数 1。
-- A05 `Invocation/AdvisedStream.cs` 实现显式枚举器。`StreamTests.cs` 用空流、两项流、永不完成直到令牌取消的流，覆盖未开始释放、首项后 break、第二次枚举、交叠 Move、取消与预算同时到达。期望对应空轨迹、Abandoned、aop.consumed、aop.busy 和 Canceled。注入第二个 Enter、取源、首个 Move、Current、末次 Move、源 Dispose、逆序 exit 错误。验证仅进入成功者退出一次、源先于 exit、lease 最后、原始错误不被覆盖。
+- A05 `Invocation/AdvisedStream.cs` 实现显式枚举器。`StreamTests.cs` 用空流、两项流、永不完成直到令牌取消的流，覆盖未开始释放、首项后 break、第二次枚举、交叠 Move、取消与预算同时到达。期望对应空轨迹、Abandoned、aop.consumed、aop.busy 和 Canceled。注入第二个 Enter、取源、首个 Move、Current、末次 Move、源 Dispose、逆序 exit 错误。验证仅进入成功者退出一次、源先于 exit、lease 最后、原始错误不被覆盖。无限源只监听 GetAsyncEnumerator 的令牌，用屏障确认已进入 Move，分别单独取消独立父源、枚举源。两次均应在测试超时前收到携带链接令牌的取消，目标与步骤持有同一链接上下文，逆序清理一次、终态 Canceled。变体只传枚举令牌时，父取消后源仍挂起，测试先记录失败再取消枚举源收尾。SDK 11.0.101 双源独立等待探针已复现上述差异。
 
 **A17**　同一个目标依次读 7、0 和已取消的 7。返回 42、拒绝非法编号、按 Core 停止，策略进入 2 次，目标 1 次。换成无步骤的手写链只跑 0，目标返回 42 并多执行一次，证明断言能区分漏装。改用缺失策略的对照后，最初的合法链仍拒绝 0，目标总次数保持 2。
 
 ## M3 代理与跨模块故障
 
+Aop.M2 自身手写测试可以先执行，完成门还要等 generators.M2。Aop.M3 启动时递归核验这一完成条件。推迟驱动交付时必须停在 M2 完成门，禁止以签名桩签收代理。实际 KxOutputs 注册 Proxy 单元及名称声明，统一 Seal，按 CanEmit 发射和撤销。
+
 A06 `Features/Aop/ProxyEmitter.cs` 读取用户接口和特性，生成代理构造器、各方法强类型调用和静态阶段顺序。用手写实现、手写管道和生成代理运行 A02–A05 同一输入。void、普通值、可空引用、Task、Task<R>、ValueTask、ValueTask<R>、流逐一执行。用只能取一次结果的 ValueTask 源验证包装不重复消费。由 scope 提供同一份可释放策略，重复调用后仍存活，关闭 scope 时仅一次异步释放。跨程序集引用公开接口，由接口库的 public 工厂创建 internal 代理。应用直接引用代理类的负例必须因访问级别失败。删除工厂只在方法体出现的生成类型引用后，接口库仍可单独编译。
+
+A06 对 Design 所列三组自动策略分别建立最小 v1 运行库桩和选中声明输入，当前驱动只注册本地特性，外部合成类型用签名桩和已登记提供者夹具。每组各删除或改变一次实际调用的返回值（例如把 RunAsync<R> 改为 Task<R>），仅命中该策略的接口在请求特性上报 KXGEN002，撤除该代理及直接依赖，邻接 IQuote 保持。修复后源码与干净构建一致。未声明策略的程序集不得索要这些引用。F02 以真实 Boot BT03、Aop 和 Resilience 复跑 RS14，默认 3 次、显式 2 次、开路 0 次，错误保留，Never 误配在就绪前失败。另以真实 VAL09、CA11 复验校验一次、失效首错不重复提交和接收器仅报告一次。
 
 A13 `ClosedAdviceOrderTests.cs` 在 ITarget 的三个不同名方法分别用 `Guard<Demo.B>`、`Guard<Demo.A>`、`Guard<Demo.A>`，其中 `Guard<T> : IKxAdvice<T,int>`。改排为 A、A、B，发射器及公开工厂的参数依旧为 `(ITarget, IClock, Guard<Demo.A>, Guard<Demo.B>)`，原工厂不改即可编译。scope 只解析两份策略，两个 A 方法共享实例，B 只进入 B 策略。F07 在真实编译器包消费者复跑。
 
@@ -43,7 +49,7 @@ F02 联合集成由本模块持有场景。一个已填充缓存的键对未经�
 
 A08 独立阶段只使用版本 1 的标记与绑定签名夹具。F07 以真实 RPC、Security 与两套传输重跑，不要求 Aop.M3 先安装它们。
 
-A08 `CrossContractTests.cs` 将 `[RpcService("catalog",1)]`、`[KxProxy("catalog.v1")]` 和操作 `[RpcOperation("find","GET")]` 写在同一用户声明的接口与方法上。方法名 FindAsync，期望 RPC、Security 与 Trace 全部使用 catalog.v1.find。只改 KxProxy 前缀或合法授权标识时各得 KXAOP007。把动词本身改为不支持的值，由 RPC 负责原始错误，不级联发 007。再拆为显式手写授权表，保留完全相同的入口 ID 与一次验证。
+A08 `CrossContractTests.cs` 将 `[RpcService("catalog",1)]`、`[KxProxy("catalog.v1")]` 和操作 `[RpcOperation("find","GET")]` 写在同一用户声明的接口与方法上。顶层公开接口加 [AccessSurface]，方法为 `[PublicAccess("catalog.v1.find")] Task FindAsync(OrderKey input,KxContext context)`，另声明 `public sealed record OrderKey(long Id);`。F07 用 RpcGenerate 分别选中 Http、SignalR，期望 RPC、Security 与 Trace 全部使用 catalog.v1.find。只改 KxProxy 前缀或合法授权标识时各得 KXAOP007。将合法语法但错误的前缀 catalog.v2 与非法动词 PATCH 叠加。独立夹具的 RPC 原始合法位为 false，零 007，联合验收仅 KXRPC003。只改回 GET，精确一条 KXAOP007 于 KxProxy。前缀复原后改成 [RequireAccess("catalog.v1.find")] 且权限为空，联合仅 KXSECURITY002。恢复 [PublicAccess("catalog.v1.find")] 后重新发射。再撤下 AccessSurface 和方法权限标记，使用显式手写授权表，保留完全相同的入口 ID 与一次验证。
 
 A08 再用 `[RpcService("order_api",1)]`、`[KxProxy("order_api.v1")]` 和同一 find 操作，授权表使用 `order_api.v1.find`。生成应无诊断，HTTP 路径为 `/rpc/v1/order_api/find`，Hub target、代理 Operation 和授权表逐字相等。仅将代理改成 `orderapi.v1` 时，在 KxProxy 上报一次 KXAOP007，不生成该代理。
 
@@ -72,7 +78,7 @@ A15 `OrderReaderConsumerTests.cs` 独立消费 Design 的 IFind、Find 和 Posit
 - M3 手写包装和签名夹具使用同一断言，F02 复跑生成代理和实际装配。F08 将两处 this 写法交给 N14，拆分前只得 KXANA003，拆分后无绕过警告。未装分析器也必须通过计数断言。M4 按 A15 重跑正常、无效和取消三组样本，回退只允许保持同一断言的手写入口。
 - 2026-12-24，SDK 11.0.101 独立手写探针把 Read(0) 放在转发对象的 Again 调用内，再直接从包装接口调用。前者实际进入目标一次、策略零次，后者被拒且目标计数不增加。该探针未运行 Kx 代理。
 
-**A17**　在 `tests/Kx.Generators.Tests/Features/Aop/QuoteBoundaryTests.cs` 用 Aop 最小引用夹具重放声明。仅应新增 IQuoteProxy 及协议固定标记，构造顺序为 target、clock、positive，零 Boot、Cache、Validation、Data、Security 符号引用。策略闭合类型不对报 KXAOP003。删掉代理标记后继续调用代理必须编译失败，不能残留旧树。真实包在 F02 复测。
+**A17**　在 `tests/Kx.Generators.Tests/Features/Aop/QuoteBoundaryTests.cs` 用 Aop 最小引用夹具重放声明。仅应新增带 BCL GeneratedCode 标记的 IQuoteProxy 及协议固定标记，构造顺序为 target、clock、positive，零 Boot、Cache、Validation、Data、Security 符号引用。策略闭合类型不对报 KXAOP003。删掉代理标记后继续调用代理必须编译失败，不能残留旧树。真实包在 F02 复测。
 
 ## M4 发布验收
 

@@ -4,7 +4,7 @@
 
 ## M1 合同与负例
 
-- IN25 先写三份只安装目标包的消费者，M2 分别实现主包 DirectRoute 无组重载、Integration.Reliable 的 IReliableGroups 接缝与 Integration.Groups 的 DurableGroups。直发无 Join 的分组分配为 0。可靠无 Join 以同一原帧两次运行，只有一份意图，无 Schedule、Job、扫描或组读取，发布闭包排除 Execution、Scheduler、Batch、Integration.Groups。持久 Join 缺桥不得生成半张表。禁止用 InternalsVisibleTo 跨包调用 Validate。
+- IN25 先写三份只安装目标包的消费者，M2 实现主包 DirectRoute 无组重载。Integration.Reliable 的 IReliableGroups 接口与 Integration.Groups 的 DurableGroups 分别在本项目依赖就绪后接入，M3 两桥汇合。直发无 Join 的分组分配为 0。可靠无 Join 以同一原帧两次运行，只有一份意图，无 Schedule、Job、扫描或组读取，发布闭包排除 Execution、Scheduler、Batch、Integration.Groups。持久 Join 缺桥不得生成半张表。禁止用 InternalsVisibleTo 跨包调用 Validate。
 
 - `Contracts.cs`、`GraphValidator.cs` 对照生成器 `src/Kx.Generators/Features/Integration/` 和对应测试目录建立 IN01。构造 A→B→A、断边、双根、同名、无 Join 的 Split、不同类型的 map/codec 和 17 个终端。前五项 KXINTEGRATION001，类型 KXINTEGRATION002，展开 KXINTEGRATION003。每种手写图也在发出首条消息前拒绝。
 - 在独立消费者用两个实际版本的同名图运行同一输入，各自只命中本版处理器。比较图按文件顺序重排前后的生成代码、ID 和分发顺序。禁止注册只靠反射发现的类型。
@@ -15,16 +15,17 @@
 
 1. `ManualRoutePlan.cs`、`DirectRoute.cs` 和 `Connector.cs` 实现 IN02。Filter 拒绝、Split 返回 0、Choose=-1、未注册目标分别得到 0、0、发向最后一条边、零发送带错误。把正文伪造成 URL 和 TenantId，不得替换已注册目标或已验证上下文。
 2. IN03 给 A/B/C 三个终端注入 Accepted、SubmittedUnknown、Accepted。只观察 A、B，返回 Partial 两项，重入不得自动重发 A。先让 C 纯映射失败，确认三个终端都没发。故意篡改 A 的输入缓冲，B 仍读到原值。
-3. `GroupReducer.cs` 与 `MemoryGroupStore.cs` 实现 IN04，三片内容 3、5、7，按 1、3、3、2 到达，按索引有序 Join 一次，乘积 105。相同序号改内容为 8 进入隔离，原组保持。IN05 200ms 等待三片，A、B 两片后时钟达 200ms，Reject 输出 0；EmitPartial 得有序 A、B 和缺号 3，Kind 为 integration.partial。200ms 到达的 C 不能重新开启。另一键完整 C、D、E 只产生 CDE。
+3. `GroupReducer.cs` 与 `MemoryGroupStore.cs` 实现 IN04，三片内容 3、5、7，先按 1、3、3 到达，第 3 片同文重复不升版。组仍 Open 时改第 3 片为 8，隔离 integration.part_conflict 且版本不动。补第 2 片按索引有序 Join 一次，乘积 105。释放后再送 8，墓碑已丢正文，只返 Partial/integration.incomplete，不得报冲突或再次发送。IN05 200ms 等待三片，A、B 两片后时钟达 200ms，Reject 输出 0；EmitPartial 得有序 A、B 和缺号 3，Kind 为 integration.partial。200ms 到达的 C 不能重新开启。另一键完整 C、D、E 只产生 CDE。
 
 - IN20 在 `TypedFlowTests.cs` 传入 0、7、255，分别过滤、发送给 shelf 的 7、发送给 bulk 的 100。对照手工图的完整派生 ID、父 ID、时间和正文。替换 IConnector 后仍执行相同预演，缺任一非命中目标也拒绝就绪。直发 Multicast 第二项未知，首项只发一次。
 - IN21 以三个分片在 Join 前执行一次纯 Map，验证顺序、超时与缺号。显式 EmitPartial 生成独立输出类型，缺其登记则启动失败。两个可靠图共享一个扫描定义，无 Join 时该定义数为 0。
 
 ## M3 集成故障
 
-- IN25 加回 Groups，在无用户 DurableSchedules 的应用同时安装本地 watch 与两个持久 Join。核对用户项只在本地表，唯一持久定义和 07 均为 integration.groups，两个版本的分片独立。移除第二个图并保留其在途旧组，切换新图为无 Join，必须继续续办旧组，全部关闭后禁用扫描并移除桥。M4 把三套安装依赖与三张表行数列为 F20 证据。SQLite 3.55.0 本地最小事务交错已核对判钟 199 正常释放一项、200 默认过期且无输出、旧 fence 不可落墓碑，实际 Kx 仍按 IN17、IN18 验收。
+- IN25 加回 Groups，在无用户 DurableSchedules 的应用同时安装本地 watch 与两个持久 Join。核对用户项只在本地表，唯一持久定义和 07 均为 integration.groups，两个版本的分片独立。首次生效 1、重装 60001，原锚点 60000、版本、高水位、在途和禁用位均保持。仅改成同 Plan 不同库的 DurableGroups，构造报 integration.incompatible，两库零读写；换成等值不同 Plan 或 outputs 同样拒绝。移除第二个图并保留其在途旧组，切换新图为无 Join，必须继续续办旧组，全部关闭后禁用扫描并移除桥。M4 把三套安装依赖与三张表行数列为 F20 证据。SQLite 3.55.0 本地最小事务交错已核对判钟 199 正常释放一项、200 默认过期且无输出、旧 fence 不可落墓碑，实际 Kx 仍按 IN17、IN18 验收。
 
 - Reliable 的 `ReliableRoute.cs` 与 Groups 的 `DurableGroups.cs`、`GroupCell.cs`、`ExpireGroupsStep.cs` 实现 IN06/F20。输入 2、2、1，重启后迟到 1。另让最后一片、扫描器和第二消费者同时争抢同一版本，在过期前和临界时刻分别核验。关闭后一个墓碑，最多一个意图；未到期完整组对应一个按 1、2 拼接的结果。第二租户和下一版图完全独立。
+- IN06 另用手写 Choose → Send 或 Split → Join → Send。命中首支时在提交后丢确认，重投须直接恢复 Staged，意图 1，等待登记和组写入均 0。另一支分别试空 Split、两片中断，前者 Filtered、无组，后者 Waiting 重投后仅一个聚合意图。故意按整图先记 Waiting 应能检出首支漏发。
 - IN07 在最后一片 CAS 前、闭组写后提交前、提交后发出前、发送后写回前逐点中断。M3 用原子端口替身演练。F20 在 Reliability.M3 完成后于真实 SQLite、workerd 绑定与受控云目标分别核对持久状态和接收方效果。前两处无半个墓碑，后两处可恢复发送，Inbox 保护的最终效果一次。未声明幂等能力的目标发出后失联转 NeedsReview，不因过期扫描重复发送。
 - IN08 同时挂起 33 个组，首次扫 32 组，下一轮清最后一组。第 4 次 CAS 冲突后返回可重试错误，不越界忙等。容量 2 的内存模式关闭两个组后第 3 个被明确拒绝。
 
@@ -60,6 +61,7 @@ M4 在 `tests/Kx.Integration.Tests/RouteDeploymentTests.cs` 对同版本互换 C
 用独立安装的包对比手写分支与生成图，在 NativeAOT、当前 NetWasm（N） 分轨运行深度 1/8/32、扇出 1/8/16 和到达次序乱序的组合。记录每个输入分配、静态分发表体积、每次持久写数、p99 与积压恢复时间。最小过滤器不得引入可靠桥、SQL、脚本引擎或云 SDK。记录旧版仍有未完成组时升级与回退的事件、组版本和终端计数。
 
 - IN23 运行 `dotnet kx test-slice worker`。用 SliceCase 隔离内存图和持久图，分别走 App.SupplyRoute(scope) 和实际订阅入口。核对生成路由与手写对照、分支回执及过滤计数、原始目标清单与重启后墓碑。另以同租户 incoming 的原帧 A 运行 supply/v1，在选图提交后、首片提交后（另用带 Join 的图）、入列后 Ack 前分别强停，切换同三元组到 v2 后以新 receiptId 重投。三路只能续原图，v1 各一个最终意图，v2 无输出，异正文同 ID 隔离。断开旧图仅 Retry(5)，补回后续办。另让两版本并发登记同一帧，验证仅一个类别 06 回执，新的 B 才走 v2。删除首次选图登记的负控必须暴露第二个输出。直发包的裁剪产物不得包含持久或调度依赖。
+- IN23 在 E04 联验长输入，E13 从相同声明的 worker 再重放。32 位 eventId 经 AfterCommitTo("incoming") 得 50 位键，另从 32 位根号经 Supply/v1 得 58 位键。两者分别作下游可靠输入，以 7 为正文串两图。各做 48、49、128 边界，来源 64 位；映射事务提交前中断两项均无，提交后断线重启沿用原 06、07。切 v2、丢 Ack 后重投，旧图最终只入 shelf 一次、无隔离。原号首 48 位相同末位不同应独立，完整同号异文须冲突。复验竞争登记和长号分组续扫。负控只截前缀会误合并，按每次新号重建会双发。
 
 ## 文档校验
 

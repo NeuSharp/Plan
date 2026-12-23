@@ -2,7 +2,7 @@
 
 F03 的跨模块样本由本模块在 M3 定义，先用受控替身跑通。实际联合验证独立按 [联合用例表](gates.tsv) 和调度图执行，不给主包增加其他参与方的运行时依赖。
 
-每个阶段验收到对应编号，以下均为待实现步骤。运行时只需 Core。测试使用固定部署源，CF 适配等 Runtime 的 ICfEnvironment 契约可消费后单独合入，不阻塞手工 Binder。
+每个阶段验收到对应编号，以下均为待实现步骤。M1 仅冻结签名、输入与手写预期，CFG01、CFG02 的运行和生成断言从 M2 起执行。运行时只需 Core。测试使用固定部署源，CF 适配等 Runtime 的 ICfEnvironment 契约可消费后单独合入，不阻塞手工 Binder。
 
 ## M1 合同与负例
 
@@ -35,12 +35,12 @@ CFG04 另设 deadline=100。固定时钟 99 时发布成功，移到 100 再刷�
 
 ## M3 适配与故障
 
-- 在 `src/Kx.Cloudflare.Configuration/{WorkerConfigSource,WorkerSecretSource}.cs` 实现 Worker 连接，在 `tests/Kx.Cloudflare.Configuration.Tests/` 跑计数环境、workerd 和真实隔离部署。CFG05 两个请求交错，逐一切换环境标记，不得跨请求复用 handle。只读取已声明变量，未提供变量回退。缺失的密钥、空密钥、未授权名称使回调数为 0，允许名正常时回调一次。清单冲突装配失败。注入合成哨兵，断言配置快照、生成物、日志、错误与证据零匹配，报告只留计数。
+- 在 `src/Kx.Cloudflare.Configuration/{WorkerConfigSource,WorkerSecretSource}.cs` 实现 Worker 连接，在 `tests/Kx.Cloudflare.Configuration.Tests/` 跑计数环境和本地受控端口，workerd 与真实隔离部署另归联合验收。CFG05 两个请求交错，逐一切换环境标记，不得跨请求复用 handle。只读取已声明变量，未提供变量回退。缺失的密钥、空密钥、未授权名称使回调数为 0，允许名正常时回调一次。清单冲突装配失败。注入合成哨兵，断言配置快照、生成物、日志、错误与证据零匹配，报告只留计数。
 - CFG06 在回调前取消，无回调。回调后取消，至多一次且不重新执行。Worker 重建换 Revision 与密钥，运行中的调用保持旧快照，新调用只见新绑定。无云凭据时仅记录未验证，云适配发行以真实部署报告为条件。
 
 ### CFG09 与 F03 校验阶段及旧读者隔离
 
-在独立消费者 `RefreshIsolationTests.cs` 用 Design 的 PortSettings、PortCheck，先用计数替身再用生成验证器。匿名部署上下文发布 7（app.port=443、app.probe 为空串）。公开 status 保持匿名，受保护 document.read 经当前 u/A 和两项 Permit 放行，各捕获一次 7。每次刷新只计本轮增量。
+在独立消费者 `RefreshIsolationTests.cs` 用 Design 的 PortSettings、PortCheck，M3 只用计数检查器及受控入口，F03 换用真实生成验证器和 Security。匿名部署上下文发布 7（app.port=443、app.probe 为空串）。公开 status 保持匿名，受保护 document.read 经当前 u/A 和两项 Permit 放行，各捕获一次 7。每次刷新只计本轮增量。
 
 1. 提交 8（70000、一次性合成哨兵）。Bind 成功 1 次，Accept、Validate、Probe 匹配各 1 次，仅有 /Port 的 range，秘密读取 0 次。外部为 configuration.invalid，错误与跟踪匹配数 0。当前和两名旧读者均持有原 7。再请求 status 时 verifier 0 次，document.read 无凭据得 security.unauthenticated，有效凭据重新验证 1 次才通过。
 2. 独立负控把 app.probe 改为未知键，必须 configuration.unknown，Accept 与 Validate 均 0 次。只观察版本未变会误收此例。恢复已知键，以 9（443、空串）发布，旧读者仍见 7，新请求见 9。
@@ -55,27 +55,28 @@ CFG08 另从活动版本 7 同时准备 8 与 9，在控制面临界区外挂起
 
 ### CFG10 分环境启动和强类型注入
 
-从 [Boot](boot.md) 的 minimal 工程开始，将本切片放入 `tests/app/Program.cs`。按需加入领域包与受控替身，使用 `dotnet kx build`、`dotnet kx explain --format json`、`dotnet kx test-slice app` 检查实际注册、覆盖和运行结果。仅切片构建启用测试替身，单独验证生产构建不含替身。
+CFG10/11 的应用项目独立于主包，领取 [Boot](boot.md) 的 KxApplication、StandardStarter、IKxLifecycle、KxApplicationHost.StartAsync 与 OpenScope 公开契约，以及 Generators 的组合槽声明。M2/M3 不等待 Boot 实现。F03 取得 BT03、T10 可运行产物后，才从 Boot 的 minimal 工程开始，在应用直接加 Kx.Configuration，保留 Core、Boot、私有 Generators 和模板分析器，将本切片放入 `tests/app/Program.cs`。按需加入领域包与受控替身，使用 `dotnet kx build`、`dotnet kx explain --format json`、`dotnet kx test-slice app` 检查实际注册、覆盖和运行结果。仅切片构建启用测试替身，单独验证生产构建不含替身。
 
-1. M1 在 `src/Kx.Configuration/ConfigProfiles.cs`、`Attributes.cs` 固定 Select、UseSettings。用 Design 的 Shop 在空 SDK 工程只写根、类型、时钟和输入工厂。删除工厂时 default 得 Revision=1、Limit=2。对非法 profile、重复项、构造后改输入数组分别断言 ArgumentException、ArgumentException、值不变。
-2. M2 在 `src/Kx.Generators/Features/Boot/Settings.cs` 展开依赖、预热和 Scoped 槽。用 `tests/Kx.Generators.Tests/Features/Boot/SettingsTests.cs` 在两个独立构建中分别编译 default/prod 根，断言 2/3，同键环境覆盖后均为 5。另加同键 IConfigSource 返回 6，旧工厂构造数 0。误拼 prdo 在 Select 报 configuration.input，缺源非默认根、两个源、前缀重复分别 KXDI001、KXDI002、KXBOOT006；破坏 Binder 时不发射消费它的根。
-3. M3 在独立消费者 `Composition/ShopStartupTests.cs` 接入计数源。在同一 scope 分别用 Settings、SettingsSlot 和构造注入读取，引用相等，Capture 一次。版本 7→8 后另一 scope 得 8。9 的格式错误与越界校验分别为 configuration.format 与 invalid，保留 8，10 修正后新读者才切换。冷启动直接给坏值，业务构造与对外开放各 0。再以手装 Store 重放，确保无 Boot、Validation 时仍可独立消费。
-4. M4 在下述目标矩阵附 CFG10 的生成代码差异、快照引用关系和有效注册来源，不归档值。额外运行 [策略消费实验](validation.md#五个模块的本地对照实验) 的分层输入对照。该实验只模拟选层和失败前不赋值。
+1. M1 在 `src/Kx.Configuration/ConfigProfiles.cs`、`Attributes.cs` 固定 Select、UseSettings。用 Design 的 Shop、无键单例 ShopCheck 手写下列预期，实际执行放 M2。删除工厂时 default 得 Revision=1、Limit=2。对非法 profile、重复项、构造后改输入数组分别断言 ArgumentException、ArgumentException、值不变。
+2. M2 在 `src/Kx.Generators/Features/Boot/Settings.cs` 读取声明并投影依赖、预热和 Scoped 槽，由 Core/Composition 生成槽和 InspectSettings_0Async。仅在编译夹具引入 Boot 签名，预热按调用形状比对，值由真实 ConfigProfiles、Binder、ShopCheck、Store 验证。用 `tests/Kx.Generators.Tests/Features/Boot/SettingsTests.cs` 在两个独立构建中分别编译 default/prod 根，断言 2/3，同键环境覆盖后均为 5。另加同键 IConfigSource 返回 6，旧工厂构造数 0。误拼 prdo 在 Select 报 configuration.input，缺源非默认根、两个源、前缀重复分别 KXDI001、KXDI002、KXBOOT006；破坏 Binder 时不发射消费它的根。
+3. M3 在独立消费者 `Composition/ShopStartupTests.cs` 用计数源和真实主包，手装 Store 重放下列版本与拒绝，不依赖 Boot、Validation。F03 以真实启动、预检与切片复跑。删 Boot 引用须在 KxApplication 处编译失败，恢复后才测真实生命周期。在同一 scope 分别用 Settings、SettingsSlot 和构造注入读取，引用相等，Capture 一次。版本 7→8 后另一 scope 得 8。9 的格式错误与越界校验分别为 configuration.format 与 invalid，保留 8，10 修正后新读者才切换。冷启动直接给坏值，业务构造与对外开放各 0。冷启动失败后不可发布失效来源或部分新值。
+4. M4 在下述目标矩阵附独立绑定与快照引用证据。CFG10 的 Boot 有效注册来源和入口生成代码差异归 F03，不归档值。额外运行 [策略消费实验](validation.md#五个模块的本地对照实验) 的分层输入对照。该实验只模拟选层和失败前不赋值。
 
 ### CFG11 候选值来源和失败定位
 
 1. M1 在 `tests/Kx.Configuration.Tests/InspectionTests.cs` 手写预期。prod 的 shop.limit 依次为 Defaults=2、Profile=3、Environment=5，CFG10 的发布值为 5，Origins 仅含 (shop.limit,Environment)。删环境覆盖得到 Profile，再删命名组内该键得到 Defaults，再移除基线得到 Declared。另加可空字段、两项列表、秘密参数，验证 Absent、整表替换与秘密项缺席。
-2. M2 在 `src/Kx.Configuration/Inspection.cs` 固定只读结果，在 Configuration 的 Binder 生成单元让 Bind 和 Inspect 复用同一转换逻辑。生成的 Inspect 显式传入叶路径表和转换委托，ConfigInspector.Run 复用 ConfigInputMerger，不能另写第二套合并算法。非法的 shop.limit 覆盖得 (configuration.format,shop.limit,Environment)，被覆盖的非法标量不转换。未知键、非法密钥伪装、带哨兵的构造器异常和 check 拒绝都不能露原文，所有失败零 Origins。
-3. M3 用真实生成的 ShopBinder 和 CFG09 的检查器，对版本 8 坏输入和版本 9 正常输入分别记录绑定、检查与发布次数。预检不得改变已发布版本 7，不能触发秘密读取。8 的拒绝不切流，9 在正式刷新后才可见。故意让非匿名用户预检，断言 configuration.scope。取消发生在 check 中时无报告。分别对 `string`、列表和带 SecretRef 的根扫描结果所有公开字段及 ToString，原始值、未知键和秘密名称出现一次即失败。负控把胜出层固定为 Defaults，第一例必须失败。
+2. M2 在 `src/Kx.Configuration/Inspection.cs` 固定只读结果，在 Configuration 的 Binder 生成单元让 Bind 和 Inspect 复用同一转换逻辑。生成的 Inspect 显式传入含 Fallback、IsList 的叶路径表和转换委托，ConfigInspector.Run 复用 ConfigInputMerger，不能另写第二套合并算法。非法的 shop.limit 覆盖得 (configuration.format,shop.limit,Environment)，被覆盖的非法标量不转换。未知键、非法密钥伪装、带哨兵的构造器异常和 check 拒绝都不能露原文，所有失败零 Origins。两个独立编译把 shop.limit 分别声明为默认整数与列表。Profile 只给 shop.limit.1，均报 index 且未调用 bind，前者两定位字段为空，后者为 shop.limit、Profile。换成未知前缀同样不定位。
+3. M3 用真实生成的 ShopBinder 与 CFG10 的 ShopCheck（Limit 范围 1..65535），Inspect 与 Store 均传入同一检查器。版本 8 的 70000 必须成功绑定、检查一次并报 configuration.invalid，位置为空。删检查器后预检会误过，断言必须检出。版本 9 的 6 正常。分别记录绑定、检查与发布次数。预检不得改变已发布版本 7，不能触发秘密读取。8 的拒绝不切流，9 在正式刷新后才可见。故意让非匿名用户预检，断言 configuration.scope。取消发生在 check 中时无报告。分别对 `string`、列表和带 SecretRef 的根扫描结果所有公开字段及 ToString，原始值、未知键和秘密名称出现一次即失败。负控把胜出层固定为 Defaults，第一例必须失败。
+4. F03 在 prod 根同键增加优先 IConfigSource，提供 Environment 的 shop.limit 覆盖值 6，低级 ConfigProfiles 仍会选出 5。预检、正式启动、未替换来源的切片各自读源与 ShopCheck 各一次，检查器均观察到 6，旧工厂始终零构造。预检返回 (shop.limit,Environment)，预热、正式提交与业务构造均为零。坏格式预检只报 configuration.format、shop.limit、Environment，检查器零调用。移除优先来源并重新构建，三者都恢复 5。生产 explain 与切片报告均须显示所选工厂及 prod，不能记录实际值。
 
-**2026-12-24 本地对照。** 在隔离的 net11.0 控制台项目使用 SDK 11.0.101，清空 NuGet 源，以 `dotnet build -p:UseAppHost=true -c Release` 构建，直接运行宿主三次，逐字节比较输出一致。直接按优先级选三层的最后一项，用 Int32 对 5、哨兵字符串依次转换，再删除覆盖项。预期 Environment 成功、Environment format、Profile 成功。该实验只检验手写对照的区分能力，产品实现和 NetWasm 仍按本页验收。
+**2026-12-24 本地对照。** 在隔离的 net11.0 控制台项目使用 SDK 11.0.101，清空 NuGet 源，以 `dotnet build -p:UseAppHost=true -c Release` 构建，直接运行宿主三次，逐字节比较输出一致。直接按优先级选三层的最后一项，用 Int32 对 5、哨兵字符串依次转换，再删除覆盖项。预期 Environment 成功、Environment format、Profile 成功。另用同版 csc 编译 sealed PortCheck 到 IConfigCheck<Shop> 的错误赋值，得 CS0029。手写三次消费同一个显式源，计数 3 对 0，撤下后低级来源才首次触发。上述实验只检验手写对照的区分能力，产品实现和 NetWasm 仍按本页验收。
 
 ### CFG12 · 配置与宿主解耦
 
-1. M1 `tests/consumers/Configuration/Fixed/` 仅直接引用 Configuration，静态源给 app.limit 默认 2、Profile 5、KX__APP__LIMIT 7。用手写 binder 和 check，断言 7。引用 WorkerSources 的负夹具编译失败。
+1. M1 `tests/consumers/Configuration/Fixed/` 仅直接引用 Configuration，静态源给 app.limit 默认 2、Profile 5、KX__APP__LIMIT 7。手写 binder 和 check，冻结 7 的预期，M2 同步实跑。引用 WorkerSources 的负夹具编译失败。
 2. M2 在独立 Generated 工程显式启用生成器，调换输入顺序仍为 7。让 check 返回 false，旧租约不变，模拟秘密源的调用次数始终为零。
 3. M3 `Worker/` 单独加 Cloudflare.Configuration，变量按白名单读取，验证同样的快照。两次调用换绑定，第二次不得读取旧环境。移除变量后按层得到 5，属于绑定故障时不回落。
-4. M4 比对 Fixed、Generated、Worker 的依赖和公开 API。前两者无宿主，三者都不需要 Validation、Cache 或 Security。另建联合消费项目用真实校验器复跑 CFG08 和 F03。
+4. M4 比对 Fixed、Generated、Worker 的依赖和公开 API。前两者无宿主，三者都不需要 Validation、Cache 或 Security。联合消费项目在 F03 用真实校验器复跑 CFG08、CFG09、CFG10、CFG11。
 
 ## M4 独立消费与放行
 

@@ -1,6 +1,6 @@
 # WASM · 当前 NetWasm 的构建、实测和回退
 
-在 Plan 使用 `python3 eng/ci/schedule.py --module wasm` 查看调度。N 是唯一 Worker 编译目标，C 只验证同一 N 原件的远端行为。W1–W9 为测试编号。独立实验只覆盖 W1 的一组输入和 W8 的本地构建控制。
+在 Plan 使用 `python3 eng/ci/schedule.py --module wasm` 查看调度。N 是唯一 Worker 编译目标，C 只验证同一 N 原件的远端行为。W1–W9 为测试编号。独立实验覆盖 W1 的一组输入、W6 该原件的导入比对与 W8 的本地构建控制。M1 只冻结签名和手工预期，W1/W2/W8 实际构建从 M2 开始，产品包与多模块组合另验。
 
 ## M1 · 定义探针输入
 
@@ -18,7 +18,7 @@
 | N | 固定工具锁的 Release Worker，在隔离 workerd 运行 FetchAsync 和 DO 事件入口，保存实际适配器版本、日期和 flags |
 | C | 固定 sourceLane=N 及该列 Local 原件与运行号。部署消费者只用该列相同 Worker 和 DO 入口，固定 Wrangler 版本与配置摘要，在授权隔离账号绑定独立 D1、DO 及所需资源，记录区域、限额、实际消耗与清理。未分配则不启动，调度受阻、Remote 资格 Unknown |
 
-各列先执行 W2 的资产核对和 W3 的双请求实测，再执行 W5 组合与 W6 校验。F26 逐项复用 F10 的 W3、W5、S3、CF4、CF9 原始向量，不等待或代签 F10 判决。CF9 单独不能替代 F10。每列在新命名空间先跑原件，W6 故障副本只运行部署前校验，恢复后重跑原件。删掉 C 映射和参与者契约时 C 启动 0 次，缺项逐条报告。补回后只删 CF4 实测行仍须拒绝该列 F26。云交付需要 N、C 两类证据，部署受阻不抹去独立的本地运行结果。
+各列先执行 W2 资产与 W6 全量静态校验，通过后才运行 W3 双请求和 W5 组合。F26 逐项复用 F10 的 W3、W5、S3、CF4、CF9 原始向量，不等待或代签 F10 判决。CF9 单独不能替代 F10。每列在新命名空间先跑原件，W6 故障副本只运行部署前校验，恢复后重跑原件。删掉 C 映射和参与者契约时 C 启动 0 次，缺项逐条报告。补回后只删 CF4 实测行仍须拒绝该列 F26。云交付需要 N、C 两类证据，部署受阻不抹去独立的本地运行结果。
 
 ### W1/W2 独立消费顺序
 
@@ -40,12 +40,14 @@
 * W6 / F26 的四个副本按 M4 逐一验证。恢复后从新目录重建 N 并跑齐相同向量。没有 C 只保留已验证的本地状态。
 * 连接 [U01–U10](../sqlite/acceptance/local.md#host-upgrade-evidence) 的编译、绑定、事务、实际消费证据，缺失任一项时阻止对应 SQLite 后端升级，不阻碍独立的无数据库模块。
 
+F26 直接调用 [SQL 端口](sqlite.md)。D1 用 `using var d = SharpFlareBindings.D1(db);`、`using var s = d.Prepare(sql);`，取 `await s.RawAsync(token)` 的 ColumnNames 和 Rows[0]。DO 用 `using var d = SharpFlareBindings.DurableObject(storage);`、`using var c = d.Exec(sql, []);`，读 ColumnNames，MoveNext 后按 Current[0..7] 逐项取值。首六列单独跑一次，另跑文本 CAST，避免数值精度拒绝掩盖重名列。若同名 x 合并，序号 4、5 不能分别读到 9、10 即失败。CF4 只在 TransactionSync 回调内用子 storage.Exec，抛错后旧子租约和前一事件已释放的 d 都要求 Validate / InvalidLease，宿主新增调用零。
+
 ### W9 · 单能力与双能力发布
 
 1. M1 在 `tests/wasm/assets/CapabilityClosureTests.cs` 冻结四个独立根。R2 只运行 W7。D1 和 SQLite DO 只走旧 SQL 端口。第四个根在 W7 上追加 SQL 写。各自对选中项目取直接与传递清单，固定生成绑定及宿主导入的名称、参数宽度与返回类型。
 2. M2 从空目录按 W8 还原。仅 R2 的 Kx 清单不得含 Sqlite 家族、Cloudflare.Abstractions、Cloudflare.SharpFlare 或管理面。单一 SQL 入口也不能偷偷引入 Cloudflare.Runtime。分别取 project.assets.json 的目标、构建清单、最终程序集与 shim 对照各自预期。框架和外部资产各列一份，不能只查 DLL 名称。
-3. M3 N 在同一 workerd 配置反复切换绑定并重放 W3、W5。双能力入口读取回执一次，按 S3 写入，重开后读回。旧上下文对两路各自拒绝且零 I/O。把 Cloudflare.Management、Data.Migrations、AI.Mcp 各加一次，仍在部署前失败。只删除一个必须的导入也须失败。
-4. M4 F26 保留四份独立资产差异和同候选 C 证据，给某一根换 shim 仅撤销该根和包含它的组合结论。W8 的真实锁验证不得以资产空壳测试代替。
+3. M3 N 先用手写宿主探针验证 W3、W5。各模块 M3 后 F26 在各自隔离配置重放真实根，逐行使用 Design W9 表。R2 只验 W7，D1 只验 S6 D1 与旧句柄，DO 验 S3、S6 DO 与 CF4 SQL 部分，双能力验 W7、S3、S6 DO 和完整 CF4。只有 F26 专用组合追加 CF9、两种 S6 与 Lifecycle。仅保留组合 S3 删除 DO 本根 S3，DO 和 F26 总结论均不得签收。双能力入口读取回执一次，按 S3 写入，重开后读回。旧上下文对两路各自拒绝且零 I/O。把 Cloudflare.Management、Data.Migrations、AI.Mcp 各加一次，仍在部署前失败。只删除一个必须的导入也须失败。
+4. M4 独立封存各自资产差异。联合 F26 另保留四份独立资产差异和同候选 C 证据，给某一根换 shim 仅撤销该根和包含它的组合结论。W8 的真实锁验证不得以资产空壳测试代替。
 
 ## M4 · 发布证据和撤回
 
@@ -55,16 +57,18 @@
 
 在 `tests/wasm/assets/QualificationTests.cs` 以运行时输入证明原件 A 的 fetch 实际调度导入 f 一次，记录真实签名。固定判定器夹具取 f(i32)→i32，另在每个目标用真实可达导入做同等单点变更。每份以 A 重新复制，保持 guest 有效，记录独立摘要和父运行。依次删除宿主 f、仅改声明为 f(i64)→i32、仅改为 f(i32)→i64、仅替换旧 JS。依次断言缺导入、参数类型不符、结果类型不符、脚本摘要不符，四份均 Blocked、测试写入 0。忽略返回类型或只查 JS 形参数量的变异判定器必须被检出。
 
+M1 先冻结 Design W6 宿主全量表和四个单点变更。M2 对 W1 原件额外核对 33 行，`sharpflare.host.resCreateText` 行必须是 (i32,i32,i32,i32,i32)→i32。先以宿主声明逐项检查 guest，再核对脚本和表的摘要，变更副本必须保留精确失败位置。仅移除 result 比较的错误实现即使最终报摘要错误也算失败。用恢复后的配套脚本重验，M3 才跑真实绑定。
+
 取旧 JS 副本 B，与 A 分别按 AB 和 BA 次序归档，指定同一完整证据集合查询。其余必测项齐全时均为 A Local、B Blocked。A 的 DLL 变更一字节并据实登记新摘要但无运行的 D 为 Unknown，沿用 A 的清单冒充则 Blocked。移除任一负例或换错父运行，不能授予 Local。原件通过发布校验但未启动时为 Built，真实 workerd 正反例齐全为 Local。移除远端测试权限后只将 remote 行记为环境阻塞、Unknown。用同工具同版本替换一个 DLL 字节时必须重新计算清单摘要，禁止沿用旧资格。关掉 GC 计数源时该值为 unavailable，仍检查峰值和在途读数。缺少必须证明的释放计数时禁止提升。
 
 回退夹具先断开候选入口，恢复旧 wasm、JS、绑定清单和包锁整套，再以旧实例之外的新实例运行 W1、W3 和受影响模块只读验证。只替换 wasm 但保留候选 JS 必须在调用前失败。启动成功后对未决操作按原键核对，不触发第二次写入。每次记录环境键、输入与证据摘要以及旧部署恢复结果。
 
 ### W7 · 复用订单业务入口并验证实际 Worker
 
-1. M1 在 `tests/wasm/consumers/Shop/` 从 worker starter 生成应用。分别记录 Business 目录逐文件摘要、实际 Compile 项、角色及包引用。只允许宿主配置、SDK、入口适配器和平台依赖有差别。先用托管 app、worker 切片运行 [CF16](cloudflare.md)，记录 A 读 o1 长度 3、B 缺失、取消无串扰。托管通过后仍须对每个发布列重放。
-2. M2 按 W1/W2/W8 在独立目录用 net10.0-netwasm 的 Release 配置构建。检查 build/worker 下 shim.mjs、sharpflare-manifest.json、实际模块、匹配的运行支持文件及完整导入导出。检查业务目录无厂商依赖，删除模块后禁止上传。
-3. M3 每个可运行列使用独立本地状态目录，在隔离夹具预置 A/orders/o1。由已发布入口发起授权后的查询。检查请求最终值、A/B 真实键、活动句柄数回零和事件释放次序，替换一次绑定槽后旧代不能访问。再为通过创建资格的独立候选运行 [P9](providers.md)，只读版本不发测试写。原生 JavaScript 对照不计入任一 C# 列。
-4. M4 用 W6 判定器核对本地原件、上传候选与远端实物，部署记录只取同一原件。云端在隔离资源重跑只读检查与获准操作，确认响应、直接端口基准、桥调用数、峰值及压缩后总大小。模拟回退到上一完整身份后再读 o1，确认未重发写、未跨目标复用证据。缺远端证据只保留本地结果。
+1. M1 按 CF16 冻结 `tests/wasm/consumers/Shop/` 的声明、引用表与预期。联合 W7 用实际 worker starter 生成应用。分别记录 Business 目录逐文件摘要、实际 Compile 项、角色及包引用。只允许宿主配置、SDK、入口适配器和平台依赖有差别。先用托管 app、worker 切片运行 [CF16](cloudflare.md)，记录 A 读 o1 长度 3、B 缺失、取消无串扰。托管通过后仍须对每个发布列重放。
+2. M2 先用手写最小入口，联合 W7 再用真实模板，按 W1/W2/W8 在独立目录用 net10.0-netwasm 的 Release 配置构建。检查 build/worker 下 shim.mjs、sharpflare-manifest.json、实际模块、匹配的运行支持文件及完整导入导出。检查业务目录无厂商依赖，删除 Compile 链接改引 Shop 应报 CS0122，独立复制业务即使结果相同也因来源不符拒绝，删除模块后禁止上传。
+3. M3 每个可运行列使用独立本地状态目录，在隔离夹具预置 A/orders/o1。由已发布入口发起授权后的查询。检查请求最终值、A/B 真实键、活动句柄数回零和事件释放次序，替换一次绑定槽后旧代不能访问。F11 再为通过创建资格的独立候选运行 [P9](providers.md)，只读版本不发测试写。原生 JavaScript 对照不计入任一 C# 列。
+4. M4 用 W6 判定器核对本地原件，F26 另核对上传候选与远端实物，部署记录只取同一原件。云端在隔离资源重跑只读检查与获准操作，确认响应、直接端口基准、桥调用数、峰值及压缩后总大小。模拟回退到上一完整身份后再读 o1，确认未重发写、未跨目标复用证据。缺远端证据只保留本地结果。
 
 ## 上游行为与实施映射
 

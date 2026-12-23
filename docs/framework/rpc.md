@@ -5,7 +5,7 @@
 ## M1 合同与负例
 
 1. 在 `src/Kx.Rpc/Contracts.cs` 固定三个 Attribute、形状、描述符和 IRpcJson。建立 `tests/Kx.Rpc.Tests/Fixtures/` 的 ICatalog v1、Find、Item、Watch、Change 和两个独立消费程序集。记录 find、submit 和 watch 对应方法名、HTTP 路径、Hub target、JSON、响应形状及错误白名单。
-2. `tests/Kx.Generators.Tests/Features/Rpc/` 先写拒绝用例。泛型方法→KXRPC001，缺末尾 context 或嵌套流→002，非法 major、重复 operation 或重复绑定→003，递归 DTO、GET 集合→004，未引用请求的桥→005，同时指定不同 FieldName 与 JsonPropertyName→006。每种再修复一次验证旧诊断消失，且不会留下不可用的半份客户端。
+2. `tests/Kx.Generators.Tests/Features/Rpc/` 先写拒绝用例。泛型方法→KXRPC001，缺末尾 context 或嵌套流→002，非法 major、重复 operation 或重复绑定→003，递归 DTO、GET 集合→004，未引用请求的桥→005，同时指定不同 FieldName 与 JsonPropertyName→006，ClientOnly 的 POST 加占位符只报 KXRPC007。驱动与金标必须登记到 007。每种再修复一次验证旧诊断消失，且不会留下不可用的半份客户端。
 3. 对照 [Spring HttpServiceMethodTests](https://github.com/spring-projects/spring-framework/blob/6774ccd8e29d35898ef2fa47073e86ade0fc0501/spring-web/src/test/java/org/springframework/web/service/invoker/HttpServiceMethodTests.java) 的 service、reactorService、typeAndMethodAnnotatedService、multipleAnnotationsAtMethodLevel，分别固化普通任务、流、名称合成及重复元数据的行为。JVM 运行时代理与 RxJava 类型转换不适用。手写 RpcMethod 和类型化 codec 的测试应先于生成器可用。
 
 ## M2 主实现
@@ -90,22 +90,24 @@ M3 以 `{"a/b~c":["x","y",null]}` 请求 POST /rpc/v1/projection/check，Hub pro
 
 ### R-Orders · 注入代理与既有 REST 消费
 
-1. M1 用独立的 Shop.Contracts、Shop.Server 与 Shop.Client 消费程序集。唯一接口 IOrderService 用 GET 查 7，POST 提交 [J-Orders](serialization.md) 的订单。服务器两次 RpcGenerate，客户端仅 HTTP。再用单独 ClientOnly 的 IShopApi 直接访问 H-Orders。缺模板字段、整 URL、POST 带占位符、ClientOnly 与对侧混用自定义路径各报 KXRPC007，删除错误后可再次生成。
+1. M1 冻结 Shop.Contracts、Shop.Server 与 Shop.Client 三个消费程序集的声明和预期。唯一接口 IOrderService 用 GET 查 7，POST 提交 [J-Orders](serialization.md) 的订单。服务器两次 RpcGenerate，客户端仅 HTTP。再用单独 ClientOnly 的 IShopApi 直接访问 H-Orders。缺模板字段、整 URL、POST 带占位符、ClientOnly 与对侧混用自定义路径各报 KXRPC007，删除错误后可再次生成。
 2. M2 在 ContractReader 先检查选择模式，ClientEmitter 和 SchemaEmitter 消费同一字段位置。固定断言 `/rpc/v1/orders/find?Id=7` 与 `/orders/7?term=%E6%9C%88%2B%20x`。后者在 SDK 11.0.101 隔离运行 `"/orders/7?term=" + Uri.EscapeDataString("月+ x")` 得 31 个 ASCII 字节，此值只证明转义。比较 OpenAPI 和 TS 的 path、query、POST 单对象、204、字符串 Id、所选版本。ClientOnly 无服务代码，修改空白后产物字节不变。
-3. M3 在 web 切片注入计数 channel，经真实 HttpRouter 与 HubSession 直达服务。正常 GET 200 JSON、POST 204，分别开域一次、授权及验证不重复。HTTP 和 Hub 服务器均以四参 validate 回调按 operation 取同一链槽，逐次比较收到的 scope.Context、请求门面及服务注入值。另编译仅依赖时钟的旧三参委托，缺失外部验证器禁止回落到无委托构造。200 空体、null 或错误媒体不得返回默认对象，Body 释放一次。取消前后测 Send=0 或 1，已发送不重试，换租户后无前次凭据。复跑 R-Resource、R-Terminal。故意在两个装饰器各发一次，服务计数必须检出。
+3. M3 在真实桥注入计数 channel，F13 再走 web 切片，经真实 HttpRouter 与 HubSession 直达服务。正常 GET 200 JSON、POST 204，分别开域一次、授权及验证不重复。HTTP 和 Hub 服务器均经 App 工厂传入四参 ValidateRpc，按 operation 取同一链槽，逐次比较收到的 scope.Context、请求门面及服务注入值。同连接用四参 ReceiveAsync 交错两个有不同资源工厂的调用，反序结束，门面串用或回退 root 必须检出。两个 OrderDraft 操作交换源码后空白 Note 各只验一次，HTTP 给 /Note 与 blank，Hub 仅给 validation.invalid，服务未构造。另编译仅依赖时钟的旧三参委托，缺失外部验证器禁止回落到无委托构造。200 空体、null 或错误媒体不得返回默认对象，Body 释放一次。取消前后测 Send=0 或 1，已发送不重试，换租户后无前次凭据。复跑 R-Resource、R-Terminal。故意在两个装饰器各发一次，服务计数必须检出。
 4. M4 导出器按版本并排保存并检查语义差异。将 term 从查询移到路径、把 long 改成 number 或将 204 改为 200 均拒绝原版本覆盖。删除新代理配置能切回已验证 channel。仅进程内通过不得替代 F13 真实宿主和客户端结果。
+
+R-Resource 在 Shop.Contracts 单独编译 AccessRules.Export。消费侧注册 http 和 hub，find(7) 各读规范值 "7"，资源引用为同一对象。只给 Hub 改用等值新对象，再换成 lambda 包装的 Reader，AccessManifest.Check 两次均应在业务构造与实际读取前拒绝，旧表仍可用，恢复原引用与静态方法后发布一次。
 
 ### R-Product 订单提交失败时精确标记字段
 
-1. M1 以 R-Orders 的 SubmitAsync 声明生成接口调用与具体客户端的三参调用。把 `{"status":400,"code":"validation.invalid","errors":[{"path":"/Note","code":"blank"}]}` 编为 UTF-8，在每个字节边界分两片，配 400 和 application/problem+json。每轮记录 Send 一次、Body 关闭一次、通知一次、以 validation.invalid 失败。原双参保持相同请求和失败码，通知为零。
-2. M2 在 `src/Kx.Rpc.Http/RpcHttpProblem.cs` 做同一遍受限解析，在生成器 Rpc 的 HttpClient 角色发重载与按 DTO 字段生成的路径检查器。在 `tests/Kx.Rpc.Http.Tests/FormErrorsTests.cs` 改成 403、不配对 status、额外错误字段、转义重名、非法转义段、33 项、16385 字节分别报 rpc.remote。errors 缺失和未知合法路径保留 validation.invalid。上述全部不调用表单。保留 R-Field 的转义路径与数字索引正例。
-3. M3 在同一 channel 上交错提交 A、B，先回 B 的 /Note，再回 A 的根错误。两个表单只见己方问题，切换完成次序结果相同。回调抛异常仍是原码；收到最后一片后本地取消不通知。换 Hub 同一验证失败只见错误码。M4 用发布的 N 客户端和独立浏览器客户端各跑一次，归档顺序与关闭次数，禁止记录实际提交内容。
+1. M1 以 R-Orders 的 SubmitAsync 冻结接口调用与具体客户端三参调用的预期。把 `{"status":400,"code":"validation.invalid","errors":[{"path":"/Note","code":"blank"}]}` 编为 UTF-8，在每个字节边界分两片，配 400 和 application/problem+json。每轮记录 Send 一次、Body 关闭一次、通知一次、以 validation.invalid 失败。原双参保持相同请求和失败码，通知为零。
+2. M2 先以公开 RpcHttpProblem.ReadAsync 桥签名桩编译。单改为 internal，应只报 KXRPC005、撤受影响接口全组，恢复后重发。M3 在 `src/Kx.Rpc.Http/RpcHttpProblem.cs` 做同一遍受限解析，在生成器 Rpc 的 HttpClient 角色发重载与按 DTO 字段生成的路径检查器。在 `tests/Kx.Rpc.Http.Tests/FormErrorsTests.cs` 改成 403、不配对 status、额外错误字段、转义重名、非法转义段、33 项、16385 字节分别报 rpc.remote。errors 缺失和未知合法路径保留 validation.invalid。上述全部不调用表单。保留 R-Field 的转义路径与数字索引正例。传解码后含末尾换行的短码，构造 RpcValidationException 抛 ArgumentException，远端为 rpc.remote 且不通知。两路 Body 的实际释放者均为客户端，计数一次。
+3. M3 在同一 channel 上交错提交 A、B，先回 B 的 /Note，再回 A 的根错误。两个表单只见己方问题，切换完成次序结果相同。回调抛异常仍是原码；收到最后一片后本地取消不通知。换 Hub 同一验证失败只见错误码。M4 用发布的 N 客户端复验，F13 另跑独立浏览器客户端，归档顺序与关闭次数，禁止记录实际提交内容。
 
 **编译反例。** 在仅登记本模块生成特性的独立夹具里，给合法记录增加一个类型为 `sealed class FormFailure : Exception` 的成员，再替换为 KxException 的外部派生类。两次分别断言 KXRPC004，定位该成员或其所属参数。还原原合同后诊断消失。测试附加引用不进入主包。
 
 ### R-Isolation · 协议选择与订阅分开验收
 
-1. M1 保留混合 ICatalog，另建无特性的同形 DTO 和只含 find、submit 的 ILookup 接口。契约项目只引用 Rpc 和 Core。Hub 只实现 IRpcHubUnaryChannel 的 Clock、InvokeAsync 即可编译。另写隐式和显式两种双形状实现，显式实现把前两项限定在基接口、StreamAsync 限定在派生接口，均能通过同一个普通客户端。加入 WatchAsync 时检查契约项目新增的直接引用仅为 Streaming。用真实元数据及源码分别做两轮。单独设置 ClientOnly=true 验 HTTP 单次客户端，无任何 Server 或 Hub 来源文件。
+1. M1 冻结签名及期望，M2 以公开签名桩编译，M3 以真实桥重放。保留混合 ICatalog，另建无特性的同形 DTO 和只含 find、submit 的 ILookup 接口。契约项目只引用 Rpc 和 Core。Hub 只实现 IRpcHubUnaryChannel 的 Clock、InvokeAsync 即可编译。另写隐式和显式两种双形状实现，显式实现把前两项限定在基接口、StreamAsync 限定在派生接口，均能通过同一个普通客户端。加入 WatchAsync 时检查契约项目新增的直接引用仅为 Streaming。用真实元数据及源码分别做两轮。单独设置 ClientOnly=true 验 HTTP 单次客户端，无任何 Server 或 Hub 来源文件。
 2. M2 在 `Features/Rpc/ContractReader.cs` 对选中接口计算所需桥并核对精确公开签名。将其中一个桥换成同名空程序集、只留流元素包、只加另一传输扩展，各报一次目标绑定的 KXRPC005。检查混合接口全部输出停发，同一编译的 ILookup 与其他合法接口仍可用。恢复桥复编，合同和编码角色各一份，选中两桥时另有四份消费代码。给纯 ILookup 的项目增删无关桥，快照、schema、生成源码与调用结果均不变。
 3. M3 在 `src/Kx.Rpc.Http.Sse/RpcSse.cs` 与 `src/Kx.Rpc.SignalR.Streaming/RpcHubStreams.cs` 按各自 Design 签名独立实现。普通桥先独立完成 find 与 submit，再分别联测流。HTTP 不通过 Hub，Hub 不通过 SSE。对应的 `tests/<包名>.Tests/IsolationTests.cs` 捕获一次订阅和一次释放。未 Move 即取消的发送次数为 0，首项后取消的发送次数为 1，两个协议都复跑 R-Terminal。生成端禁止第二次 Guard 或第二次关闭 scope。
 4. M4 在空目录、独立本地源和隔离包缓存运行下表。仅统计 Kx 运行依赖，排除业务程序集和显式安装的私有生成器。逐项核对 nuspec、project.assets.json、实际程序集引用、生成源及发布文件。蓄意注入禁用能力为包依赖或仅在发布阶段复制 DLL 均须失败，不能靠裁剪掩盖还原污染。

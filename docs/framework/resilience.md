@@ -5,7 +5,7 @@
 ## M1 合同与负例
 
 - RS16 在 `RetryOwnerTests.cs` 只用 Core 的可控时钟、计时器和脚本回调，测试程序集不安装 Messaging、Execution 或数据库。M2 单次策略以 Never+MaxAttempts=1 表示。分别令返回值为未发、未知、接单、回调晚于截止，调用计数均为 1，延迟计数均为 0，最后一项未退出前不放并发槽。另用同样故障的 ReadOnly 默认策略证明预算内有界重试仍生效。
-- M3 由组合夹具在运行时重启后重放一次 Job 延期和一次 Relay 核对。未知外部结果仍无第二次传输，断开进程本地熔断记忆不能重置已持久化尝试。故意在步骤内增加多次策略应触发 KXRESILIENCE001，隐蔽的二次调用由计数断言拦截。M4 比较只引用 Core 的发布闭包和完整应用，确保无反向依赖。
+- M3 仅用脚本回调测停收与重建。F18 由组合夹具在运行时重启后重放一次 Job 延期和一次 Relay 核对。未知外部结果仍无第二次传输，断开进程本地熔断记忆不能重置已持久化尝试。步骤外层一次、内加三次只读策略（1×3）无 KXRESILIENCE001。故意将未知提交错误标为可重试只读，第二次传输须被 F18 计数拦截。另造两层可见 3×3，只在内层 RunAsync 报 KXRESILIENCE001，任一层改成 1 即消失。M4 比较只引用 Core 的发布闭包和完整应用，确保无反向依赖。
 
 `Contracts.cs` 与 `PolicyValidator.cs` 固定公共快照及具体类的 public void StopAccepting()。RS01 覆盖 MaxAttempts=0、Minimum>Window、QueueSize=0 且 QueueWaitMs>0、ProviderKey 无键、计时器或 Core.Link 不支持，回调计数均 0。可见嵌套两层多次策略与 Never 强制重发分别给 KXRESILIENCE001/002。建立可手动推进的双时钟、确定性抖动源和只在测试端存在的暂停委托。
 
@@ -24,13 +24,13 @@
 
 ## M3 集成故障
 
-RS07 对 Never、ReadOnly、ProviderKey 各注入第一次提交未知、二次成功与明确永久拒绝，次数分别为 1、2、2；永久拒绝均 1。F18 在 Execution 回调外再施加超时，供应商无幂等、已接收但断言无法确认，记录一次调用和 NeedsReview，重启不能多发。RS08 两个实例同时接受各自上限流量，抛弃一个实例再造，另一实例熔断状态不变。在真实 Worker 验证取消链接、长 I/O 忽略取消后释放与队列超时，按绑定记录不支持状态。
+RS07 对 Never、ReadOnly、ProviderKey 各注入第一次提交未知、二次成功与明确永久拒绝，次数分别为 1、2、2；永久拒绝均 1。F18 在 Execution 回调外再施加超时，供应商无幂等、已接收但断言无法确认，记录一次调用和 NeedsReview，重启不能多发。RS08 两个实例同时接受各自上限流量，抛弃一个实例再造，另一实例熔断状态不变。在 F18 的真实 Worker 验证取消链接、长 I/O 忽略取消后释放与队列超时，按绑定记录不支持状态。
 
 ### 实例重建与配置演进
 
 RS09 模拟进程崩溃，将策略置 Open 并挂起另一策略的等待者，直接重建实例。新实例快照应为 Closed、Active=Waiting=Sampled=Failed=Generation=0，旧等待者不恢复，未决副作用仍在持久层。更换选项版本时提供重复 MaxAttempts、未知字段、过大整数三种输入，拒绝生成可执行策略。重放分类数值越界时零回调。
 
-RS13 在 `AdmissionTests.cs` 单测在线替换。旧实例 Concurrency=PerTenant=QueueSize=1、QueueWaitMs=100，A 持槽、B 排队。10ms 切新实例，旧实例连续两次 StopAccepting，B 与迟到的旧请求均 busy/true、NotSubmitted，回调 0 次。20ms A 完成 1 次且未被换版取消，旧 Active、Waiting 与注册归零，新实例为 RS09 初态。反转先后，让 A 释放并使 B 已获槽才停收，B 仅执行 1 次。F18 另按持久租约 MaxAttempts=1、Never、关闭队列，令已获槽的 A 在替换后返回 Unknown，检查持久意图转 NeedsReview，新实例、调度器及重启恢复均不重发。
+RS13 在 `AdmissionTests.cs` 单测在线替换。旧实例 Concurrency=PerTenant=QueueSize=1、QueueWaitMs=100，A 持槽、B 排队。10ms 切新实例，旧实例连续两次 StopAccepting，B 与迟到的旧请求均 resilience.stopped/false、NotSubmitted，回调 0 次。20ms A 完成 1 次且未被换版取消，旧 Active、Waiting 与注册归零，新实例为 RS09 初态。反转先后，让 A 释放并使 B 已获槽才停收，B 仅执行 1 次。F18 另按持久租约 MaxAttempts=1、Never、关闭队列，令已获槽的 A 在替换后返回 Unknown，检查持久意图转 NeedsReview，新实例、调度器及重启恢复均不重发。
 
 ### 时间与提交竞态
 
@@ -41,19 +41,21 @@ RS13 在 `AdmissionTests.cs` 单测在线替换。旧实例 Concurrency=PerTenan
 
 从 [Boot](boot.md) 的 minimal 工程开始，将本切片放入 `tests/app/Program.cs`。按需加入领域包与受控替身，使用 `dotnet kx build`、`dotnet kx explain --format json`、`dotnet kx test-slice app` 检查实际注册、覆盖和运行结果。仅切片构建启用测试替身，单独验证生产构建不含替身。
 
-1. M1 在 `src/Kx.Resilience/Attributes.cs` 固定方法签名。空项目实现 Design 的 IPricesClient，注入可控 timer、clock、jitter。`tests/Kx.Generators.Tests/Features/Boot/ResilienceTests.cs` 去掉 UseService 或 KxReplaySafe、换 ProviderKey、直接返回 Task<int>、增加第二层策略均报 KXBOOT005，缺 timer 报 KXDI001。
-2. M2 由 `src/Kx.Generators/Features/Boot/Resilience.cs` 注册具名管道，`Features/Aop/` 生成异步步骤。先去掉 Options 工厂，连续瞬态失败应调用 3 次；恢复默认根工厂后仅 2 次，固定 jitter=10，首轮 NotSubmitted、第二轮 Confirmed 返回 7，记录两次 Arm 各 300ms、一次等待 10ms、一个成功样本。切为 prod 根显式配置 1 次，不得继续读 default 工厂。
-3. M3 在 `Composition/PricingTests.cs` 验证同 host 两个 scope 使用同一窗口，独立 host 全零。把窗口和下限设 1，失败打开后下一调用直接抛 resilience.open，不能变成 aop.missing_next。到期只准一次探针，成功关闭。Never 配置两次时启动失败，改为 1 后 Unknown 只发一次。退避取消、在线替换、重建按 RS03、RS13 重放。对比手写 RunAsync 与代理的短路表现。
-4. M4 为下述矩阵增加 RS14 的逐尝试预算、实际目标调用数和策略归属。另跑 [五次调用](validation.md#五个模块的本地对照实验)，两次加载共三次尝试。该对照未运行真实退避或计时器。
+主包 M1 在 `src/Kx.Resilience/Attributes.cs` 固定 ResilientAttribute 的方法标记签名，M2 手写 RunAsync 验两次 300ms、等待 10ms 后返回 7，M3 用同一实例跨调用测试开路与停收，M4 独立安装主包。这四步不等待 Boot 或 Aop。以下代理子例全归 F02，须用 Boot、Aop、Generators、Resilience 和 Core 的真实产物。
+
+1. 在上述工程实现 Design 的 IPricesClient，PricesClient、HostTimer 和 HostJitter 都用唯一可访问构造器，分别绑定脚本化单次传输、可控计时和常数 10；用显式 IClock 覆盖 Starter。先跑基线，编译零错。`tests/Kx.Generators.Tests/Features/Boot/ResilienceTests.cs` 去掉 UseService 或 KxReplaySafe、换 ProviderKey、直接返回 Task<int>、增加第二层策略均报 KXBOOT005，从成功基线仅删除 timer 的 KxBind 应只报 KXDI001，不能先缺类型。
+2. 由 `src/Kx.Generators/Features/Boot/Resilience.cs` 注册具名管道，`Features/Aop/` 生成异步步骤。先去掉 Options 工厂，连续瞬态失败应调用 3 次；恢复默认根工厂后仅 2 次，固定 jitter=10，首轮 NotSubmitted、第二轮 Confirmed 返回 7，记录两次 Arm 各 300ms、一次等待 10ms、一个成功样本。切为 prod 根显式配置 1 次，不得继续读 default 工厂。
+3. 在 `Composition/PricingTests.cs` 验证同 host 两个 scope 使用同一窗口，独立 host 全零。把窗口和下限设 1，失败打开后下一调用直接抛 resilience.open，不能变成 aop.missing_next。到期只准一次探针，成功关闭。Never 配置两次时启动失败，改为 1 后 Unknown 只发一次。退避取消、在线替换、重建按 RS03、RS13 重放。对比手写 RunAsync 与代理的短路表现。
+4. F02 为下述矩阵增加 RS14 的逐尝试预算、实际目标调用数和策略归属。另跑 [五次调用](validation.md#五个模块的本地对照实验)，两次加载共三次尝试。该对照未运行真实退避或计时器。
 
 ### RS15 · 有明确来源的参考价
 
-- M1 在 `ReadFallbackTests.cs` 预置报价 100、参考价 90，固定同一 Pricing 身份。M2 在主包 ReadFallback.cs 实现手工入口。M3 以独立实例设置 Minimum=1、Window=1、MaxAttempts=1、OpenMs=30000。先以一次可重试的上游失败打开熔断器。新请求在 t=29999 读到 90，Original 保留 open，读委托 0 次、local 1 次、样本数不变，Active=Waiting=0。t=30000 唯一探针返回 100，local 累计仍为 1。busy 和 queue_timeout 各在独立实例重放。
+- M1 在 `ReadFallbackTests.cs` 预置报价 100、参考价 90，固定同一 Pricing 身份。M2 在主包 ReadFallback.cs 实现手工入口。M3 以独立实例设置 Minimum=1、Window=1、MaxAttempts=1、OpenMs=30000。先以一次可重试的上游失败打开熔断器。新请求在 t=29999 读到 90，Original 保留 open，读委托 0 次、local 1 次、样本数不变，Active=Waiting=0。t=30000 唯一探针返回 100，local 累计仍为 1。busy 和 queue_timeout 各在独立实例重放。再给 RS13 的旧实例装 ReadFallback，A 持槽 B 排队，满载时 C 返回 busy/true，随后停收摘除 B，D 晚到。C、B、D 使用同一有效父上下文，均未进入 read，local 次数依次 1、0、0。把 stopped 合回 busy 应误调两次。
 - M4 单独测试 Unknown 超时、已确认的业务拒绝、未分类异常和停收，local 均为 0。local 内取消父令牌必须传播原取消，不得交付 90。用失败改写为 Confirmed 的变体检出原错误丢失，关闭显式兜底后重放 RS14。全程不经过缓存写端、网络替补或第二层重试。
 
 ## M4 发布验收
 
-归档 RS01–15 的时序、计数和错误证据。从实际 NuGet 分别消费单次、全策略两个程序，对比直调完成值、同步抛错、异步完成、退避取消与 8 个并发请求，NativeAOT、当前 NetWasm（N） 分轨记录 p50/p99、每次所分配对象与 CPU、排队峰值、压缩尺寸。10000 次拒绝后无遗留等待者、没有后台任务、无超预算新尝试，运行时依赖中不允许 Polly、ASP.NET Core 或宿主 SDK。
+归档 RS01–16 的时序、计数和错误证据。从实际 NuGet 分别消费单次、全策略两个程序，对比直调完成值、同步抛错、异步完成、退避取消与 8 个并发请求，NativeAOT、当前 NetWasm（N） 分轨记录 p50/p99、每次所分配对象与 CPU、排队峰值、压缩尺寸。10000 次拒绝后无遗留等待者、没有后台任务、无超预算新尝试，运行时依赖中不允许 Polly、ASP.NET Core 或宿主 SDK。
 
 ## 文档校验
 

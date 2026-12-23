@@ -4,7 +4,7 @@
 
 ## M1 固定契约、基准字节与负例
 
-1. J01 在 Contracts.cs 和 CodecException.cs 锁定公共面。消费者手写 IJsonCodec，编译时只引用主包。另一份消费者标记 `[KxJson("change", 1)] public sealed partial record class Change(decimal Amount, long Id, string?[] Tags)`，只通过 Change.JsonCodec 调用。断言无生成器的手写例通过，标记例缺生成器时对静态属性的访问编译失败，安装生成器后通过。检查公开元数据和空依赖集合。
+1. J01 在 Contracts.cs 和 CodecException.cs 锁定公共面。消费者手写 IJsonCodec，编译时只引用主包。另一份消费者标记 `[KxJson("change", 1)] public sealed partial record class Change(decimal Amount, long Id, string?[] Tags)`，只通过 Change.JsonCodec 调用。M1 只冻结签名、手写样本和预期，不需要生成器。空包缓存下只编译主包与手写用例，标记例缺生成器时对静态属性的访问应编译失败。以下运行断言、生成正例与诊断验收到 M2 执行。检查公开元数据和空依赖集合。
 2. 在 ContractTests.cs 冻结输入 Change(1.2300m,9007199254740993L,["x",null])，输出必须严格为以下 59 字节，无末尾换行。将字段顺序反转并加未知对象后应读回相同值，重写后只含三个声明字段。把 Id 改为裸 JSON 数字报 serialization.type，不能先读为 double。
 
 ```json
@@ -12,9 +12,11 @@
 ```
 
 3. J02 在 PresenceTests.cs 删除 Tags 报 missing，路径 /Tags。用 null 代替 Tags 报 type，数组元素 null 合法。名字重复包含 `"Id"` 与 `"I\u0064"`，必须在第二个键报 duplicate，路径 /Id。未知的 `"extra":{"a":1,"a":2}` 也拒绝，Path 为空。把线名改成 `a/b~c`，令第 2 个元素类型错误，路径须为 `/a~1b~0c/1`。多根、BOM、尾逗号、无效转义和空输入报 syntax。枚举所有样本，不能记录用户值。
-4. 编译反例用同一输入库每次只改一个因素。非法 TypeId、缺 partial、线名重复、递归、手写占用 JsonCodec 依次要求 KXSERIALIZATION001 到 005，检查位置、稳定排序以及合法的第二个 DTO 仍生成。引用库版本为 2 与缺必需方法分别要求 KXGEN001 和 KXGEN002。
+4. 先冻结编译反例和预期位置，用同一输入库每次只改一个因素。非法 TypeId、缺 partial、线名重复、递归、手写占用 JsonCodec 依次要求 KXSERIALIZATION001 到 005，检查位置、稳定排序以及合法的第二个 DTO 仍生成。引用库版本为 2 与缺必需方法分别要求 KXGEN001 和 KXGEN002。
 
 ## M2 并行编解码与生成
+
+先安装私有 Generators，真实编译 J01 两路，逐一执行 M1 全部正反例，缺 Change.JsonCodec 或波及合法邻根即失败。生成特性的前置输入是 [Generators](generators.md) 的 G09、领域注册接口与 Change 示例。按驱动提供的同一份内部签名夹具直接编译 JsonModel、Register 和 OutputClaim，禁止在 Features/Serialization 自建同名桩。JsonModel 在语义回调内调用 `DtoShapeReader.Read(type, cancellation)`，注册使用 `OutputClaim(UnitKey Key,string Role,string Hint,ImmutableArray<OutputName> Names)`。负控只改变共享读取器的一个参数类型，须在真实调用处编译失败，恢复后用两个不同命名空间的 Change 核对标识和字段，不能用 catalog.change 代替 change。
 
 * A 组拥有 JsonModel.cs、JsonDiagnostics.cs、JsonEmitter.cs，按 Generators 的 Read、Bind、Emit 追踪字段图，手写和生成共用格式约定。增加 J03 LimitsTests.cs，以未知字段承载多层容器，根计为 1；16/17 层、256/257 键、1024/1025 项、65536/65537 个 UTF-16 单元分别通过/limit。用合法尾空白填满 1048576 字节，额外 1 字节失败。逐个字段注入错误并校验 Pointer，过长未知键也生效。
 * B 组拥有 ReaderTests.cs、WriterTests.cs 和手写对照。J04 `你🙂` 的原始字节为 `e4bda0f09f9982`，转义为 `\u4F60\uD83D\uDE42`。逐字节切开再由帧层合并，所有切分与连续输入等价。去掉最后一字节、加入孤立高低代理项、用非法字节 0xff 替代中文、在字符串内插入裸 LF，均为 syntax。只能在完整输入后交付 DTO。检查与未转义字段重复的错误位置。
@@ -62,7 +64,9 @@ syntax	-	40	{"Amount":"1","Id":"2","Tags":[],"more":"\uD800"}
 
 ## M3 F28 · 同一 DTO 的三个消费者
 
-在独立组合消费者把 J01 的 codec 传给 RPC、缓存、消息。按 [RPC 已核验十六进制](rpc.md) 校对正文。RPC 只使用 59 字节。消息 Id=A、Kind=change、v1、无关联和因果、时间 0，帧头是 `4b584d010141066368616e67650001000000000000000000000000003b`，总长 88。缓存 Schema=1、TypeId=change，写入 1000、TTL 60，帧头是 `4b58433100000000000003e8000000000000ee48`，总长 79。剥去各自外层后逐字节比较。三个消费者共用原始重复字段负例，分别为 rpc.payload、隔离且零 handler 调用、cache.corrupt。不得把任何协议外层塞进 codec。域模块尚未就绪时先以各自接口替身完成本模块 M3，真实组合归 F28。
+M3 用本模块拥有的签名与固定样本重放，真实跨包调用在 F28。由 `tests/framework/F28/SharedBytesTests.cs` 驱动 CA08 的 `tests/Kx.Cache.JsonConsumer/`，另用 BT08 与 T10 对照原样和替换后的 web 切片。H17、S-Orders 也在这一独立消费者收取相同业务字节。在独立组合消费者把 J01 的 codec 传给 RPC、缓存、消息。按 [RPC 已核验十六进制](rpc.md) 校对正文。RPC 只使用 59 字节。消息 Id=A、Kind=change、v1、无关联和因果、时间 0，帧头是 `4b584d010141066368616e67650001000000000000000000000000003b`，总长 88。缓存 Schema=1、TypeId=change，写入 1000、TTL 60，帧头是 `4b58433100000000000003e8000000000000ee48`，总长 79。剥去各自外层后逐字节比较。三个消费者共用原始重复字段负例，分别为 rpc.payload、隔离且零 handler 调用、cache.corrupt。不得把任何协议外层塞进 codec。M3 以实际 codec 与受控协议替身跑字节和恢复状态。F28 单独编译 Design 的 Consumer，接真实双桥、MessageBus、MessageDispatch 与 CacheWire。删 b.Input 但保持正确的 88 字节发送向量，必须在输入表及处理计数断言失败。M3 的手拼向量不能代替联合证据。
+
+2026-12-24 使用 SDK 11.0.101 的 csc，以公开签名桩编译 Design 的 Consumer 通过，移除 IMessageBindings.Input 后得 CS1061。另用大端整数独立拼出两份帧头，正文 59 字节，消息 88 字节，缓存 79 字节。此对照只验证签名与字节，不替代生成器、真实消息或缓存执行。
 
 J07 `VersionRecoveryTests.cs` 在 F28 复跑。v2 为同 TypeId 且新增必填 string Region。先部署 v1/v2 双读，对 J01 原正文按 v1 读取并纯转换为 Region="global" 的 v2 对象，再读新写。直接用 v2 读 J01 则报 serialization.missing、/Region、偏移 58。分别运行两个故障向量。
 
@@ -81,7 +85,7 @@ J07 `VersionRecoveryTests.cs` 在 F28 复跑。v2 为同 TypeId 且新增必填 
 
 ### J-Orders · 订单同值跨入口
 
-M1 建立无标记、同编译 KxJson、引用已编译 DTO 三个消费项目。M2 在 JsonModel 和领域发射器逐一核对字段顺序、可空性、强类型调用和 schema。标记时只允许一份 OrderDraft.JsonCodec，去掉公开属性报 KXGEN002，不能退回另一套编码。未标记项目无 Serialization 包仍需同字节。把 `"Note":" "` 交给解码器成功，后续验证才报 blank。把 Id 写为数值、Note 缺失或插入转义重名键，均零业务调用。
+M1 建立无标记、同编译 KxJson、引用已编译 DTO 三个消费项目。M2 在 JsonModel 和领域发射器逐一核对字段顺序、可空性、强类型调用和 schema。标记时只允许一份 OrderDraft.JsonCodec，引用预编译 DTO 时去掉公开属性报 KXGEN002，不能退回另一套编码。未标记项目无 Serialization 包仍需同字节。把 `"Note":" "` 交给解码器成功，后续验证才报 blank。把 Id 写为数值、Note 缺失或插入转义重名键，均零业务调用。
 
 **已做的 BCL 对照。** 隔离 net11.0 控制台，SDK 11.0.101，无外部包。用以下顶层语句复现。输出 63 字节，第二个键偏移 10。此处只运行 UTF-8 原语，未运行 Kx 生成代码或 WASM。
 
@@ -107,21 +111,21 @@ while (r.Read())
         Console.WriteLine(r.TokenStartIndex);
 ```
 
-M3 在 web 切片把 `{"Amount":"1.23","Id":"9007199254740993","Note":"\u6708\u002B"}` 原样交给 H-Orders、H17、S-Orders、R-Orders。分别比较外壳剥离前后的字节，若再次作为字符串编码必须失败。M4 复跑 F28 原 59 字节夹具，新订单样本独立。为 v2 新增必填字段，先演练双读和旧帧重放，缺少 v1 读者阻止切换，回退保留已写 v2 的读者。
+M3 用独立 codec 确认字节。F28 在 web 切片把 `{"Amount":"1.23","Id":"9007199254740993","Note":"\u6708\u002B"}` 原样交给 H-Orders、H17、S-Orders、R-Orders。分别比较外壳剥离前后的字节，若再次作为字符串编码必须失败。M4 独立复跑 J01 的 59 字节夹具，新订单样本独立。为 v2 新增必填字段，F28 先演练双读和旧帧重放，旧 major 原地加入 Region 必须在兼容检查失败。缺少 v1 读者阻止切换，先停新写，再回退到同时保留 v1 和已写 v2 读者的合格资产。
 
 ### J-Product 以两个消费者核对输出视图
 
 1. M1 在 `tests/Kx.Serialization.Tests/ReceiptProjectionTests.cs` 写死客户允许字段 Amount、Id 和 J-Product 期望字节。输入 Id=9007199254740993、Amount=1.2300m，内部 Note 使用可计数 getter，第一次配置为读取即抛。投影 Receipt 后应能编码、解码且 Note 读取 0 次。内部请求独立授权并使用正常 getter，读取一次，AuditReceipt 的字节与 J-Orders 相同，线身份不同。
 2. M2 用显式和生成 codec 各完成 100 轮客户、内部、客户序列，再做两次交错调用，输出严格稳定。新增 Note 到公开 DTO 并重新生成全部 codec，独立字段与字节断言必须失败。移除字段后重建，改动内部 Note 不得影响客户。把 AuditReceipt codec 接入 Receipt 键，启动前拒绝且请求读取 0 次。
-3. M3 在 web 切片声明独立回执端点。对照 HTTP 的成功字节与导出 schema 的 properties、required 集合，二者均恰为 Amount、Id。以 Hub 返回同一对象，剥除协议后核对客户字段。显式复用内部缓存键的负例必须能在同租户同订单下检出错误，加入用途后复跑。领域实现未就绪则仅记录独立 codec 结果。M4 全量清洁重建与增量重建比对，保留两套用途的版本与消费契约。
+3. M3 以受控消费边界检验回执字节，F28 在 web 切片声明独立回执端点。对照 HTTP 的成功字节与导出 schema 的 properties、required 集合，二者均恰为 Amount、Id。以 Hub 返回同一对象，剥除协议后核对客户字段。显式复用内部缓存键的负例必须能在同租户同订单下检出错误，加入用途后复跑。领域实现未就绪则仅记录独立 codec 结果。M4 全量清洁重建与增量重建比对，保留两套用途的版本与消费契约。
 
 **编译反例。** 在仅登记本模块生成特性的独立夹具里，给合法记录增加一个类型为 `sealed class FormFailure : Exception` 的成员，再替换为 KxException 的外部派生类。两次分别断言 KXSERIALIZATION004，定位该成员或其所属参数。还原原合同后诊断消失。测试附加引用不进入主包。
 
 ### J-Isolation · 核对编译和运行两张依赖表
 
-1. M1 对 `tests/consumers/Kx.Serialization.cs` 保留手写分支，独立输入 Change 契约和 59 字节向量。标记分支分别用源 DTO、预编译 DTO 包消费。缺编译器时访问未生成成员应失败，预编译 DTO 的访问不要求再次安装生成器。
-2. M2 只让 Serialization 的 JsonModel 和 JsonEmitter 使用 G09 提供的 DtoShape。移除 Rpc、Http 和 SignalR 的注册仍能生成直接标记根，继续跑 J08、J09 和 J12。反向关闭 Serialization 生成特性后，不带 KxJson 的普通控制器和 RPC 项目照常编译，标记根的直接依赖者报 KXGEN002，独立根仍通过。不得通过引用其他领域的 Features 文件消除错误。
-3. M3 F28 分别观察手写 codec、生成后跨程序集消费、无标记的私有读写、显式标记的多协议适配。逐字节比较 Change，验证无未知字段透传和无隐式信封。插入 name 与转义等值键，未知对象同样必须拒绝。SDK 11.0.101 对照 JsonDocument 直接取属性返回最后一项，Utf8JsonReader 逐对象登记解码键能在构造前检出，故禁止字典覆盖后再检查。组合时只统计该协议的映射错误。
+1. M1 对 `tests/consumers/Kx.Serialization.cs` 保留手写分支，独立输入 Change 契约和 59 字节向量。标记分支分别用源 DTO、预编译 DTO 包消费。缺编译器时访问未生成成员应失败，预编译 DTO 在 M2 才生成，移除下游生成器后对其访问仍须通过。
+2. M2 只让 Serialization 的 JsonModel 和 JsonEmitter 使用 G09 提供的 DtoShape。移除 Rpc、Http 和 SignalR 的注册仍能生成直接标记根，继续跑 J08、J09 和 J12。反向关闭 Serialization 生成特性后，不带 KxJson 的普通控制器和 RPC 项目照常编译，标记根的直接依赖者因 Requires 找不到已登记单元各报一次 KXGEN002，独立根仍通过。重新启用后用 J11 的 Item 去掉构造承诺，仅见 KXSERIALIZATION003，已登记的无效单元及所有依赖输出一起撤销，无级联 002。修复后原输出恢复。M2 采用驱动的请求者夹具，F28 用真实领域注册复测。不得通过引用其他领域的 Features 文件消除错误。
+3. M3 使用受控替身，F28 使用真实桥，分别观察手写 codec、生成后跨程序集消费、无标记的私有读写、显式标记的多协议适配。逐字节比较 Change，验证无未知字段透传和无隐式信封。插入 name 与转义等值键，未知对象同样必须拒绝。SDK 11.0.101 对照 JsonDocument 直接取属性返回最后一项，Utf8JsonReader 逐对象登记解码键能在构造前检出，故禁止字典覆盖后再检查。组合时只统计该协议的映射错误。
 4. M4 比较编译分析器列表、nuspec、还原闭包和运行 DLL。纯手写仅有 Serialization，预编译 DTO 的运行引用增加 DTO 自身，未标记私有分支没有 Serialization。显式生成器只允许在对应编译项目出现。用本地同图空壳包检查单包还原，强引 Core 类型报 CS0246。向 DTO 包泄露 Roslyn、向领域运行包增加 Serialization 硬引用各作一次发布负控。
 
 ## 上游行为与实施映射

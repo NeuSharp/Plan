@@ -71,7 +71,7 @@ vectors = python3 eng/ci/vectors.py
 
 ### F27 确定性输入
 
-- Design 的锁定路径必须恰为 39 个模块对应的同名 md、README.md、product.md、packages.tsv、gates.tsv、flows.tsv、requirements.tsv。模块全集从门的唯一 owner 列与两仓独立声明的 MODULES 交叉验证。跨仓从固定 Git 对象重新枚举，缺页、多页、嵌套同名文件和表字节变化均失败。Plan 的 acceptance.tsv 独立核对 31 组目标，F10 末尾 C 改成 B 在此失败。E09 的 105→106 仅改共享 gates.tsv 的 F01 stimulus，旧锁拒绝。
+- Design 的锁定路径必须恰为 39 个模块对应的同名 md、README.md、product.md、packages.tsv、gates.tsv、flows.tsv、requirements.tsv。模块全集从门的唯一 owner 列与两仓独立声明的 MODULES 交叉验证。跨仓从固定 Git 对象重新枚举，缺页、多页、嵌套同名文件和表字节变化均失败。Plan 的 acceptance.tsv 独立核对 39 组目标，F10 末尾 C 改成 B 在此失败。E09 的 105→106 仅改共享 gates.tsv 的 F01 stimulus，旧锁拒绝。
 - 独立 CI 实施包附完整调度边、最早波次及撤回对照。每个节点的验收前置为 start 与 extra 的并集。下一轮取前置均已完成的全部节点，编号排序，与登记顺序无关。SQ-ORACLE 的验收前置为 sqlite.M1、SQ-CI、SQ-SURFACE，单独通过 SQ-BUILD 不能签收。撤销 SQ-TX 保留 integration.M3 与 harness.M3 的替身结果，撤销实际运行的 F20、F24。
 - 本地 Outbox 使用 item(tenant 主键,v)、intent(tenant,id 联合主键)、guard(ok 非空且 CHECK=1)、audit(tenant,v)，仅 AFTER UPDATE 写 audit。每步独立 BEGIN IMMEDIATE，按 tenant、版本更新后立即写 guard(changes())，再插 intent、清 guard 并提交，任一错误回滚整步。顺序是 A/1/e、A/1/stale、A/2/e、B/1/e、跳过 guard 的 A/1/phantom。第二步 CHECK 拒绝，第三步主键拒绝。两行 audit 为 A/2、B/2，三个意图 A/e、B/e、A/phantom。另以 9007199254740993 的整数及十进制文本转 INTEGER 对照浮点失真。REL14 在 SQL 内注入 30099/30100/30101 毫秒与槽版本 6/7，只有到期前且版本一致可以提交。删除时间条件的变体在等号处产生额外写入。
 
@@ -83,7 +83,7 @@ vectors = python3 eng/ci/vectors.py
 
 ### F27 场景证据混用
 
-以 `python3 eng/ci/schedule.py --scenario E07 --target N --evidence evidence.json` 核对候选清单。JSON 根只含 scenario、target、build、proofs。build 固定 product、plan、design 三个 40 位小写提交号与 input、toolchains 两个 64 位小写摘要。D 不涉及产品，product 固定使用 Plan 提交。proofs 为数组，每项只有 id（例如 F08@R）、lane（所服务的运行列 N）、完整同值 build、status（仅 passed）、evidence（本项原始证据 64 位摘要）。必须与 runs.N 一一对应，禁止重复键。C 的 sourceLane 对应本次运行列。Design 须与锁一致。更换单行工具链、替换列、删项、重复、blocked 或错摘要格式均失败。检查只核对清单一致性，实际验收需同时核对制品、原始报告和提交来源。
+以 `python3 eng/ci/schedule.py --scenario E07 --target N --evidence evidence.json` 核对候选清单。JSON 根只含 scenario、target、build、proofs。build 固定 product、plan、design 三个 40 位小写提交号与 input、toolchains 两个 64 位小写摘要。D 不涉及产品，product 固定使用 Plan 提交。proofs 为数组，每项共有 id（例如 F08@R）、lane（所服务的运行列 N）、完整同值 build、status（仅 passed）、evidence（本项原始证据 64 位摘要）。必须与 runs.N 一一对应，禁止重复键。仅以 @C 结尾的行还必须有 sourceLane 和 sourceEvidence。sourceLane 固定为 N，sourceEvidence 等于同一场景、同一门 @N 记录的 evidence，且与云端证据不同。即使场景比较列 lane 为 M 或 A 也须附相应的 N 记录。负控交换不同门的摘要、重复本地证据、删任一字段均拒绝。受审原件还须有一致的 Worker 构建摘要，文件间语义由实物复核。Design 须与锁一致。更换单行工具链、替换列、删项、重复、blocked 或错摘要格式均失败。检查只核对清单一致性，实际验收需同时核对制品、原始报告和提交来源。
 
 ### DX02 从产品需求到实物证据
 
@@ -122,6 +122,20 @@ Core -> Testing
 
 4. M4 复核版本、每个根的清单、编译诊断和修复输出。本地 SDK 11.0.101、net11.0，76 个单根、20 个双根和 1 个污染对照共 97 次还原，20 个缺包样本均为 CS0234，补包后全部通过。实际产品交付按角色重新执行。普通库关闭隐式项目传递引用并检查编译输入，工具在独立进程安装和调用，生成器按 G16 验证 PrivateAssets，真实 Worker 按 W9 核对裁剪和绑定。混入只应出现在构建期的资产必须在运行前拒绝。
 
+### DX04 · 从空目录复原交接
+
+在锁定的两仓完整提交上运行。日常单仓 CI 只用 Python 夹具，不拉对方的源码。发起交接时另用本地两仓验证实际输入，输出写在项目内的新目录。
+
+```sh
+python3 -B eng/ci/brief.py --design ../Design --all --out ../.kx-research/handoff
+python3 -B eng/ci/brief.py --design ../Design --all --out ../.kx-research/handoff --verify
+```
+
+1. 两轮均应给出相同 Plan、Design、39 个模块。按模块交付的 `--module core` 与全量包的 core 子树逐文件相同。每份只读本模块正文、共享规则、负责的应用场景、直接依赖与独立夹具所需的公开章节。逐项删标题、复制标题、换入另一模块正文、增加未登记文件、用链接代替正文、改动清单和正文再核验，逐个失败。对照 `core` 无项目依赖，F01 的 SEC03 单独交付。`routing` 的 Sqlite 只在成功租约消费者使用。`boot` 收到全项目图以复算六模板。
+2. 将所有 assignments 以 (gate,module) 归并，必须与 acceptance 的每一个参与项双向相等。检查顺序、每个 case 与每一列目标。每个 E 只出现在一份负责人清单内，按 gates 顺序逐一对应驱动，预期缺项必须指明门和运行列。将 F02 的 RS14、F16 的 REL17、F13 的 SEC08 任一删除，或把 F03 的测试切片改成生产直调，前者由清单守卫拒绝，后者必须由真实驱动的调用证据检出。单独撤回 Boot 和 Testing，分别复算 F02/F03/F04/F06/F21 与 F03，不能误伤 PK.Core。
+3. CI 的 `contracts/` 独占六张完整 TSV 和 `policy.txt`。后者是人工评审的独立引用基线，按模块、角色、项目与有序直接依赖读取。拿同一行投影生成预期和被测两份会掩盖归属错误。仅把 Cloudflare.Cache 的归属换成 cloudflare，图仍无环也须拒绝。保留 F10 的 C 而去掉 N 也须失败。E21 另附 F22 的 M、A，管理面独立包仍只引用 Core。
+4. 联合产物按 `artifacts/framework/<产品提交>/<F>/joint/<目标>/<参与模块>/<case>/` 写入，只存脱敏数据。每个 case 保留有序的正常、故障、恢复与干净重建记录。目标为 R、B、C 时，只收集对应的编译、消费或部署事实，禁止把同门所有运行行为机械移植给附加目标。用例名中的点与连字符原样保留。负责人按参与者与用例顺序归档原始证据和联合驱动负对照，计算 SHA-256 作为该次证明的 evidence。F27 使用 Plan 提交作为文档版本。仅有编号和摘要不能替代实测。
+
 ## M4 两仓验收
 
 ```sh
@@ -141,7 +155,7 @@ python3 eng/ci/run.py --event pull_request --base origin/main --head HEAD
 | 1 | [TopologicalSorter.add](https://github.com/python/cpython/blob/ebb6414ec0328e48c08f8d6a5226b24a7cfecbb4/Lib/graphlib.py#L59) | [test_the_node_multiple_times](https://github.com/python/cpython/blob/ebb6414ec0328e48c08f8d6a5226b24a7cfecbb4/Lib/test/test_graphlib.py#L86)、test_add_dependencies_for_same_node_incrementally | framework.catalog 在建图前拒绝重边和隐式新节点，避免拼写错误引入另一项目 | F27，缺失、重名或重复依赖都应退出失败 |
 | 2 | [TopologicalSorter.prepare](https://github.com/python/cpython/blob/ebb6414ec0328e48c08f8d6a5226b24a7cfecbb4/Lib/graphlib.py#L86) / _find_cycle | [test_cycle](https://github.com/python/cpython/blob/ebb6414ec0328e48c08f8d6a5226b24a7cfecbb4/Lib/test/test_graphlib.py#L116) | catalog 校验引用环，schedule.schedule 在验收依赖合并后再做独立拓扑检查 | F27，单一反边使计划无法通过 |
 | 3 | [TopologicalSorter.get_ready](https://github.com/python/cpython/blob/ebb6414ec0328e48c08f8d6a5226b24a7cfecbb4/Lib/graphlib.py#L112) / done | [test_invalid_nodes_in_done](https://github.com/python/cpython/blob/ebb6414ec0328e48c08f8d6a5226b24a7cfecbb4/Lib/test/test_graphlib.py#L158)、test_done | schedule.ready 区分启动和结案，调用方传入的整组已完成节点必须闭合 | F27，独立 core.M4 和越过 SQ-BUILD 的 SQ-ORACLE 均拒绝 |
-| 4 | [TopologicalSorter.static_order](https://github.com/python/cpython/blob/ebb6414ec0328e48c08f8d6a5226b24a7cfecbb4/Lib/graphlib.py#L242) | [test_order_of_insertion_does_not_matter_between_groups](https://github.com/python/cpython/blob/ebb6414ec0328e48c08f8d6a5226b24a7cfecbb4/Lib/test/test_graphlib.py#L213) | framework.impact 按图传播，输出排序，调度以可完成集合分层，允许同层并行 | F27，调换项目表行序不改影响集合与 176 个节点的验收分组 |
+| 4 | [TopologicalSorter.static_order](https://github.com/python/cpython/blob/ebb6414ec0328e48c08f8d6a5226b24a7cfecbb4/Lib/graphlib.py#L242) | [test_order_of_insertion_does_not_matter_between_groups](https://github.com/python/cpython/blob/ebb6414ec0328e48c08f8d6a5226b24a7cfecbb4/Lib/test/test_graphlib.py#L213) | framework.impact 按图传播，输出排序，调度以可完成集合分层，允许同层并行 | F27，调换项目表行序不改影响集合与 320 个节点的验收分组 |
 | 5 | [文档入口 run.py](https://github.com/NeuSharp/Plan/blob/bce311be80cedc2ab23e8f39c0150d00ebfca8ad/eng/ci/run.py#L69) 与 registry.py | [test_routes.py](https://github.com/NeuSharp/Plan/blob/bce311be80cedc2ab23e8f39c0150d00ebfca8ad/eng/ci/tests/test_routes.py#L45)、[test_parallel.py](https://github.com/NeuSharp/Plan/blob/bce311be80cedc2ab23e8f39c0150d00ebfca8ad/eng/ci/tests/test_parallel.py#L17) | changed_paths 保留重命名两端，run_checks 合并命令后并行，验证入口只读最终结论 | F27，任一子检查失败时同伴仍完成，汇总拒绝，修复后清洁重跑成功 |
 | 6 | [TopologicalSorter.static_order](https://github.com/python/cpython/blob/ebb6414ec0328e48c08f8d6a5226b24a7cfecbb4/Lib/graphlib.py#L242) | [test_order_of_insertion_does_not_matter_between_groups](https://github.com/python/cpython/blob/ebb6414ec0328e48c08f8d6a5226b24a7cfecbb4/Lib/test/test_graphlib.py#L213) | 按直接边拓扑求单个项目的验收闭包，撤销只取反向可达节点 | DX03 |
 

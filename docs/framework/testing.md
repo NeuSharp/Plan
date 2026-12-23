@@ -4,7 +4,7 @@
 
 ## M1 契约和可检出的错误
 
-**T09 / T10 / T11 测试切片** 在 SliceCase.cs 冻结 Create、Check、Complete 和只读属性。模板消费者位于 tests/<slice>/Slice.csproj。先写空集、未完成、重复断言、忘记等待清理、未知切片和伪造路径的失败样本，逐项要求非零退出。创建 `tests/Kx.Testing.Tests/SliceOverridesTests.cs` 和 `SliceHostTests.cs`，用手写报告和 SDK 控制台独立验证。Boot 负责模板与命令实现，真实 CLI 的联合验收归 F29。
+**T09 / T10 / T11 测试切片** 在 SliceCase.cs 冻结 Create、Check、Complete、只读属性和 DisposeAsync 的终态规则。M1 只核对签名、手写输入及预期，M2 执行本地实例，M3 执行进程夹具。模板消费者位于 tests/<slice>/Slice.csproj。先写空集、未完成、重复断言、忘记等待清理、未知切片和伪造路径的失败样本，逐项要求非零退出。创建 `tests/Kx.Testing.Tests/SliceOverridesTests.cs` 和 `SliceHostTests.cs`，用手写报告和 SDK 控制台独立验证。Boot 负责模板与命令实现，真实 CLI 的联合验收归 F29。
 
 在 `src/Kx.Testing/` 按类型建立 ManualClock.cs、ScriptedIds.cs、Scenario.cs 和 ScenarioEvents.cs，公开面对应 Design。`tests/Kx.Testing.Tests/` 放以下 T01–T08，`tests/consumers/Kx.Testing.cs` 仅安装该包验证公开入口。额外的宿主驱动和 F 用例归各自模块测试消费者，不进测试包。
 
@@ -16,7 +16,7 @@
 
 ## M2 时序和故障
 
-T09 从空目录分别生成 minimal、web、data、worker、jobs、ai，执行 dotnet kx build 和 dotnet kx test-slice app，再逐个执行模板附带切片。空模板共六次 app 和五次领域切片。另按 Design T09 的领域副本分别验证 MSG18、REL17–REL21、IN23、EX27、AI-15、AI-16 和 HA-15，逐份保留显式包引用、运行键和实际调用数。HA-16 保留独立持久宿主记录。M2 只用冻结声明和夹具验证驱动，候选模板的全套实际执行与变异归 M4 及各领域消费者，缺项不得用空模板成绩代签。核对 Design 的生产链、替换边界和预期调用数。离线切片不能读真实凭据。故意让路由绕过校验、仓储不回滚、消息全批确认、任务重复投递或助手漏 commit，每个变异必须单独失败。领域项目自行持有夹具。
+T09 从空目录分别生成 minimal、web、data、worker、jobs、ai，执行 dotnet kx build 和 dotnet kx test-slice app，再逐个执行模板附带切片。空模板共六次 app 和五次领域切片。另按 Design T09 的领域副本分别验证 MSG18、REL17–REL21、IN23、EX27、AI-15、AI-16 和 HA-15，逐份保留显式包引用、运行键和实际调用数。HA-16 保留独立持久宿主记录。M2 只用冻结声明和夹具验证驱动，候选模板的全套实际执行与变异归 F29 及各领域消费者，缺项不得用空模板成绩代签。核对 Design 的生产链、替换边界和预期调用数。离线切片不能读真实凭据。故意让路由绕过校验、仓储不回滚、消息全批确认、任务重复投递或助手漏 commit，每个变异必须单独失败。领域项目自行持有夹具。
 
 T01/T02 与 Scenario 可并行。T03 ScenarioTests 先放行空计划，再分别验证三种容量。驱动保留每次 ReachAsync 与 WaitForPauseAsync 的任务。对暂停点先注册观察，再启动访问。观察成功后 Resume 一次，重复 Resume 抛 InvalidOperationException。先放开注册屏障，逐个 await 并核对任务，再检查零等待、零注册及 AssertComplete，最后 DisposeAsync。
 
@@ -34,6 +34,8 @@ T01/T02 与 Scenario 可并行。T03 ScenarioTests 先放行空计划，再分�
   T03/T07 共用单个 a#1 Pause 和可取消业务令牌。只拦业务注册发布，观察成功后调用两次 Resume，依次返回和抛 InvalidOperationException。屏障未开时 AssertComplete 仍须报 a#1 未清理。放开后 await 原 ReachAsync 成功，注册与等待归零，AssertComplete 成功。先发布再恢复也应通过。释放先胜时先取得两次 DisposeAsync 结果任务，开屏障后核对业务任务抛 ObjectDisposedException，再等两次释放完成，只核对快照和内部计数，不用已释放对象验收 AssertComplete。
 * 单独只订阅未到达的 a2，随后释放，观察任务抛 ObjectDisposedException，旧快照为空。预取消的 ReachAsync 不能使观察任务成功。按测试超时退出并报告等待点，不把超时记成故障脚本命中。
 
+**T09 / T11**　逐例启动、等待并释放传入的 SliceCase。空返回、吞掉 Check(false) 再尝试完成、只完成另建的替代实例、漏 Complete、重复键和完成后检查全部锁存失败，重复释放均再次观察到失败。检查后完成的正例可重复释放。将流、scope、外层 lease、根、绑定、存储依次记入清理轨迹，逐项注入异常仍完整到最后。双独立源建链接并以链接上下文开域，挂起 scope 释放后只取消父源，释放器须观察取消，再放行、释放链接。提前释放变体必须检出。SDK 11.0.101 双来源探针实测正常顺序可见父取消，提前释放链接时不可见。
+
 **T12**　两目标从仅有 Core、Testing 及 SDK 资产的离线源还原。运行普通消费者得到 p1、剩余 1、墙钟 1005、经过 5。让第二个独立实例从同样输入重新开始。把首项改成 p2 或跳过 Advance，均应非零退出。测试逻辑不依赖测试框架自动发现。
 
 ## M3 隔离、恢复与联测
@@ -43,8 +45,10 @@ T10 以模板 ProjectReference 交替构建生产、ai、app、ai、生产，禁
 ### T10 · 真实替换与误配检出
 
 1. 六种模板初始 `tests/<slice>/overrides.json` 均为 `{"schema":1,"replacements":[]}`。手写两份 Boot v1 报告，根 Kx.Generated.App，profile 为 default。生产选中标准的 `clock`，ai 选中 `testClock` 且原时钟为 overridden。两者都是无键 `Kx.Core/Kx.Core.IClock`，Singleton。使用 Design 的非空清单匹配，另做无替换的空清单对照。前者由绑定实例读取 1000，前进 7 后读 1007，真实时钟零次构造。另开用例重新从 1000 开始。普通 app 不持有此绑定。
-2. 删文件、变更 schema、重复对象键、重复 (service,key)、before 与 after 相同各返回 2。删除一侧、错键、更换 lifetime、加入第二项、换错 id、漏声明一次实际替换各返回 3，启动计数均为零。即使多项有 Primary 也拒绝。单侧无声明专用服务允许，未改动的多项换序允许。过期报告、错根、错 profile 与多份报告均返回 5。逐条核对实际 stderr，不能暴露凭据和私人路径。
-3. 单独令两侧报告内容相同但把测试端工厂改回系统时钟，静态对照通过，实际运行的实例检查失败，返回 4。用例故意在释放前抛异常，再跑新用例，确认前一时钟和命名空间不可达。恢复后从新目录重跑。所有拒绝分支再验证原生产产物没有新增友元。
+2. 删文件、变更 schema、重复对象键、重复 (service,key)、before 与 after 相同各返回 2。删除一侧、错键、更换 lifetime、加入第二项、换错 id、漏声明一次实际替换各返回 3，启动计数均为零。即使多项有 Primary 也拒绝。单侧无声明专用服务允许，输入声明换序但规范化序列不变允许。过期报告、错根、错 profile 与多份报告均返回 5。逐条核对实际 stderr，不能暴露凭据和私人路径。
+3. 保持非空 clock→testClock 清单和两侧各自选中项，仅将 ai 的 testClock 工厂体改成返回系统时钟，重新编译取两份新鲜报告。静态对照仍通过，运行一次，ReferenceEquals(host.Clock,test.Clock) 失败，进程 failed/1，工具返回 4。若改为复制生产选择且保留清单，静态对照即返回 3，零启动。复跑 BT11 的 G15 变异，分别仅靠导出和仅靠有序依赖识别未声明首选变更。用例故意在释放前抛异常，再跑新用例，确认前一时钟和命名空间不可达。恢复后从新目录重跑。所有拒绝分支再验证原生产产物没有新增友元。
+
+4. 按 BT08 手写双入口报告和本地启动计数，web 排除后台 hook、保留请求配置预热与验证，app、生产及 prod 选择分别复核，不能靠未发请求掩盖已启动的后台服务。独立 M3 用 SDK、报告及进程桩，实际 Boot 选择与清理由 F29、领域组合复跑。F03 的 prod 预检、生产请求和同配置切片均取同键源的值 6，旧工厂 0 次，非法输入在业务前失败。
 
 ### T11 · 默认原生宿主与完成记录
 
@@ -65,7 +69,7 @@ dotnet build tests/ai
 dotnet build tests/unauthorized
 ```
 
-* 用真实子进程和手写期望比较完成记录。合法 LF、带普通日志的 CRLF、断言失败、清理失败依次返回 0、0、4、4。把末行换为错误切片、删末换行、重复、在后面输出空行、加入非法字节或裸 CR、把 passed 与 1 或 failed 与 0 组合，逐项返回 3。另模拟无记录且原码 137、无记录且被信号终止、先输出成功再异常退出，全部返回 3。以显式取消覆盖成功和失败两例均返回 130。对照 `SliceCase.Complete()` 后 DisposeAsync 抛错，退出前末行只能是 failed。T11 保留完整 stderr 的受控夹具、实际原码和工具映射。
+* 用真实子进程和手写期望比较完成记录。合法 LF、带普通日志的 CRLF、断言失败、清理失败依次返回 0、0、4、4。把末行换为错误切片、删末换行、重复、在后面输出空行、加入非法字节或裸 CR、把 passed 与 1 或 failed 与 0 组合，逐项返回 3。另模拟无记录且原码 137、无记录且被信号终止、先输出成功再异常退出，全部返回 3。以显式取消覆盖成功和失败两例均返回 130。在成功项中混入正常空返回、吞掉断言错误、吞掉失败释放再返回三种各一项，或让 Complete 后的业务资源 DisposeAsync 抛错，全部要求 failed/1、映射 4。让最后清理停在屏障，不得提前写完成行，放行后退出前末行只能是 failed。T11 保留完整 stderr 的受控夹具、实际原码和工具映射。
 * 升级旧模板时一并更新程序集名、友元、完成记录和 overrides.json。只在新生成目录或专用副本重建 obj、bin 和各变体锁，核对生产引用与用户源码保留。回退使用同一版本的完整工具和模板，证据按版本分开。
 
 **本地复验 · 2026-12-24**　macOS 27.2.1 arm64，SDK 11.0.101，运行库 11.0.1。核对前一日两次旧切片启动记录，AppleSystemPolicy 在相同时间明确拒绝普通可执行文件 `Shop.Tests.app`。用原始两项目夹具重新编译，同一 SDK 与默认 UseAppHost=true，`Shop.Tests.ai` 正常，旧 app 退出 137，stdout 为空，系统日志同时拒绝该路径。仅把测试程序集名和相应友元改为 Runner 结尾后，两者均退出 0，输出 scripted-model 与 offline。四份产物均通过 `codesign --verify --strict`。本次故障由普通宿主命名与 macOS 特殊后缀冲突触发，另见 [SDK 同类报告](https://github.com/dotnet/sdk/issues/45541)。保留默认宿主，无须修改系统策略。其他平台不能要求旧名也必须返回 137，统一以构建守卫拒绝错误名称。
@@ -80,7 +84,7 @@ dotnet build tests/unauthorized
 
 在 `tests/framework/F25/CrashDriver` 由父进程创建新的数据库文件和两个单向管道。子进程先提交 fixture=1，下一事务写 fixture=2。分别在 COMMIT 前和确认提交后发出仅含试验编号与切点的信号并阻塞读取放行令牌。父进程收到信号后终止子进程、等退出，再以新进程打开同一文件，期望读到 1、2；两组各自另开独立文件应无该记录。未收到精确切点、子进程自行成功退出或第二进程复用了连接均判实验无效。重复 10 轮，每轮清理数据库、日志、管道和进程。此处用测试消费者直连 SQLite，不依赖 Kx.Execution 或 Kx.Sqlite。对应工作进程及真实云端按目标单列，只有能确认切断和隔离的目标可通过。T06 对 F27 只检验文档事件记录格式，不能使其等待产品包。
 
-**T12**　测试项目加 PrivateAssets=all 后，检查运行目录仍有 Testing 供其自身使用。故意让生产工程也直接私有引用 Testing，再令测试副本通过辅助项目间接带入，两者均须被生产图检查拦截。删除测试项目后还原生产，核对其包、发布目录和运行结果。F29 只补验有 Boot 的默认 app 切片，T09 领域扩展按各自门验证。
+**T12**　测试项目加 PrivateAssets=all 后，检查运行目录仍有 Testing 供其自身使用。故意让 PriceBook 直接私有引用 Testing，必须拒绝。撤回后用 Helper 私有引用 Testing，仅 PriceBook.Tests→Helper 时生产检查通过。把引用移至 PriceBook→Helper→Testing 后即使 PrivateAssets 截断传递也必须拒绝，撤回恢复。删除测试项目后还原生产，核对其包、发布目录和运行结果。F29 只补验有 Boot 的默认 app 切片，T09 领域扩展按各自门验证。
 
 ## M4 独立消费和性能
 

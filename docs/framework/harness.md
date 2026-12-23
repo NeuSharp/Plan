@@ -8,7 +8,7 @@ python3 eng/ci/schedule.py --module harness
 
 ## M1 · 状态机契约与反例
 
-**HA-15 / HA-16 对话消费者** 主包冻结 Assistant、Turn 和 Assistant.CommittedTurn。桥另冻 DurableAssistant、IRunRegistry、Registration。空项目以 [KxAgent("cart",1)] 暴露 cart 和 subtotal，固定 run 键 ID 源、脚本计数和独立 store。保留未调用清单和客户端实际可见的消息。
+**HA-15 / HA-16 对话消费者** 主包冻结 Assistant、Turn 和 Assistant.CommittedTurn。桥另冻 DurableAssistant、IRunRegistry、Registration。空项目手写定义表，另备 [KxAgent("cart",1)] 声明以供 M2 对照，暴露 cart 和 subtotal，固定 run 键 ID 源、脚本计数和独立 store。保留未调用清单和客户端实际可见的消息。
 
 * 固定 `src/Kx.Harness/Contracts.cs`、`tests/Kx.Harness.Tests/Fixtures/` 和 `tests/consumers/Kx.Harness.cs`。主包只依赖 Core、AI、Streaming。先以静态假 Driver 保存每轮的输入、预期 Intent、Event、Snapshot 和未调用名单。首个脚本为用户输入 → prepare → model(Calls) → tool(sum) → prepare → model(Completed) → commit，断言每次只产生一个意图，接受 commit 前不得交付最终结果。
 * HA-01 租户 A/B、主体 a/b、Agent x/y、Session=s 交错写入，八个分区各自只有自己的消息。无身份、过期授权、只换租户或主体的恢复、从另一个 RunId 接续 cursor 都拒绝且无读取泄漏。版本 2 不得解释为 1，旧版本仍有匹配处理器时走旧定义。
@@ -16,11 +16,11 @@ python3 eng/ci/schedule.py --module harness
 
 ### HA-18 · 三份可独立交付的程序集
 
-- M1 主包在 AgentWire.cs 加 ReadTool 与 ToolBinding，不泄露 AI 类型给后两个桥。持久桥签名固定 IntentGuard、CheckedEffect、IRunGrants 与 RunGrant。`src/Kx.Harness.Approvals/` 单独建同名项目，显式引用 Harness、Harness.Execution、Execution、Reliability、Core 和 Messaging。`tests/Kx.Harness.Approvals.Tests/` 与 `tests/consumers/Kx.Harness.Approvals.cs` 只读这些公开契约。冻结 ApprovalBridge、IApprovalAccess、Decision，不引模型 SDK。所有项目均打开 DisableTransitiveProjectReferences。
-- M2 持久组实现 IntentGuard.cs，按 E05 双读和复验身份。CheckAsync 在 NeedsReview 必须拒绝，VerifyReceiptAsync 在 Waiting 也必须拒绝，后者成功不能拿到执行上下文。普通运行无批准时仍经 Guard。审批组并行用固定作业、对象桩与时钟实现 ApprovalBridge.cs、ApprovalWire.cs、ApprovalSweep.cs、ApprovalVerifier.cs。逐个调用表驱动 SendAsync、DecideAsync、ReconcileReceiptAsync、SweepAsync 与 VerifyAllAsync。未安装审批包时 HA-16、HA-17 正常，部署含需审批工具、缺失规则或仍有 Pending、Allowed 的旧版本必须拒绝。检查普通执行包无引用审批桥。卸载前按原版本结清审批与信号，保留核对证据。
+- M1 主包在 AgentWire.cs 加 ReadTool 与 ToolBinding，冻结 IntentValidator、Validate 与 ValidateResult，不泄露 AI 类型给后两个桥。持久桥签名固定 IntentGuard、CheckedEffect、IRunGrants 与 RunGrant。`src/Kx.Harness.Approvals/` 单独建同名项目，显式引用 Harness、Harness.Execution、Execution、Reliability、Core 和 Messaging。`tests/Kx.Harness.Approvals.Tests/` 与 `tests/consumers/Kx.Harness.Approvals.cs` 只读这些公开契约。冻结 ApprovalBridge、IApprovalAccess、Decision、PendingAction、PendingPage 和 ListPendingAsync，不引模型 SDK。所有项目均打开 DisableTransitiveProjectReferences。
+- M2 主包以手写表真实运行 IntentValidator。M3 持久组实现 IntentGuard.cs，按 E05 双读和复验身份。CheckAsync 在 NeedsReview 必须拒绝，VerifyReceiptAsync 在 Waiting 也必须拒绝，后者成功不能拿到执行上下文。普通运行无批准时仍经 Guard。审批组并行用固定作业、对象桩与时钟实现 ApprovalBridge.cs、ApprovalWire.cs、ApprovalSweep.cs、ApprovalVerifier.cs。逐个调用表驱动 SendAsync、ListPendingAsync、DecideAsync、ReconcileReceiptAsync、SweepAsync 与 VerifyAllAsync。未安装审批包时 HA-16、HA-17 正常，部署含需审批工具、缺失规则或仍有 Pending、Allowed 的旧版本必须拒绝。检查普通执行包无引用审批桥。卸载前按原版本结清审批与信号，保留核对证据。
 - 迁移保留 HA-04、HA-06、HA-08 的纯状态机和普通恢复在原工程。上述用例的审批部分、HA-10 的 Pending 落盘、HA-12、HA-13 和 HA-14 的审批子键恢复全部转入审批套件。HA-10 的原始 checkpoint 授权复验在持久组单独运行。HA-07 仍用普通工具验证订阅断线不取消。禁止新增 Execution 等待状态、改变原快照或复用审批人为业务主体。
-- M3 的 F24 以本地目录验证，F38 用 MC01 至 MC05 的真实 SDK 加进程内服务替换目录。只在组合夹具引用 Kx.AI.Mcp。两路都以 sum(2,3) 冻结原键，批准一次，重放历史与同版本重复批准，Pending、approved、signal 各唯一且工具物理执行仅一次。第二次命令改为拒绝、换版本或换身份，不得再次执行。另建新运行，在批准后派发前撤掉原主体委托，工具 0 次。保持授权但把远端第二页换成同名异构定义，工具仍 0 次。脚本返回 input_required 时绝无自动批准或续调。已发送工具后丢确认，再创建新桥并扫描，只有原键进入核对，绝不再发。将“按原记录绑定”变异为“从审批人请求中重新构造工具载荷”，必须在字节或调用次数上检出。
-- M4 分别归档本地、普通持久、审批、审批加 MCP 四份发布物。普通前两者不能含审批桥、审批扫描器或 MCP。第三份无 MCP 即可恢复审批。第四份依 F38 只认实际支持组合，禁止拿 F24 的本地工具结果为远端能力背书。
+- M3 先以本地目录和受控端口验证，F24 另跑持久组合。待本域与 MCP 的 M3 完成，F38 用 MC01 至 MC05 的真实 SDK 加进程内服务替换目录。只在组合夹具引用 Kx.AI.Mcp。两路都以 sum(2,3) 冻结原键，批准一次，重放历史与同版本重复批准，Pending、approved、signal 各唯一且工具物理执行仅一次。第二次命令改为拒绝、换版本或换身份，不得再次执行。另建新运行，在批准后派发前撤掉原主体委托，工具 0 次。保持授权但把远端第二页换成同名异构定义，工具仍 0 次。脚本返回 input_required 时绝无自动批准或续调。已发送工具后丢确认，再创建新桥并扫描，只有原键进入核对，绝不再发。将“按原记录绑定”变异为“从审批人请求中重新构造工具载荷”，必须在字节或调用次数上检出。
+- M4 分别归档本地、普通持久、审批三份发布物。联合门另存审批加 MCP 发布物。普通前两者不能含审批桥、审批扫描器或 MCP。第三份无 MCP 即可恢复审批。第四份依 F38 只认实际支持组合，禁止拿 F24 的本地工具结果为远端能力背书。
 
 ## M2 · 主包独立推进
 
@@ -57,7 +57,7 @@ Assistant.cs 实现 HA-15。首问 s7、修订 0、预算 (2,1,0,2048,2000) 返�
 ### HA-09 · 状态接续和用量联合回放
 
 1. 在 `tests/Kx.Harness.Tests/SessionPolicyTests.cs` 令未压缩首轮顺序为 System、历史 User/Assistant、参考 User、当前 User。策略每条 10，Window=50，MaxOutput=10，availableTokens=40。删参考后仍需 50，整轮历史也删，最终上界 20。随后工具回复后重新 prepare 必须保留当前 User、Assistant(Call)、Tool(Result) 与 System，已删消息不得重新出现，预算不足时模型调用数不增加。
-2. 在 `AgentMachineTests.cs` 首轮 prepare.1 获未知回执，事件 2 为 Suspended 并保留 .1。以原成功回执恢复，事件 3 为 ModelPending，Intent 和 Request 同为 .2。连续两次恢复同键第二次得 harness.stale。初始 Tokens=100，上界 60，MaxOutput=20，实测 (50,null,4)，剩 30；Input 总量包含缓存，不得再扣 4。派发时刻 1000，回执落地后停止，时刻 2000 再消费。持久路径以 CompleteAtAsync 禁用实时写入。外部 CreateObservations 投影输出 null、输入 46、命中 4，三条 AtUnixMs 均为 1000。输入落库后确认位写入前中断，恢复跳过已确认输出，输入 Duplicate，仅命中新写。若实测 61+10 仍保留实际观测且没有后继调用。
+2. 在 `AgentMachineTests.cs` 首轮 prepare.1 获未知回执，事件 2 为 Suspended 并保留 .1。以原成功回执恢复，事件 3 为 ModelPending，Intent 和 Request 同为 .2。连续两次恢复同键第二次得 harness.stale。初始 Tokens=100，上界 60，MaxOutput=20，实测 (50,null,4)，剩 30；Input 总量包含缓存，不得再扣 4。派发时刻 1000，回执落地后停止，时刻 2000 再消费。持久路径以 CompleteAtAsync 禁用实时写入。外部 CreateObservations 投影输出 null、输入 46、命中 4，三条 AtUnixMs 均为 1000。输入落库后确认位写入前中断，恢复跳过已确认输出，输入 Duplicate，仅命中新写。M3 到本地投影和确认位桩为止。E17 另用 F21、F22、F23 的真实导出与计量路径使导出同时失败，按原键统计 output、input、cached 写尝试 1、2、1，模型仍 1 次，已确认三项再消费写入增量为零。若实测 61+10 仍保留实际观测且没有后继调用。
 3. 在 `tests/Kx.Harness.Execution.Tests/RecoveryTests.cs` 分别强停于子帧压入后、弹出前和父提交后。父历史 1 次读取、子历史 0 次，子文本只能写入匹配的父槽，深度 1→0→1，调用数减一。两轮提交分别返回 6、7，按第一轮 RunId 恢复只得到修订 6 的答复。以修订 7 伪造第一轮确认不得发布 Completed。重复保存同一大回执取得同一 ID。把角色 result 换为 intent 重新引用时类型校验失败。cursor 恰等水位无输出，前导零报 harness.cursor。
 4. LocalAgent 并发重入报 harness.busy。工具派发中取消后 LastState 保留 ToolPending，调用者改写返回数组不影响二次读取。确认未发后 Apply(harness.cancelled) 进入 Cancelled；无法证明未发则不得走该分支。审批扫描分别注入 ready、leased、needs_review、Accepted 无结果和最终回执，仅最后一种推进，原模型和工具均无新增请求。
 
@@ -65,14 +65,18 @@ Assistant.cs 实现 HA-15。首问 s7、修订 0、预算 (2,1,0,2048,2000) 返�
 
 在 `tests/Kx.Harness.Approvals.Tests/ApprovalBindingTests.cs` 组装受信分区、可撤销委托源、IJobAccess、强读作业库、对象存储与批准外层 Sink。固定 E05 的 RunId 末位 1，Agent a/v7，Job 协议 v1，原键为该运行的第 3 个意图。按 [AI-03](ai.md) 的 schema 构造 callId=c1、Name=sum，参数 `{"X":2,"Y":3}`，返回 Result.Value 必须为 `{"Total":5}`。E05 使用会记录一次不可重复效果的远端测试工具，固定 ToolMode.Uncertain，批准后实际工具不复用键。另以 Pure 版本只作无外部效果的本地对照，两个注册清单分开。先执行一次小状态与内联意图，再用上一轮的 32768 个 ASCII 字母 h 的历史文本和 32768 个 ASCII 字母 d 的 Tool.Description 使检查点与意图各自转为引用。使用手写目录，模型为受控本地测试适配器，Window=65536、Tokens=65536、MaxOutput=128、该适配器给出的每次输入上界固定 48000、实际 12000，输出 32。其余 7 行成功轨迹使用短样本的独立预算。两次使用独立夹具。逐次记录不含正文的调用顺序和计数。
 
-1. 分区定位 → Resolve → send 授权 → Get → ReadCheckpoint → 展开 state → 比对 pending → 展开 intent → 再读 Revision → Pending CAS。内联对象读取 0 次，双引用各读取 1 次，审批记录固定 v7，未批准工具 0 次。运行请求截止 4000，原授权 3000，Start 和快照均为 3000，审批截止 2000，当前时钟 1000，短 Tick 截止 1001。新建 Pending 的 ApprovalDeadlineUnixMs 与 DueUnixMs 都是 2000，时刻 1100 用新上下文仍可批准，合法派发只返回一次 5。重启后将授权缩短到 1500，1500 派发应为 0 次，不能等待 30 秒复查后再判断。
+1. 分区定位 → Resolve → send 授权 → ReadStatus → ReadCheckpoint → 展开 state → 比对 pending → 展开 intent → 再读 Revision → Pending CAS。内联对象读取 0 次，双引用各读取 1 次，审批记录固定 v7，未批准工具 0 次。运行请求截止 4000，原授权 3000，Start 和快照均为 3000，审批截止 2000，当前时钟 1000，短 Tick 截止 1001。新建 Pending 的 ApprovalDeadlineUnixMs 与 DueUnixMs 都是 2000，时刻 1100 用新上下文仍可批准，合法派发只返回一次 5。重启后将授权缩短到 1500，1500 派发应为 0 次，不能等待 30 秒复查后再判断。
 2. 依次更换分区、主体、RunId 末位为 2、撤销委托、把序号改为 03，均无检查点或对象读取，无新增审批。给权限正确的任务依次返回 null 检查点、schema=2、错误定义 v1、错误 pending 键、目标或 ReusableKey，均不读取 intent。替换意图引用为其他主体对象、篡改 sum(2,7)、把剩余截止改为 4000 或只改审批记录截止，不得获得更长权限，工具 0 次。
-3. 两次 Get 之间提交取消、替换 Revision 或暂停，旧快照不可触发审批。另在 approved 派发前撤权，禁止用旧批准继续执行。短 Tick 在读取中超时，原键下一次核对仍受绝对截止 2000 限制。把扫描 Due 改为 31999 但保留批准有效期 2000，于 2000 派发仍拒绝。短窗只断言拒绝及物理调用数。已发未确认的恢复另起一组，使用 HA-12 的 90000/120000 毫秒窗口。1100 批准，重复唤醒和审批只核对原键，31100 恢复扫描，授权仍有效，确认原结果 5 后仅推进一步。
+3. 两次 ReadStatus 之间提交取消、替换 Revision 或暂停，旧快照不可触发审批。另在 approved 派发前撤权，禁止用旧批准继续执行。短 Tick 在读取中超时，原键下一次核对仍受绝对截止 2000 限制。把扫描 Due 改为 31999 但保留批准有效期 2000，于 2000 派发仍拒绝。短窗只断言拒绝及物理调用数。已发未确认的恢复另起一组，使用 HA-12 的 90000/120000 毫秒窗口。1100 批准，重复唤醒和审批只核对原键，31100 恢复扫描，授权仍有效，确认原结果 5 后仅推进一步。
+
+4. 根 a/v7 和子 b/v7 都有 sum，前者免审、后者需审。在 b 的槽停机重启，只能得 FrameAgent=b、Pending 一项、inner 零次。依次改子 schema、父当前槽或子 index，均报 harness.snapshot。只将批准后的 Cancel 提交提前至首次 ReadStatus 之前，两读即使同版也不得发送，最终按 HA-13 走 Cancelled。
+5. HA-18 从零作业信息、仅审批人身份打开 ListPendingAsync。第一页候选只有 Allowed，limit=1，Items 为空且 Next 非空。续页读到未到期 sum 一条，按返回键和版本批准两次，只有一条 approved。未获 list 授权零读，只有 list 无 decide 零写，换租户读不到原条目。并发过期后旧页不得批准。F38 用相同读法换入远端目录，原定义批准只发一次，换 schema 零次。
+6. 把 sum 的成功结果加入长字符串使封装超过 32768 字节。Accepted 指向另一运行同名同槽的对象、原运行错角色对象、错 Id 的结果、harness.unknown 分别只保留 Allowed 并报警，signal 零条。独立正确对照展开原引用一次、Settled 保存原封装、唯一 signal。核验者撤权时对象零读，取消后已发结果仍需受权核验。
 
 ### F24 · 审批与定义恢复断点
 
 - HA-11 `SnapshotCodecTests.cs` 用末节短样本，另设 Tokens=110、首次实测 30+5，其余不变。两库事件 3 都剩 75，逐库对照连续运行与此处冷启动。工具各一次，事件 4 的 prepare.4 使用 availableTokens=75、后继键 .5。首项原 Start 分别为 100、110，逐库冷热 Intent.Payload 逐字节一致。删根 initialLimit、子帧改非 null、余量大于原值均报 harness.snapshot。
-- HA-12 `ApprovalRecoveryTests.cs` 原键 k 不可重放，1000 领取，审批截止 90000，运行及授权截止 120000。Pending 提交后、原 Relay 确认前断电，31000 到期并轮询为 NeedsReview。32000 ReconcileReceiptAsync 后 Job Waiting，事件仍为 3，Pending 一条，工具和信号均 0。33000 重新验权批准，工具返回 5，仅一次 Signal(k) 推进事件 4。删首次 Operation、换原封装、伪造单次证明均保持待核。
+- HA-12 `ApprovalRecoveryTests.cs` 原键 k 不可重放，1000 领取，审批截止 90000，运行及授权截止 120000。Pending 提交后、原 Relay 确认前断电，31000 到期并轮询为 NeedsReview。32000 ReconcileReceiptAsync 后 Job Waiting，事件仍为 3，Pending 一条，工具和信号均 0。33000 重新验权批准，工具返回 5，仅一次 Signal(k) 推进事件 4。删首次 Operation、换原封装、伪造单次证明均保持待核。另组在原租约内 2000 并发拒绝，signal 已入列但首次预检不领取，attempt=fence=0。31000 原键转待核，32000 核清原键，分别在 Resolve 前后断电。重启补到 Accepted/null 且 Waiting 后只交付一次拒绝，原等待键进入失败，工具 0 次。
 - HA-13 同夹具批准后令 approved.k 永久 NotSubmitted(harness.denied)，在 Allowed 到期后重启并双扫描。工具 0 次，仅一个 signal.k，Settled 的 Due=null，未取消 Job 为 Failed/harness.denied，另加取消的分支仅 Cancelled。换成 SubmittedUnknown 后无 Signal，仍保留 Allowed，只有覆盖全部尝试的未发证明 Resolve 为 Dead 后才走相同收尾。让批准在 89999 预读、90000 存储判钟，应 Expired，零批准子意图。
 - HA-14 `RecoveryTests.cs` 并排运行 a/v1、a/v2，共用 harness.run/1、advance、Schema=1。旧版在 prepare 回复已 Signal 后仅卸载 a/v1。旧 Job Paused/execution.incompatible，模型 0 次、Attempt 抵回、输入和 Prior 原字节不变，v2 照常推进。恢复原定义并 Resume，仅签发一次 .2。换成工具回执已确认的断点则只签发 .4，工具累计一次。仅篡改根版本使其与登记不符报 harness.snapshot，不走暂停。再将授权、运行截止均设为 600000，时钟从 1000 开始。让 v1、v2 共用 harness.model，v1 的 .2 已入列尚未领取时卸下 v1。间隔 30000 连续 Pump 八轮，v1 保持 Paused，原键 attempt=fence=0，无模型调用，v2 正常发送。恢复原版本、Resume、到达下个 due 后 .2 仅发送一次。按 HA-04 的 M3 替身与 F24 实库分别复验。
 
@@ -83,11 +87,13 @@ Assistant.cs 实现 HA-15。首问 s7、修订 0、预算 (2,1,0,2048,2000) 返�
 
 **本地签名验证。** 2026-12-24 用 SDK 11.0.101 的 Roslyn 和 net11.0 引用程序集，手写与公开记录同形的 EffectReply 及独立 SubmissionState 引用桩。只引 Core 和 Reliability 的消费者读取 `reply.State == default` 报 CS0012。直接增加 Messaging 后编译通过，因此审批桥显式声明此边。实验只覆盖签名可见性。
 
+**2026-12-24 本地 SQLite 对照。** 在测试表里按 (Due,Id) 查一条候选，跳过 Allowed 后以末项续页得到 Pending。用同一版本先拒绝再批准，后者更新零行。将 signal 领取限制为原键已 Accepted 且回复为空，在 leased、待核、已确认、再次处理时更新行数分别为 0、0、1、0。仅验证独立查询和条件更新，未运行 Relay 或实际作业。
+
 ## M4 · 验收
 
 本地助手由 ai 切片跑 HA-15，持久宿主另组装 jobs 和 ai 所需端口跑 HA-16。记录从空项目到首答、停机恢复和重放的调用数。桥缺失时绝不把本地助手标记为可恢复。
 
-归档 HA-01..17、F24 的提交/发送/确认轨迹、旧版快照回读、公开 API 和两个 NuGet 单独消费结果。核查主包不带 Execution、Reliability、HTTP、SignalR、供应商 SDK 或真实密钥。NativeAOT、当前 NetWasm（N） 各自重放短循环、16 次决策、32 个工具、3 层子任务和 1 MiB 临界输入。记录峰值、字节量、模型与工具次数、每步互操作和冷恢复时延。离线假模型仅证明编排，真实服务幂等、宿主唤醒和资源消耗另存独立证据。
+归档 HA-01..18、F24 的提交/发送/确认轨迹、旧版快照回读、公开 API 和三份 NuGet 单独消费结果。核查主包不带 Execution、Reliability、HTTP、SignalR、供应商 SDK 或真实密钥。NativeAOT、当前 NetWasm（N） 各自重放短循环、16 次决策、32 个工具、3 层子任务和 1 MiB 临界输入。记录峰值、字节量、模型与工具次数、每步互操作和冷恢复时延。离线假模型仅证明编排，真实服务幂等、宿主唤醒和资源消耗另存独立证据。
 
 ## 上游行为与实施映射
 

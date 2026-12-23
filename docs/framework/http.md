@@ -65,16 +65,18 @@ print(wire.hex())
 
 ### H-Orders · 空白 Web 项目的第一对端点
 
-1. M1 在 `tests/web/Slice.csproj` 从 `dotnet kx new Shop --starter web` 生成的单独消费项目运行 `dotnet kx test-slice web`。按 Design 放入 OrdersController、OrderDraft 与 IOrders 桩。保留 App.StartAsync、真实策略表、Router 和生成器，替换业务存储及宿主输出。先仅 GET，再加入 POST，业务方法里手写绑定、服务解析、编码和 Start 均为 0 处。新加静态同形 GET 必须 KXHTTP001，漏占位符、错媒体、重复 operation 分别 KXHTTP004/005/006。只编译旧静态样例仍可无参 Create。
+1. M1 冻结声明及手工预期，M2 以本地签名夹具编译。H-Orders 联合应用在 `tests/web/Slice.csproj` 从 `dotnet kx new Shop --starter web` 生成的单独消费项目运行 `dotnet kx test-slice web`。按 Design 放入 OrdersController、OrderDraft 与 IOrders 桩。保留 App.StartAsync、真实策略表、Router 和生成器，替换业务存储及宿主输出。先仅 GET，再加入 POST，业务方法里手写绑定、服务解析、编码和 Start 均为 0 处。新加静态同形 GET 必须 KXHTTP001，漏占位符、错媒体、重复 operation 分别 KXHTTP004/005/006。只编译旧静态样例仍可无参 Create。
 2. M2 在 Features/Http 的 ControllerReader、ArgumentBinder、ResultEmitter 共享现有 Routes 单元。请求 `GET /orders/7?term=%E6%9C%88%2B%20x` 得 long 7 与字符串“月+ x”。缺 term 为 null，空 term 为 ""，再加第二个 term 返回 400。另用 FromHeader 和 FromQuery 映射单头、重复数组，缺省值、重复头、大小写和路径 ID 不可被正文覆盖分别断言。POST 缺 Content-Type、Accept 拒绝、空 JSON、J-Orders 的空白 Note 依次 415、406、400、400，只有最后一个带 /Note 和 blank，服务构造始终 0。有效正文提交一次，204、零 Write。HttpResult 201 仅交付有效 Location，注入换行改为安全 500。
-3. M3 在 ControllerSliceTests 按序记录准入、Enter A/B、开域、绑定、验证、解析、调用、编码、关域、写、Leave B/A 和 Finish。B 抛 http.throttled 仅退出 A，429、零开域。撤权时零 Enter。并发租户分别种入请求门面，用 Design 的 SubmitChecks 回调核对检查器和业务构造器取得同一门面，scope 与门面不可串用，取消一次只影响一个请求。加入同键 Scoped 检查后，旧无委托建表调用须编译失败，显式传三参回调后恢复。断流、HEAD 复跑 H-Head、H-Commit，隐式 SSE HEAD 零过滤器。强行让过滤器两次触发业务必须被调用计数检出。
+3. M3 在 ControllerSliceTests 按序记录准入、Enter A/B、开域、绑定、验证、解析、调用、编码、关域、写、Leave B/A 和 Finish。B 抛 http.throttled 仅退出 A，429、零开域。撤权时零 Enter。并发租户分别种入请求门面，用 App 工厂的 ValidateHttp_N 回调核对检查器和业务构造器取得同一门面，scope 与门面不可串用，取消一次只影响一个请求。加入同键 Scoped 检查后，旧无委托 HttpRoutes.Create 调用须编译失败，切回 App.CreateHttpRoutes 自动传三参回调后恢复。断流、HEAD 复跑 H-Head、H-Commit，隐式 SSE HEAD 零过滤器。强行让过滤器两次触发业务必须被调用计数检出。
 4. M4 对比 HttpRoutes.OpenApiJson 的路径、默认值、参数位置、必需性、204 和错误媒体。旧 handler 与新控制器用同一请求分两次建表比较，逐操作切换。发布门槛是结果、权限、清理和文档均相符，失败恢复旧表，禁止双挂和写请求双跑。独立执行 F04、F07、F12 的原有断言。
+
+H-Orders 单包装配 `public sealed record Echo(long Id);` 的 POST 回显。输入与输出字面金标均为 `{"Id":"9007199254740993"}`，25 字节，无 LF。改成 JSON 数字、前导零字符串、转义重名或未知子树重名，均 400、零调用。驱动金标登记到 KXHTTP006，保留 003 旧上限须使错媒体诊断清单校验失败。另给两个声明次序相反的 OrderDraft 操作各接不同的计数检查器，交换声明后 App 工厂仍按实际 Operation 命中一次，空白 Note 得 /Note、blank，零控制器实例。
 
 ### H-Product 回执下载的产品验收
 
 1. M1 在 `tests/Kx.Http.Tests/FileResponseTests.cs` 构造 `GET /orders/42/receipt` 和相同路径的 HEAD 回退。源固定 [0,1,2,3]、标签 v1，以计数器分别记录准入、查元数据、打开区间、Start、Write、关闭。先用字面预期，不能用被测解析器生成期望。未授权时除了准入其余业务次数均为 0。
 2. M2 在 `src/Kx.Http/HttpFiles.cs` 实现条件顺序、范围裁剪、单读和末片保留。`Range: bytes=1-2` 加 `If-Range: "v1"` 返回 206、bytes 1-2/4、长度 2、[1,2]，只开 (1,2)。改为 `bytes=3-` 或 `bytes=-1` 都返回 [3]。`bytes=4-` 返回 416、bytes */4。`If-None-Match: W/"v1"` 返回 304，未命中的 If-Match 为 412，HEAD 带 Range 为 200 和长度 4。后四组打开次数 0。过期 If-Range 与越界 Range 同时出现必须返回 200 和完整四字节，交换判断次序的反例将误得 416。补测带逗号的标签、空对象、多段及超大数字，确保没有溢出或重复开源。
-3. M3 用先返回一字节再短读的源验证已提交时仅 Abort 一次。一次交齐四字节后再多给一字节，首片已是末片，未提交，返回 500。查元数据后立即覆盖，open 返回 null 得 409，零旧版正文。另做浏览器真实 GET、HEAD、304、206 和客户端取消。M4 在 web 切片用静态映射消费；选装对象存储的独立应用才连 [P10](providers.md)。N 的传输适配器若不能保证原始长度、禁止变换和版本条件，则停用此路由，普通查询保持可用。
+3. M3 用先返回一字节再短读的源验证已提交时仅 Abort 一次。一次交齐四字节后再多给一字节，首片已是末片，未提交，返回 500。查元数据后立即覆盖，open 返回 null，Router 只 Start(409) 和 Finish 各一次，严格解析完整 application/problem+json，status=409、code=http.conflict、title=Conflict，文件字节 0，旧版头 0。空体、混入任一文件字节或补发第二响应都失败。M4 单包用静态映射消费。E16 另做浏览器真实 GET、HEAD、304、206 和客户端取消；选装对象存储的独立应用才连 [P10](providers.md)。N 的传输适配器若不能保证原始长度、禁止变换和版本条件，则停用此路由，普通查询保持可用。
 
 **2026-12-24 上游实验。** 使用末表最后一行固定提交的原始文件，GraalVM JDK 25.0.5.1、Spring Framework 7.1.1 的 core、beans、web、messaging，JUnit Console 6.0.3、Mockito 5.23.0 和 AssertJ 3.27.7。以 `javac -parameters` 编译并将输出目录置于依赖之前，加载 mockito-core javaagent 后直接选择对应测试类。文件为 HttpRange.java 与 HttpRangeTests.java，原始测试 25/25 通过。对照包含旧 If-Range 先于非法范围的分支。Spring 另支持日期与多段，Kx 选择忽略这些条件下的分段读取。无跳过或失败。此实验未加载产品程序集。
 
@@ -82,8 +84,8 @@ print(wire.hex())
 
 ### H-Isolation · 普通端点、下载、SSE 与 Worker 四种消费
 
-1. M1 在 `tests/Kx.Http.Tests/IsolationTests.cs` 以单包注册 GET /orders/{id} 和手写准入。允许 id=7，拒绝 8，分别断言一次处理与零次处理。按上游 getHandlerBestMatch 核对字面路由优先级。额外用只读内存提供同版本文件，Range=bytes=1-2 得 206 与两个字节，源释放一次。全程无 Providers、Streaming、Security、ASP.NET 和 Cloudflare 引用。
-2. M2 在 `Features/Http/` 增量夹具只放普通控制器与无标记 DTO。把单值改为 BCL 的 IAsyncEnumerable，在缺 Http.Sse 时只报 KXGEN002。再装 Http.Sse，Routes 恢复，触发 H-Bytes 与 H-Commit。把流声明为非 GET 单独验 KXHTTP005。恢复普通方法后移除 SSE 包，原始路由与 schema 快照相同。
+1. M1 在 `tests/Kx.Http.Tests/IsolationTests.cs` 冻结预期，M2 以主包注册 GET /orders/{id} 和手写准入。允许 id=7，拒绝 8，分别断言一次处理与零次处理。按上游 getHandlerBestMatch 核对字面路由优先级。额外用只读内存提供同版本文件，Range=bytes=1-2 得 206 与两个字节，源释放一次。全程无 Providers、Streaming、Security、ASP.NET 和 Cloudflare 引用。
+2. M2 在 `Features/Http/` 增量夹具只放普通控制器与无标记 DTO。把单值改为 BCL 的 IAsyncEnumerable，在缺 Http.Sse 时只报 KXGEN002。再以精确桥签名补齐 Http.Sse 和 Streaming，Routes 恢复。只删 Events 单参重载，普通序列报 KXGEN002 并撤表，独立的 StreamEvent 序列不受影响。M3 实装桥复跑 H-Bytes 与 H-Commit。把流声明为非 GET 单独验 KXHTTP005。恢复普通方法后移除 SSE 包，原始路由与 schema 快照相同。
 3. M3 分开组装 Cloudflare.Http 和 Http.Sse。仅 Worker 桥时验证普通响应与取消，不要求原生 SSE 资格。仅 SSE 时只用进程内捕获输出。两者同时装入后复跑首帧阻塞实验，观察一次格式化、一次 Start、一次终止、零重复前缀。转发授权由测试入口显式提供。
 4. M4 对 F12 比较还原与加载。SDK 11.0.101 的本地空壳包实测 Http 还原 Core、Http，另装 Http.Sse 增两项，单独改装 Cloudflare.Http 增 Cloudflare.Http 与 Cloudflare.Runtime，双选共六项。依次强引未装的 Streaming、SignalR、Http.Sse、Rpc 均编译失败。真实包仍须在无开发依赖的消费项目复验，故意增加隐式包或多余导出时阻止发布。
 

@@ -4,7 +4,7 @@
 
 ## M1 · 独立冻结
 
-固定 Design 的 `cloudflare.md` 公开声明，向依赖方交付完整的可移植签名、能力键和失败通道。CF6 只引用 Runtime，分别编译全部对象端口替身和独立调用者，检查八个 Supports 键及未知键 false。删除 ICfR2Create 或引入 Providers 的反向边必须失败。分 `src/Kx.Cloudflare.Runtime/`、`src/Kx.Cloudflare.Runtime.SharpFlare/` 与各自 `tests/<包名>.Tests/`。Runtime 下按 Bodies、Environment、Kv、Queue、Trigger、Workflow、Sockets、Ai、Service、R2 分文件。按本模块公开签名先写两种独立夹具，一种完整回放调用序列，一种严格执行租约和读取状态。缺少任一能力、对象已过期或传入错误类型时，要求零次宿主调用。不得等待具体 SDK 才冻结规范。
+固定 Design 的 `cloudflare.md` 公开声明，向依赖方交付完整的可移植签名、能力键和失败通道。CF6 先冻结预期，M2 只引用 Runtime，分别编译全部对象端口替身和独立调用者，检查八个 Supports 键及未知键 false。删除 ICfR2Create 或引入 Providers 的反向边必须失败。分 `src/Kx.Cloudflare.Runtime/`、`src/Kx.Cloudflare.Runtime.SharpFlare/` 与各自 `tests/<包名>.Tests/`。Runtime 下按 Bodies、Environment、Kv、Queue、Trigger、Workflow、Sockets、Ai、Service、R2 分文件。按本模块公开签名先写两种独立夹具，一种完整回放调用序列，一种严格执行租约和读取状态。缺少任一能力、对象已过期或传入错误类型时，要求零次宿主调用。不得等待具体 SDK 才冻结规范。
 
 ## M2 · 两条并行工作
 
@@ -17,10 +17,12 @@
 * CF2 / F16 在 DeliveryTests.cs 对 A.X 执行 Retry(5)，重投 B.X 时 Id 不变、Attempts=2。B.Ack(A.X) 与 B.Ack(B.X with {}) 都报 cloudflare.invalid / NotSubmitted，底层 Ack=0，B.X 仍 Open。B.Ack(B.X) 成功一次，重取包装再决定失败。另测批内同 ID 或末条缺 BodyBytes，首条也零确认。
 * CF3 / F23 在 AiTests.cs 经 ICfAi 分别注入同次 429 且明确未受理、同次 429 但受理不明、仅异常文本含 429 的已发断线。前两项报 cloudflare.rate_limited，观察依次为 NotSubmitted、SubmittedUnknown，末项 cloudflare.transport / SubmittedUnknown。各只派发一次，无备用路由。组合消费对照 [AI-01](ai.md)，仅首项可标 Retryable。宿主缺乏可信状态时记录未验证。
 
+* CF1/9 以仍在运行的同租户 A、B 验证事件归属。A 暂停且未关，B 调 A 的 Head 报 expired、派发 0，恢复 A 后同一端口 Head 成功。交换恢复顺序再测。把当前代替换为端口自身代号必须检出。CF3 只登记 Orders，orders 工厂 denied，create=0。仅撤回 Orders 的 start 保留 status，旧句柄只能查。恢复后新绑定才可启动。CF17 单独撤下同槽 body.read，预检拒绝，运行时旧槽新增 Get=0、Head=1，其他槽授予正文不能补足。撤权前已开的正文下次读拒绝，底层关闭一次。M3 再以真实宿主重放，未能证明续体身份时不开放并发共享。
+
 ## M3 · 真实绑定与故障
 
 1. 独立完成非数据库入口，在 F10 等 [SQ-BRIDGE](../sqlite/tasks/SQ-BRIDGE.md) 后用同一入口并装数据库与 Runtime，检查 ABI 清单中无重复符号、旧 shim 或漏导出。CF4 / F10 建表后写入 7，保留旧调用的包装对象，入口分别关闭数据库租约与 RuntimeBindings。下次事件用旧包装读写均拒绝且零派发。旧 Exec 在 Validate 报 InvalidLease。用新包装在 TransactionSync 的子租约写 8 后让异常逃出闭包，子租约失效，重建实例只见 7。模拟替身和真实 workerd 各保留一份证据。
-2. CF6 WebSocket 保存长度 1024 的附件并清空内存，新事件读出完全相同内容。1025 字节在调用前拒绝，旧代令牌不可复用，真实休眠后必须重新授权。服务绑定中断响应，读者释放一次。AI 的 SSE 分片和 R2 的上传中止分别复用 [AI](ai.md) 和 [Providers](providers.md) 向量。CF7 通过真实 Workflow 外部定义发送 0、255 的二进制负载，验证 base64 往返、状态、事件和终止。仅绑定可用时才列为已验证。
+2. CF6 WebSocket 保存长度 1024 的附件并清空内存，新事件读出完全相同内容。1025 字节在调用前拒绝，旧代令牌不可复用，真实休眠后必须重新授权。服务绑定中断响应，读者释放一次。AI 的 SSE 分片和 R2 的上传中止分别复用 [AI](ai.md) 和 [Providers](providers.md) 向量。CF7 以本地适配验序列，组合验收另通过真实 Workflow 外部定义发送 0、255 的二进制负载，验证 base64 往返、状态、事件和终止。仅绑定可用时才列为已验证。
 3. 各调用保留能力键、序号、输入长度、是否提交、是否确认、释放计数。重叠读、释放时异常、重复 Promise 回调和迟到的成功不能改变第一结论。真实远端能力单列，默认离线任务不连接计费端点。
 
 4. CF8 在 `tests/Kx.Cloudflare.Runtime.SharpFlare.Tests/BridgeStatsTests.cs` 注入 2 项各 3 字节的 sendBatch，桥各自复制一次，首次回应丢失再晚到成功回调。预期 Dispatches=1、Completions=1、Unknown=1、BytesOut=6、BytesIn=0、Copies=2，关闭后 LiveHandles=0。再测调用前取消、能力缺失，均零增量。将计数夹具设为 long.MaxValue−1 后加 6 必须饱和并置 Overflow。对照独立账单记录，在没有供应方计量时不得因 1 次提交或 2 项消息自动记费。
@@ -40,16 +42,18 @@ CF6 / E06 在 `tests/Kx.Cloudflare.Runtime.SharpFlare.Tests/R2UploadTests.cs` �
 
 模板先按空替换清单运行。仅在取消和过期夹具启用 eventClock，并按 Design 同步登记 worker 的 clock → eventClock。额外保留源码但撤回登记，要求退出 3 且无 Worker 启动。恢复清单后复跑，再同时撤销源码和登记，原模板须重新通过。
 
-1. M1 在空白目录运行 `dotnet kx new Shop --starter worker`，进入 Shop 后执行 `dotnet tool restore`、`dotnet kx build`、`dotnet kx test-slice app`、`dotnet kx test-slice worker`。保留真实 App.StartAsync、App.RequestSlot 和 App.Receipts。检查 explain 的对象客户端依赖 request、clock，业务类只见 ObjectClient 和验证过的 KxContext。无绑定打开空 scope 后首次解析必须 core.input_missing。测试切片以外无测试实现。
-2. M2 在 `tests/worker/Slice.csproj` 用 SliceCase.Create("worker","receipts",1) 固定时钟，给两个事件各一个独立 Runtime 端口，使用真实 ProviderMap、R2Store 和业务入口。槽 receipts 只准 r2.head。预置 A/orders/o1 为 [0,1,2]。A 查 o1 为 3，B 查 o1 为 null。A 和 B 交错，挂住 A 再取消，B 仍能完成。验证一次启动、每个已准入事件一个 scope、每次只取一次 bucket。新事件访问旧包装报 cloudflare.expired，旧端口新增调用数 0。替换 IClock 为同键 Singleton，核实标准时钟退让。最后 Complete，等待释放。
-3. M3 在宿主适配测试依次删去 OBJECTS、改成 KV、给相同对象登记两个槽、仅有读取权却调用创建。分别验证缺绑定、类型或身份不符、权限越界在实际派发前拒绝。改以另一已登记的测试 bucket 实例覆盖资源映射，业务源码及 logical key 不变。让单例保存上一事件门面作为负例，应被错代测试捕获。按 P9、W7 再走真实产物，记录桥调用、退回和清理次数。
-4. M4 先部署只读入口，按完整资格另开创建权限。重建 Worker 后只从已持久化对象重读，缺失的绑定不可降级到本地。回退时先停对应操作，等待活动事件清理，再恢复上一个已核验的绑定表及包。宿主集成与部署分别归档，模板切片不能授予真实环境资格。
+1. M1 冻结 Business 共享编译项、生成入口及下列手工预期。CF16 的真实模板和跨包切片由 W7 联合消费，在空白目录运行 `dotnet kx new Shop --starter worker`，进入 Shop 后执行 `dotnet tool restore`、`dotnet kx build`、`dotnet kx test-slice app`、`dotnet kx test-slice worker`。保留真实 App.StartAsync、App.RequestSlot 和 App.Receipts。检查 explain 的对象客户端依赖 request、clock，业务类只见 ObjectClient 和验证过的 KxContext。无绑定打开空 scope 后首次解析必须 core.input_missing。测试切片以外无测试实现。
+2. M2 本地只验手写端口。W7 组合在 `tests/worker/Slice.csproj` 用 SliceCase.Create("worker","receipts",1) 固定时钟，给两个事件各一个独立 Runtime 端口，使用真实 ProviderMap、R2Store 和业务入口。槽 receipts 只准 r2.head。预置 A/orders/o1 为 [0,1,2]。A 查 o1 为 3，B 查 o1 为 null。A 和 B 交错，挂住 A 再取消，B 仍能完成。验证一次启动、每个已准入事件一个 scope、每次只取一次 bucket。新事件访问旧包装报 cloudflare.expired，旧端口新增调用数 0。替换 IClock 为同键 Singleton，核实标准时钟退让。最后 Complete，等待释放。
+3. M3 在宿主适配测试依次删去 OBJECTS、改成 KV、给相同对象登记两个槽、仅有读取权却调用创建。分别验证缺绑定、类型或身份不符、权限越界在实际派发前拒绝。改以另一已登记的测试 bucket 实例覆盖资源映射，业务源码及 logical key 不变。让单例保存上一事件门面作为负例，应被错代测试捕获。联合 P9、W7 再走真实产物，记录桥调用、退回和清理次数。
+4. M4 独立发布先验只读入口，按完整资格另开创建权限。重建 Worker 后只从已持久化对象重读，缺失的绑定不可降级到本地。回退时先停对应操作，等待活动事件清理，再恢复上一个已核验的绑定表及包。宿主集成与部署分别归档，模板切片不能授予真实环境资格。
+
+W7 逐文件比较两个 Compile 集合与内容，删掉 Worker 链接且仅引用 Shop，直接调 internal App 应报 CS0122。恢复链接改为 Worker 自写 SizeAsync，即使 3/null 一致仍因输入来源不一致失败。web 扩展按 W8 锁建，隔离 workerd 先挂起 revision=7、limit=5 的 A，再启动 revision=8、limit=6 的 B，取消 A。B 的检查与业务只见同一份 8/6，A 无第二次读取，源各读一次。部署控制另测两条 RPC major 并行，新 Region 只在 v2 必需，原 major 原地修改禁止发布。停新写、结算在途后回到能读 v1/v2 的合格业务资产并以 revision=9 发布，旧读路径和已写 v2 均可读，禁止复用旧事件。
 
 ### CF17 版本内读取与能力降级
 
 1. M1 在 `tests/Kx.Cloudflare.Runtime.Tests/SectionTests.cs` 准备两个槽，只有 A 提供 ICfR2Section。即使 A 通过 section 也不能推得 range。B 缺接口、A 撤回 conditional_read、旧事件句柄、起点等于全长、空标签逐个拒绝，底层 Get 计数保持 0。新开合法 A 请求验证能力只绑定本次事件。
 2. M2 在 `src/Kx.Cloudflare.Runtime/ICfR2Section.cs` 和 `src/Kx.Cloudflare.Runtime.SharpFlare/R2Section.cs` 接线。记录同一 get 同时具有正确标签、偏移与长度。伪响应分别改起点、长度、标签、全长，或删除 range。均须 cloudflare.malformed、关闭一次、交给消费方的字节数 0。普通 Error 即使含 range 字样也只报 transport，错误后补查次数 0。
-3. M3、M4 用发布的 N 消费者和获准云列分别重放下列夹具。每个阶段独立归档能力快照、传入选项、响应区间、有效字节、调用和关闭次数。若桥丢任一字段，移除 section 后重跑 CF16，必须仍能查询大小。不将独立 JS 结果标为 C# 桥资格。
+3. M3 验本地桥，M4 用发布的 N 消费者重放，F11 在获准云列重放下列夹具。每个阶段独立归档能力快照、传入选项、响应区间、有效字节、调用和关闭次数。若桥丢任一字段，移除 section 后重跑 CF16，必须仍能查询大小。不将独立 JS 结果标为 C# 桥资格。
 
 **2026-12-24 本地实测。** Wrangler 4.176.0、workerd 1.20261216.1、compatibility_date 2026-12-01，独立本地桶两轮。每轮先写 A/receipt=[0,1,2,3] 并保留返回的原始标签 e。用 `get(key,{range:{offset,length:2},onlyIf:{etagMatches:e}})` 做原生边界探针。offset=1 返回全长 4、区间 (1,2)、[1,2]。offset=3 返回区间 (3,1)、[3]。offset=4 仅抛普通 Error，自有字段只有 stack、message，没有结构化越界码，故该本地组合关闭通用 range。三种偏移换成 B/receipt 均为 null，换错误标签均给元数据且无 body。覆盖为 [9,8,7,6] 后，偏移 1 以旧标签仍无 body，以新标签读 [8,7]。产品 `GetSectionAsync` 对尾片只传裁剪后的长度 1，偏移 4 不派发。
 

@@ -184,6 +184,8 @@ def scenario_packets(gates, spec):
                       (s in {"F07", "F29"} and col == "R") or
                       (s in {"F25", "F29"} and col == "M") or
                       (col in {"B", "C"} and col in supported[s])]
+        # Cloud records always point at an actual local Worker proof, even in a managed comparison.
+        additional.extend(s + "@N" for s in steps if "C" in supported[s])
         if tool_proof:
             additional.extend(["F35@M", "F35@A"])
         if primary_target(key) == "M":
@@ -221,7 +223,11 @@ def check_evidence(packet, target, manifest, design_pin):
     require(isinstance(proofs, list), "Expected proof rows")
     names = []
     for row in proofs:
-        keys(row, "id lane build status evidence")
+        require(isinstance(row, dict) and isinstance(row.get("id"), str), "Missing proof ID")
+        cloud = row["id"].endswith("@C")
+        keys(row, "id lane build status evidence" + (" sourceLane sourceEvidence" if cloud else ""))
+        if cloud:
+            require(row["sourceLane"] == "N", "Cloud source must be a local Worker")
         require(row["build"] == build and row["lane"] == target, "Foreign build or lane")
         require(row["status"] == "passed", "Missing successful evidence")
         require(isinstance(row["evidence"], str) and re.fullmatch("[0-9a-f]{64}", row["evidence"]),
@@ -229,6 +235,12 @@ def check_evidence(packet, target, manifest, design_pin):
         names.append(row["id"])
     missing = missing_proofs(packet, target, distinct(names, "evidence IDs"))
     require(not missing, f"Missing evidence {missing}")
+    indexed = {r["id"]: r["evidence"] for r in proofs}
+    for row in proofs:
+        if row["id"].endswith("@C"):
+            local = indexed.get(row["id"][:-1] + "N")
+            require(local and row["sourceEvidence"] == local and row["evidence"] != local,
+                    "Missing, unrelated or reused Worker evidence")
 
 
 def verify(modules=MODULES):

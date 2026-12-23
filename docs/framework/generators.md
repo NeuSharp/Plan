@@ -6,7 +6,7 @@
 
 ## M1 合同与负例
 
-1. 锁定 Design 的 generators.md 中命名、各标记构造器与错误码。创建 `DriverTests.cs`，固定语言版本、引用程序集、逻辑路径、UTF-8、换行和分步跟踪。使用 GeneratorDriver 运行再更新编译，分别保留输入编译错误、生成诊断、最终编译错误和输出。不得把未生成的引用错误算成预期诊断。
+1. 锁定 Design 的 generators.md 中命名、各标记构造器与错误码。创建 `DriverTests.cs`，固定语言版本、引用程序集、逻辑路径、UTF-8、换行和分步跟踪。使用 GeneratorDriver 运行再更新编译，分别保留输入编译错误、生成诊断、最终编译错误和输出。不得把未生成的引用错误算成预期诊断。G01 冻结生成器 v1 诊断清单，金标含连续 KXHTTP001–006、KXSIGNALR001–004、KXRPC001–007，显式检查 KXHTTP006、KXSIGNALR004、KXRPC007 与 N01 保留集无交叉。M1 只冻结签名、声明和手写预期，以下实际图与驱动断言自 M2 起执行。
 2. G01 在空程序集、仅引用 Core 但无声明、仅有同名不同命名空间特性、只有 SQLite 声明四组中，除内部标记外领域文件为零。给无 Core 程序集增加真实 KxComposition 与 KxExport，预期 KXGEN002。未知 schema、强制 hint 冲突、重复输入逻辑名各自只报 001、003、004，不污染独立有效根。
 3. G02 `Features/Core/GraphDiagnosticsTests.cs` 从有效根逐次只改一处。删必要依赖→KXDI001，两个无键实现满足同一标量→002，A→B→A、自环、集合含自己、已命中可选回边、工厂参数回边和装饰额外依赖回环→003，Singleton→Transient→Scoped/Context 和 Singleton→列表→Scoped→004，双构造或未闭合泛型→005，重复 id、装饰优先级冲突、导出重名→006。断言 location、附加路径和受影响根无输出。把缺失参数改为可空默认 null 后恢复；把已解析回边改成可空但仍可解析，仍拒绝。
 
@@ -28,9 +28,10 @@ G13 `ExportShapeTests.cs` 对零项、两项和指定 main 的 `[KxExport("All",
 
 ## M3 增量、故障与组合
 
-**独立验收边界。** M3、M4 只检验本生成器、准确的程序集签名夹具和当前已登记的本地特性。先固定本次应有的注册清单，再与实际驱动比对；已登记项丢失即失败。未接入的领域公开面由夹具提供，涉及其发射结果、运行时副作用和最终协议的断言只在 F07 记账。不能用夹具冒充实际生成、编译或执行。独立里程碑不等待其他领域的包和 F07。
+**独立验收边界。** M3、M4 只检验本生成器、准确的程序集签名夹具和当前已登记的本地特性。独立 Core 根核对的是 CompositionPlan 和生成的 Composition，Boot 的报告字节属于 F07。先固定本次应有的注册清单，再与实际驱动比对；已登记项丢失即失败。未接入的领域公开面由夹具提供，涉及其发射结果、运行时副作用和最终协议的断言只在 F07 记账。不能用夹具冒充实际生成、编译或执行。独立里程碑不等待其他领域的包和 F07。
 
 - G05 `IncrementalityTests.cs` 重用同一 driver 的返回值，基线是两个程序集、每个两个根。依次无修改、只改空白、改 alias、改一个已用构造参数类型、移除首声明、交换文件输入顺序、换绝对工程路径。前三轮和最后两轮所有保留的输出字节一致；变更类型只重发受影响根；删除后旧文件消失。检查每个 Emit 的 TrackedSteps 与输出键，同一输入次序的空白变更不可触发 New/Modified。增删、重排另按 hint 对照字节和实际重算次数，单列驱动位置变动。另将同一错误向下移动两行，诊断位置同步移动。对应 Roslyn [MultipleInputs_RemoveFirst_ModifySecond](https://github.com/dotnet/roslyn/blob/41e834187be12e62d01cfc2255765abbf8ab36b7/src/Compilers/CSharp/Test/Semantic/SourceGeneration/GeneratorDriverTests_Attributes_FullyQualifiedName.cs)。
+- G05 加预编译库 `public sealed class Reader { public Reader(IAudit audit) {} }`，IAudit 可见但未提供。应用仅以 KxBind 引入 Reader 并导出。缺项唯一 KXDI001 定位 typeof 内 Reader，附 Reader(IAudit)、参数 0。标记向下移动两行，诊断跟随，追加显式依赖恢复。再用外部装饰器内层之后的参数复测，序号 1。SDK 11.0.101 Roslyn 5.12 独立元数据实验中参数无用户源位置，当前语法类型的零基坐标从 (0,15) 移到 (2,15)。
 - G06 `FailureTests.cs` 在语义读取、图遍历和 AddSource 前分别取消，取消不变为用户错误或 CS8785；从最后成功的 driver 重跑与新 driver 完全相同。向一个根注入图错误，其他根继续生成。交换本插件与两个提供 JSON 和 SQLite 输入边界的测试生成器的注册顺序，使用用户声明和预编译引用，两次结果相同；刻意引用另一生成器刚输出的类型时必须拒绝依赖该顺序的方案。
 - F07 联合复验由本模块组织，使用 Rpc、Configuration、Core 真实声明，分开编译公共 DTO 与应用。先仅改注释，再将 DTO 的公开 wire 字段从 int 改为 long 并同步期望。前者零内容变化；后者依赖具体字段的读取器和描述符必须更新。只转发 DTO 类型的代理及无关 DI 根不变。候选包驱动的两端消费者必须编译、执行大于 Int32 的无损值且运行时不含 Roslyn。
 
@@ -48,7 +49,7 @@ G07 `FeatureRegistrationTests.cs` 根据 Design 表逐一启用 17 个特性。�
 
 G08 `RuntimeSurfaceTests.cs` 制作公开签名相同但 Kx.Generation 元数据分别缺失、重复、为 2 的程序集，调用侧得到 KXGEN001。值为 1 然后删去槽构造参数 factory、已编译 DTO 的静态 JsonCodec getter 或一个必需的委托形参，均为 KXGEN002。只移除显式请求的 RPC 桥应得到 KXRPC005。再添加无关 public 方法，旧消费者仍通过。缺失的是未使用运行库时不得发不相关的诊断。分别预占导出名、标记 DTO 的 `JsonCodec` 和 `__KxJsonCodec`。前者报 KXDI006，后两者每次只报一条 KXSERIALIZATION005，定位已有成员且不发射冲突根。另构造无领域专属码的重复 hint name，只有此类通用冲突报 KXGEN003，不覆盖已有实现。
 
-G09 `SharedDtoTests.cs` 采用 Design 的 Change DTO。分别在一个程序集和“契约程序集 + 两个消费程序集”运行。输入 Revision=9007199254740993、Label="v"，期望精确 UTF-8 JSON `{"Label":"v","Revision":"9007199254740993"}`，无 BOM、无尾 LF。Serialization 的 JsonCodec 只在契约声明方生成一次。HTTP、Hub 两个客户端同用该编码，不允许为已标记类型再产生字段读取器。将同一消息经用户声明的 ChangeCodec 交 Messaging 和 Cache，拆开各自外层帧后内部 JSON 同字节，读回 long 保持精确。去掉 KxJson，只给 RPC 自有 codec 验收，不再编译依赖已删除静态属性的适配器。另将有 long 的 DTO 用作 AI 工具输入，预期仅 KXAI003。对生成的同一 DTO 只改 NotBlank 验证规则，序列化、缓存和 RPC 字段模型均不应因无关诊断位置变化重发。
+G09 `SharedDtoTests.cs` 采用 Design 的 catalog.change 声明（单独建消费者，区别于 Serialization 示例）。独立阶段对照 DtoShapeReader 的源码与引用结果，Revision、Label 的 Ordinal 是 0、1，二者带属性目标的规则及可空性保留。以下字节和运行调用由 F07 验证。分别在一个程序集和“契约程序集 + 两个消费程序集”运行。输入 Revision=9007199254740993、Label="v"，期望精确 UTF-8 JSON `{"Label":"v","Revision":"9007199254740993"}`，无 BOM、无尾 LF。Serialization 的 JsonCodec 只在契约声明方生成一次。HTTP、Hub 两个客户端同用该编码，不允许为已标记类型再产生字段读取器。将同一消息经用户声明的 ChangeCodec 交 Messaging 和 Cache，拆开各自外层帧后内部 JSON 同字节，读回 long 保持精确。去掉 KxJson，只给 RPC 自有 codec 验收，不再编译依赖已删除静态属性的适配器。另将有 long 的 DTO 用作 AI 工具输入，预期仅 KXAI003。对生成的同一 DTO 只改 NotBlank 验证规则，序列化、缓存和 RPC 字段模型均不应因无关诊断位置变化重发。
 
 G10 `CompositionBridgeTests.cs` 按 ServiceGraph 例子将同一 CatalogSlot 传给 HTTP 与 Hub，记录槽引用、构造次数和身份。访问槽本身不触发构造，授权或验证失败仍为零，两个合法调用各产生一份 scoped 目标和代理。将 Build 首参由 CatalogHandler 改成 ICatalog，只有 KXDI003；改成当前轮生成的 ICatalogProxy 类型则 KXDI005。把该类型仅放回工厂方法体后，在同一轮编译成功。
 
@@ -60,10 +61,13 @@ F07 使用 17 个真实特性。Boot 的最小集合包含 Core/Composition，�
 
 - M1 将 Primary 加到 PostInit 的 KxBind、KxProvide 可命名布尔属性。省略和 false 生成相同规范值。`PrimarySelectionTests.cs` 以 Design 的 Delivery 为输入，IRate 只读 Price，AirRate 和 RoadRate 的无参构造各增独立计数，价格分别为 12 和 7。Comparison 构造器记录 preferred 与 all。旧单绑定 road 时 Rate 给 7。
 - M2 在 `Features/Core/` 的声明投影和标量解析建立每组唯一首选索引，列表不读这个索引。添加 air 并标记 road，在同一 scope 调用 Rate、Compare、Rate，稳定给 7、[12,7]、7。两实现各建一次，Rate 与 preferred 和 all[1] 引用相同。换成返回 IRate 的 `[KxProvide("road", KxLife.Scoped, Primary=true)]` 工厂，结果相同。加入 Key=bulk、Profile=edge 的其他首选不影响默认组。只保留 Rate 导出时 air 槽和构造数都为零。首选工厂失败不得调用 air 兜底。
-- M3 仅留 Rate 导出。撤回首选演示一条 KXDI002，位置 KxExport，候选 air、road。两个首选也只得一条 KXDI002，定位 road 的 Primary，再将消费者改为只依赖列表仍拒绝。恢复唯一首选并切至 air，Rate 改为 12。加入 Singleton 持有包含 Scoped 的列表仍报 KXDI004。重排文件与标记顺序，比较未改语义的生成源码及报告，均须相同。在同一 driver 重跑，只改首选应只失效该根与其关联报告，另一个根字节不变。独立 M4 用已打包插件和签名夹具，F07 再用真实 Core、Boot，比对标量、列表和报告中的实际 id。
+- M3 只保留 Rate 导出并删除 compare 注册。撤回首选只得一条 KXDI002，定位 KxExport，候选 air、road。仍不导出 Compare，只恢复 compare 注册，同轮得两条，分别在 Rate 与 preferred，整根无输出。另将两项均设首选只得一条 KXDI002，定位 road 的 Primary，再将消费者改为只依赖列表仍拒绝。恢复两个导出和唯一首选并切至 air，Rate 改为 12。加入 Singleton 持有包含 Scoped 的列表仍报 KXDI004。
+- M3 同一 driver 先 road 再 air，对照 CompositionPlan 中 Rate→road、compare→[road,air,road] 变为 Rate→air、compare→[air,air,road]。故意保留旧指向必须检出。比较重排前后导出、边和 Composition 源码，语义不变时全部一致，改首选只更新受影响的根。独立 M4 用已打包插件和签名夹具。F07 使用真实 Core、Boot，把两项导出和绑定移至带 StandardStarter 的 Kx.Generated.App，对照同一执行结果和 v1 注释的选中 id、导出及有序依赖，混入上一轮旧注释须失败。
 - 本地 2026-12-24，SDK 11.0.101、Roslyn 5.12.0.0 在 C# 14 和 15 读取两个同类多次标记。显式 Primary=true 对应一个布尔 NamedArgument，未写属性时集合为空。主键与绑定顺序不能取自属性数组下标。该实验没有执行 Kx 生成器。
 
 **G16**　F07 在真实 17 项登记后，按 G07 逐域增加、删除、换错版再恢复。CA11 保留 StandardStarter 的无键时钟与 prices 键的单例 ICacheCodec，单独引用内存实现仍缺缓存绑定，追加显式 UseMemoryCache 后成功，自备同键 ICache 后默认退让。单独 Scheduled 只需 Scheduler 与 Core，引入 Integration.Groups 仍只有本地项，加 DurableSchedules 后同一调度只进持久项。加带 Chunk 的 Job 后仍只发一份 JobTable。RPC 同接口双绑定删一条必需流桥，整接口停发，第二个独立非流接口保持。对每步比较增量重跑和干净编译的角色、诊断与源码。
+
+**G09 签名夹具的引用集。** 编译器自身与应用分别锁引用。2026-12-24 用 SDK 11.0.101 自带的 Roslyn 编译 DtoShapeReader 手写签名消费者，显式传入 `-nostdlib -warnaserror`。其 Microsoft.CodeAnalysis 依赖 System.Runtime 10，配 11.0.1 的 net11.0 参考程序集会报 CS1701。改用 Microsoft.NETCore.App.Ref 10.0.16 的 net10.0 全部参考程序集，正例零诊断。只把第二个 CancellationToken 形参改为 int，调用点仍报 CS1503。禁止忽略警告或混用这两组引用。此对照仅验证共享形状的编译边界。实际插件仍按本页的打包目标与两版应用消费者分别验证。
 
 ## M4 发布验收
 

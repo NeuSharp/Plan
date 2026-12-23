@@ -9,15 +9,19 @@
 
 ## M2 · 独立实现
 
+只装 Providers 与真实 Core。P2、P3 在主包以手写 IObjectStore 演练下列结果和调用方所有权，不编译适配器、不伪造同名 Runtime。
+
 1. P1 在 `ProviderMap.cs` 按已验证上下文查精确二元键。A、a、B、b 分别断言大小写、未登记和租户隔离。让 a 的请求重用 b 的 store，拒绝且零访问。含前缀的键长度 1024 字节通过，1025 拒绝，中文按 UTF-8 算。路径 ../k、非法长度、过期上下文不得进入 SDK。
-2. P2 在 `src/Kx.Providers.Cloudflare/R2Store.cs` 按能力转换，写入 [0,1,2,3]，Range(1,2) 得 [1,2]，Range(3,2) 得 [3] 后正常 EOF，Range(4,1) 经 cloudflare.range / NotSubmitted 报 providers.range。相同参数分别改成对象缺失、错误 ifMatch、断线、普通 invalid，预期 Missing、PreconditionFailed（Info 有值且 Body=null）、providers.transport、providers.invalid。每次只发一次 Get，Head 和回退均为 0。桥不能确证无交集时 Range 关闭，读源前报 providers.unsupported。错误 ETag 的 Get 只给 metadata，错误 ETag 的 Put 不改对象。零长度正确匹配返回 body，缺失返回 Missing。关闭条件写能力，断言没有 HEAD/PUT 回退。
-3. P3 在 `src/Kx.Providers.Cloudflare/UploadPump.cs` 处理一次只读一片、取消、EOF、Complete、Abort 与清理。假响应让 Complete 之后丢回执，返回 Unknown，后续不重试也不 Delete。跨请求传输被拒绝，清理另抛异常时仍保留首个原因。源和目标释放次数分开断言。
+2. P2 在记录器上 按能力转换，写入 [0,1,2,3]，Range(1,2) 得 [1,2]，Range(3,2) 得 [3] 后正常 EOF，Range(4,1) 报 providers.range。相同参数分别改成对象缺失、错误 ifMatch、断线、普通 invalid，预期 Missing、PreconditionFailed（Info 有值且 Body=null）、providers.transport、providers.invalid。每次只发一次 Get，Head 和回退均为 0。桥不能确证无交集时 Range 关闭，读源前报 providers.unsupported。错误 ETag 的 Get 只给 metadata，错误 ETag 的 Put 不改对象。零长度正确匹配返回 body，缺失返回 Missing。关闭条件写能力，断言没有 HEAD/PUT 回退。
+3. P3 在手写存储上模拟取消、EOF、清理和提交之后丢回执，返回 Unknown，后续不重试也不 Delete。跨请求传输被拒绝，清理另抛异常时仍保留首个原因。源和目标释放次数分开断言。
 4. P4 在 `ObjectListings.cs` 重放三页，第一张不满 limit，第二张为空且 truncated，第三张终止。仍读取三页。再次重放 x→x、x→y→x、truncated 无 token 及无限产生新 token，分别在重复、缺失或页数上限停止。中途取消、租户前缀污染均不得交付下一页。
 
 ## M3 · 真实绑定
 
+* P2、P3 在 `src/Kx.Providers.Cloudflare/R2Store.cs` 与同包 UploadPump.cs 接入真实 Runtime，逐项重放 M2。仅适配器持有泵，逐片拉取与结算，验证 Complete、Abort 和 Dispose。Range(4,1) 仅把 cloudflare.range / NotSubmitted 转 providers.range。P9 在 e2 覆盖 e1 后分别给 Replace、条件 Get、Put 和 P10 传星号、含空格、引号、反斜线、非 ASCII 和 257 字符，均 providers.invalid，读源、Begin、Get 均 0，e2 未变。换合法旧标签才准一次条件请求，结果为 PreconditionFailed。构造后仅将 r2.create_only 改为 Denied，首次创建抛 providers.denied，禁止泄漏 CfPortException 或报告 Unknown，读源、宿主写入与 Abort 均 0。补回权限后换新绑定复验。
+
 * P5 / F11 在 `tests/Kx.Providers.Cloudflare.Tests/` 用 196609 字节源和三个 65536 字节片加尾字节。第二次成功写后、第三次读之前取消，预期 Abort=1、Complete=0、读次数=2，独立新 GET 仍缺失。覆盖已有对象时旧值不变。另以重复 cursor 验证终止。故意把读取者改为预取两片，最大在途读取必须触发断言。对照 Streaming 取消和异步释放，不增加主包引用。
-* P5 / F11 另在 UploadPumpTests.cs 声明并提供 65537 字节，按 65536、1 两片返回。在第二次 Write 已接收尾片但尚未返回泵时置取消。源读 2，EOF 探针 0，宿主已送 65536 字节，Abort=1、upload.Dispose=1、Complete=0。用新绑定独立 Get，创建键缺失、覆盖键仍为旧值。负控仅改桥，在此处提前送尾、关闭 writer 并等提交后再置取消，已送 65537 且新 Get 见新值，必须判失败。恢复正常桥且不取消时另探针一次得 EOF，Complete=1、Abort=0，读回全文。受控替身锁定时序，workerd 和授权云端各用同一挂点另证真实可见性。
+* P5 / F11 另在 UploadPumpTests.cs 声明并提供 65537 字节，按 65536、1 两片返回。在第二次 Write 已接收尾片但尚未返回泵时置取消。源读 2，EOF 探针 0，宿主已送 65536 字节，Abort=1、upload.Dispose=1、Complete=0。用新绑定独立 Get，创建键缺失、覆盖键仍为旧值。负控仅改桥，在此处提前送尾、关闭 writer 并等提交后再置取消，已送 65537 且新 Get 见新值，必须判失败。恢复正常桥且不取消时另探针一次得 EOF，Complete=1、Abort=0，读回全文。受控替身锁定时序，workerd 和 F11 授权云端各用同一挂点另证真实可见性。
 * P6 在真实 workerd 以短页、大 metadata、并发条件写和慢消费重跑。两个请求同时使用旧 ETag 写不同数据，最多一个提交。检查可见性与内容，不凭状态码认定成功。实测 2026-12-23 的独立 JS 绑定在 Wrangler 4.176.0、workerd 1.20261216.1、兼容日期 2026-12-01 下对四字节对象给出错误 ETag 的 GET 有元信息且无 body，PUT 返回 null，随后范围读仍为 [1,2]。此记录只覆盖 P2 的原生调用，未验证 C# 桥、中途取消和云端一致性。
 
 * P4 + P7 / F11 同一租户的 A、B 两个 store 对 ("d/",2) 和 A 对 ("e/",2) 都收到原始 x，应给三个不同句柄。把首个传入另两处均为 providers.cursor，新增 List=0。B 用自己句柄续页只送 x。另起遍历返回 x→y→x，第三次复用首个句柄，List=3、交付=2，报 providers.cursor。负控每页随机换发句柄，多出的第四次 List 即失败。64 个不同的 4096 字节 token 可登记，重见旧 token 不新增额度，再增一字节拒绝。
@@ -36,9 +40,9 @@
 
 ### P9 · 两个写入者只创建一次订单回执
 
-1. M1 在 `tests/Kx.Providers.Tests/ObjectClientTests.cs` 使用手写 IObjectStore 与 ICreateOnlyObjectStore。M2 在 `src/Kx.Providers/ObjectClient.cs` 复用既有上传泵和分页器。以 0、1、65536、65537 字节的有效切片分别测试写入、读取与越界。末例写入零派发，读取有元数据但零读体、释放一次。缺件为 null，空件非 null。错误 ETag 替换、缺 CreateOnly、无 AbortBeforeCommit、取消与提交结果不明分别沿用 P3、P5、P6，不得出现额外 Head、Put 或 Delete。以错误的先查再写实现作为反例，检查调用序列和最终值。
-2. M3 在 worker 切片用 `ObjectClient.CreateBytesAsync("orders/o1",data,context)` 提交两个不同值，确认 Committed 和 PreconditionFailed 各一次。对首个提交模拟回复丢失，业务只拿到 Unknown，重复派发 0 次，待授权核对后才决定是否发布引用。另以独立的本地 workerd 和隔离云桶测同一键的两个并行事件，各自有独立 RuntimeBindings。换租户不得看到另一方的内容。已有键冲突可能发生在 Begin、Write 或 Complete，分别复跑 P8。
-3. M4 记录 N 和已获准云列中的逐次结果。须用编译发布的 R2Store 经真实桥验证条件、背压、保留尾片、取消、竞争和释放。无资格的桥保留读取路径，禁止广告 create_only，回退不得改用覆盖写。
+1. M1 在 `tests/Kx.Providers.Tests/ObjectClientTests.cs` 冻结手写 IObjectStore 与 ICreateOnlyObjectStore 的调用表。M2 在 `src/Kx.Providers/ObjectClient.cs` 只包装有效切片，Create 与 Replace 各委托一次 CreateAsync 或 PutAsync，finally 释放自身源。强引 ICfUpload 应编译失败。以 0、1、65536、65537 字节的有效切片分别测试写入、读取与越界。末例写入零派发，读取有元数据但零读体、释放一次。缺件为 null，空件非 null。错误 ETag 替换、缺 CreateOnly、无 AbortBeforeCommit、取消与提交结果不明分别沿用 P3、P5、P6，不得出现额外 Head、Put 或 Delete。以错误的先查再写实现作为反例，检查调用序列和最终值。
+2. M3 验本地桥，F11 在 worker 切片用 `ObjectClient.CreateBytesAsync("orders/o1",data,context)` 提交两个不同值，确认 Committed 和 PreconditionFailed 各一次。对首个提交模拟回复丢失，业务只拿到 Unknown，重复派发 0 次，待授权核对后才决定是否发布引用。另以独立的本地 workerd 和隔离云桶测同一键的两个并行事件，各自有独立 RuntimeBindings。换租户不得看到另一方的内容。已有键冲突可能发生在 Begin、Write 或 Complete，分别复跑 P8。
+3. M4 记录 N 独立消费者结果，F11 另记已获准云列。须用编译发布的 R2Store 经真实桥验证条件、背压、保留尾片、取消、竞争和释放。无资格的桥保留读取路径，禁止广告 create_only，回退不得改用覆盖写。
 
 **2026-12-23 原生对照。** Node 24.23.0、Wrangler 4.176.0、workerd 1.20261216.1、compatibility_date 2026-12-01。仅本地运行，不使用云端凭据。在空白 Worker 目录设置 main=main.mjs，r2_buckets 只登记 binding=OBJECTS、bucket_name=p9-orders。使用锁定 Wrangler 的 `dev --local --no-latest --persist-to ./state` 和全新状态目录。下列为可独立复现的最小事件体，先请求 / 再请求 /read。只允许使用专用隔离状态。
 
@@ -64,13 +68,13 @@ export default { async fetch(request, { OBJECTS: b }) {
 
 ### P10 断点下载不混合版本
 
-1. M1 在 `tests/Kx.Providers.Tests/SectionTests.cs` 用 worker 切片的回执对象为输入，先按 CF16 为同名对象 A、B 选不同前缀。让 A 读取 `orders/o1`，Head 给出 Size=4 和 e1。分别在 `src/Kx.Providers/ISectionObjectStore.cs`、`ObjectClient.cs` 声明和调用 OpenSectionAsync。覆盖缺接口、只开 Range、只开 Section 而未开 ConditionalRead、标签含引号、空对象、负偏移、超过 JS 精确整数，均不得调用对象端口。原通用 Range 的 P2 判据不变。
-2. M2 在 `src/Kx.Providers.Cloudflare/R2Store.cs` 按槽赋予 Section。以 (1,2) 取 [1,2]，以 (3,2) 实际只派 (3,1) 得 [3]，以 (4,1) 直接报 providers.range。返回 Info 的 Key 始终为 orders/o1。每次命中读到 0 并释放一次。伪造多一字节和少一字节均 providers.length，再次释放不增加底层次数。
-3. M3 在 `tests/Kx.Providers.Cloudflare.Tests/ReceiptTests.cs` 用 CF17 真实桥分别在 Head 后删除、以 e2 覆盖、取消。前两种只得 Missing、PreconditionFailed，无 Body。派发前取消额外 Get 为 0。删除版本匹配条件作为负例，必须能检出返回新版 [8,7] 或缺失同次条件。恢复后重新 Head 取 e2 才可读到 [8,7]。不得用两次 Head 的相同长度推断未变。M4 分开验收 N 本地与获准云端，无法证明版本匹配时仅保留无分段的基础读取。
+1. M1 在 `tests/Kx.Providers.Tests/SectionTests.cs` 冻结回执元数据向量，按 CF16 为同名对象 A、B 选不同前缀。让 A 读取 `orders/o1`，Head 给出 Size=4 和 e1。分别在 `src/Kx.Providers/ISectionObjectStore.cs`、`ObjectClient.cs` 声明和调用 OpenSectionAsync。覆盖缺接口、只开 Range、只开 Section 而未开 ConditionalRead、标签含引号、空对象、负偏移、超过 JS 精确整数，均不得调用对象端口。原通用 Range 的 P2 判据不变。
+2. M2 给主包手写 ISectionObjectStore 启用 Section。M3 再以 R2Store 同槽授予 r2.get、body.read、r2.conditional_read、r2.section，重放同一组。以 (1,2) 取 [1,2]，以 (3,2) 实际只派 (3,1) 得 [3]，以 (4,1) 直接报 providers.range。返回 Info 的 Key 始终为 orders/o1。每次命中读到 0 并释放一次。伪造多一字节和少一字节均 providers.length，再次释放不增加底层次数。
+3. M3 在 `tests/Kx.Providers.Cloudflare.Tests/ReceiptTests.cs` 用 CF17 真实桥分别在 Head 后删除、以 e2 覆盖、取消。前两种只得 Missing、PreconditionFailed，无 Body。派发前取消额外 Get 为 0。删除版本匹配条件作为负例，必须能检出返回新版 [8,7] 或缺失同次条件。恢复后重新 Head 取 e2 才可读到 [8,7]。不得用两次 Head 的相同长度推断未变。M4 单包验收 N 本地，F11 另验获准云端，无法证明版本匹配时仅保留无分段的基础读取。
 
 ### P-Isolation · 同一业务换存储
 
-1. M1 在 `tests/Kx.Providers.Tests/IsolationTests.cs` 仅装 Providers 与 Core，使用不依赖云类型的 IObjectStore 记录器。A、B 各有逻辑键 orders/o1，A 对应 [0,1,2]，B 缺失。直接注入与经 ProviderMap 选择的 ObjectClient 分别返回长度 3 和 null。调换封装租户后访问被拒绝，底层读取数为零。
+1. M1 在 `tests/Kx.Providers.Tests/IsolationTests.cs` 冻结仅装 Providers 与 Core 的 IObjectStore 记录器和预期，M2 运行。A、B 各有逻辑键 orders/o1，A 对应 [0,1,2]，B 缺失。直接注入与经 ProviderMap 选择的 ObjectClient 分别返回长度 3 和 null。调换封装租户后访问被拒绝，底层读取数为零。
 2. M2 在同一记录器上分别宣称 CreateOnly、Section 而不实现扩展接口。调用 CreateBytesAsync 和 OpenSectionAsync 报 providers.unsupported，读源、Put 与 Get 都未发生，Head 仍可用。再增加完整能力的应用实现，复跑 P9 与 P10 的跨租户和版本拒绝。普通入口不得构造上传泵或触发环境探测。
 3. M3 仅替换工厂返回值为 R2Store，复跑相同业务输入。对照 workerd 的 preconditionFailed 元数据路径，旧标签只产生 PreconditionFailed，旧正文交付 0 字节。缺失仍为 Missing，已有空对象仍为 Found。账户桶清单资格不能让对象操作通过，列对象不访问管理 HTTP。F11 继续单测真实 R2 的取消、提前拒绝与未知结论。
 4. M4 审核 nuspec、还原图、发布 DLL 与 Kx 薄桥。SDK 11.0.101、本地空壳包实验显示普通项目 2 包，加入 R2 适配只增加 Providers.Cloudflare 和 Cloudflare.Runtime。两个消费方分别强引未选的 Runtime 和 Management 均报 CS0246。宿主真实绑定另加 Runtime.SharpFlare，在独立宿主中复核。仅回执应用出现 SDK 管理端、SQL 或非选中事件时拒绝部署。
