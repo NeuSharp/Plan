@@ -1,4 +1,4 @@
-"""One additive path -> document type -> check registry for SQLite documents."""
+"""One additive path -> document type -> check registry for framework and SQLite documents."""
 from dataclasses import dataclass
 
 
@@ -21,6 +21,8 @@ class Check:
 
 
 CHECKS = {
+    "outbox": Check(("python3", "eng/ci/outbox.py")),
+    "framework": Check(("python3", "eng/ci/framework.py")),
     "ci-self-test": Check(("python3", "-m", "unittest", "discover", "-s", "eng/ci/tests", "-v")),
     "graph": Check(("python3", "eng/ci/graph.py")),
     "edges": Check(("python3", "eng/ci/edges.py")),
@@ -29,14 +31,20 @@ CHECKS = {
     "vectors": Check(("python3", "eng/ci/vectors.py")),
 }
 TYPES = {
+    "outbox": DocumentType(("outbox",)),
+    "framework": DocumentType(("framework",)),
     "prose": DocumentType(),
     "graph": DocumentType(("graph", "matrix")),
     "compositions": DocumentType(("compositions",), ("graph",)),
     "edges": DocumentType(("edges",), ("graph",)),
     "vectors": DocumentType(("vectors",), ("graph",)),
-    "infrastructure": DocumentType(("ci-self-test",), ("vectors", "edges", "compositions")),
+    "infrastructure": DocumentType(("ci-self-test",), ("framework", "outbox", "vectors", "edges", "compositions")),
 }
 REGISTRATIONS = (
+    Registration(("docs/framework/sqlite.md", "docs/framework/reliability.md",
+                  "docs/framework/gates.tsv", "docs/sqlite/acceptance/vectors.json"), ("outbox",)),
+    Registration(("docs/framework/*", "README.md", "CURRENT-PHASE.md",
+                   "docs/sqlite/implementation-graph.json"), ("framework",)),
     Registration(("LICENSE", ".gitignore", ".gitattributes", "eng/ci/LICENSE", "docs/*.md"), ("prose",)),
     Registration(("eng/ci/README.md", "README.md", "CURRENT-PHASE.md", "docs/sqlite/*.md"), ("graph",)),
     Registration(("eng/ci/*.py", ".github/workflows/*.yml"), ("infrastructure",)),

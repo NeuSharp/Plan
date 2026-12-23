@@ -1,0 +1,178 @@
+"""Validate the portable package graph and select affected cross-module contracts."""
+import argparse
+import csv
+from graphlib import TopologicalSorter
+import os
+from pathlib import Path
+import re
+
+from checks import check_links, distinct, require
+import samples
+
+ROOT = Path("docs/framework")
+MODULES = set("""
+core aop generators analyzers configuration validation security cache sqlite cloudflare
+providers http rpc signalr streaming messaging resilience reliability execution integration
+diagnostics usage ai harness testing wasm ci serialization
+""".split())
+ROLES = {"portable", "compiler", "bridge", "host", "tool", "testing", "service"}
+
+
+def table(name, columns):
+    with (ROOT / name).open(encoding="utf-8", newline="") as file:
+        reader = csv.DictReader(file, delimiter="\t")
+        require(reader.fieldnames == columns.split(), name + " header")
+        rows = list(reader)
+    require(all(None not in row and all(row.values()) for row in rows), name + " shape")
+    return rows
+
+
+def catalog(packages, gates):
+    names = distinct([p["package"].casefold() for p in packages], "project scopes")
+    require({p["module"] for p in packages} == MODULES - {"ci", "wasm"}, "Module coverage")
+    by_name = {p["package"]: p for p in packages}
+    roles = {name: p["role"] for name, p in by_name.items()}
+    require(len(names) == 53 and set(roles.values()) == ROLES, "Package coverage or roles")
+    refs = {}
+    for name, p in by_name.items():
+        require(re.fullmatch(r"[A-Z][A-Za-z0-9]*(?:\.[A-Z][A-Za-z0-9]*)*", name), name)
+        deps = p["references"]
+        refs[name] = set() if deps == "-" else distinct(deps.split(","), name)
+        require(refs[name] <= by_name.keys(), "Unknown dependency of " + name)
+        allowed = {"portable"} if p["role"] in {"portable", "testing", "service"} else {"portable", "bridge"}
+        if p["role"] == "host":
+            allowed.add("host")
+        if p["role"] in {"compiler", "tool"} or name in {"Core", "Serialization"}:
+            allowed.clear()
+        require({roles[d] for d in refs[name]} <= allowed, "Layer violation " + name)
+    require(roles.get("Core") == "portable" and roles.get("Testing") == "testing", "Foundation roles")
+    require({k for k, v in roles.items() if v == "compiler"} ==
+            {"Generators", "Analyzers", "Sqlite.Generator"}, "Compiler leakage")
+    require({k for k, v in roles.items() if v == "host"} ==
+            {"Cloudflare.SharpFlare", "Cloudflare.Runtime.SharpFlare"}, "Host isolation")
+    require(all(n in names for n in MODULES - {"ci", "wasm", "cloudflare"}), "Missing primary project")
+    for name, row in by_name.items():
+        if name.lower() in MODULES:
+            require(row["module"] == name.lower(), "Wrong primary owner " + name)
+    tuple(TopologicalSorter(refs).static_order())
+    require(distinct([g["owner"] for g in gates], "gate owners") == MODULES, "Gate coverage")
+    require(distinct([g["id"] for g in gates], "gate IDs") ==
+            {f"F{i:02}" for i in range(1, len(MODULES) + 1)}, "Gate IDs")
+    for g in gates:
+        actors = distinct(g["participants"].split(","), g["id"])
+        require(g["owner"] in actors and len(actors) > 1 and actors <= MODULES and
+                g["stimulus"] != g["oracle"], "Invalid gate " + g["id"])
+    return by_name, refs, gates
+
+
+def read_catalog():
+    return catalog(table("packages.tsv", "module package role references"),
+                   table("gates.tsv", "id owner participants stimulus oracle"))
+
+
+def impact(changed, data):
+    packages, refs, gates = data
+    require(changed <= MODULES, f"Unknown modules {changed - MODULES}")
+    # Propagate through the actual changed projects. A bridge does not taint its siblings.
+    touched = set(changed)
+    if touched & {"ci", "wasm", "testing", "generators", "analyzers"}:
+        touched = MODULES.copy()
+    affected = {name for name, p in packages.items() if p["module"] in touched}
+    for name in TopologicalSorter(refs).static_order():
+        if affected & refs[name]:
+            affected.add(name)
+            touched.add(packages[name]["module"])
+    selected = [g for g in gates if touched.intersection(g["participants"].split(","))]
+    return sorted(touched | {g["owner"] for g in selected}), sorted(g["id"] for g in selected)
+
+
+def flows(gates):
+    rows = table("flows.tsv", "id gates name fixture cut assertion recovery")
+    require(distinct([r["id"] for r in rows], "flows") == {f"E{i:02}" for i in range(1, 10)},
+            "Scenario roster")
+    covered = set()
+    for row in rows:
+        covered.update(distinct(row["gates"].split(","), row["id"]))
+        require(len({row[k] for k in ("fixture", "cut", "assertion", "recovery")}) == 4,
+                "Incomplete scenario " + row["id"])
+    require(covered == {g["id"] for g in gates}, "Unknown or unreachable gate")
+    return rows
+
+
+def selected_flows(rows, selected):
+    return [r["id"] for r in rows if set(selected).intersection(r["gates"].split(","))]
+
+
+def changed_modules(paths):
+    changed = {Path(p).stem for p in paths}
+    if not paths or any(Path(p).parent != ROOT or not p.endswith(".md") for p in paths) or "README" in changed:
+        changed = MODULES
+    return sorted(changed)
+
+
+MAPPING = "## 上游行为与实施映射"
+HEADER = "| 顺序 | 上游源码 | 上游测试 | Kx 落点与差异 | 验收 |"
+PINNED = re.compile(r"\]\(https://github\.com/[^/]+/[^/]+/blob/[a-f0-9]{40}/[^)#\s]+#L[1-9]\d*(?:-L\d+)?\)")
+
+
+def references(content, path):
+    require(content.count(MAPPING) == 1, f"Missing or duplicate implementation map in {path}")
+    body, section = content.split(MAPPING)
+    require(section.count(HEADER) == 1, f"Missing implementation header in {path}")
+    lines = section.split(HEADER)[1].strip().splitlines()
+    require(lines and lines[0].replace(" ", "") == "|---|---|---|---|---|", f"Bad table in {path}")
+    rows = [line for line in lines[1:] if line.startswith("|")]
+    require(len(rows) >= 4 and rows == lines[1:1 + len(rows)], f"Incomplete mapping in {path}")
+    for n, line in enumerate(rows, 1):
+        cells = [s.strip() for s in line.strip("|").split("|")]
+        where = f"{path} mapping {n}"
+        require(len(cells) == 5 and all(cells) and cells[0] == str(n), where + " order or shape")
+        for field in cells[1:3]:
+            require(PINNED.search(field), where + " needs a source and a test pinned to lines")
+        case = re.search(r"[A-Za-z][A-Za-z0-9_.-]*", cells[-1])
+        require(case and re.search(r"(?<![\w.-])" + re.escape(case[0]) + r"(?![a-zA-Z0-9_-])",
+                                   body, re.ASCII), where + " unknown acceptance reference")
+    return len(rows)
+
+
+def documents(modules, gates):
+    require(modules and modules <= MODULES, "Empty or unknown module selection")
+    expected = {f"{m}.md" for m in MODULES} | {"README.md", "packages.tsv", "gates.tsv", "flows.tsv"}
+    expected.add("design.lock.json")
+    require({p.name for p in ROOT.iterdir() if p.name != ".DS_Store"} == expected, "Framework file roster")
+    nav = (ROOT / "README.md").read_text()
+    for name in MODULES:
+        require(f"]({name}.md)" in nav, "Missing module link " + name)
+    paths = [ROOT / f"{m}.md" for m in sorted(modules)]
+    check_links([ROOT / "README.md", *paths])
+    total = 0
+    for path in paths:
+        content = path.read_text()
+        total += references(content, path)
+        require(content.count("\n```") % 2 == 0, f"Unclosed code block in {path}")
+        gate = next(g["id"] for g in gates if g["owner"] == path.stem)
+        require(re.search(rf"\b{gate}\b", content), f"Missing {gate} in {path}")
+        steps = re.findall(r"^##+\s+.*?\b(M[1-4])\b", content, re.M)
+        require(steps == ["M1", "M2", "M3", "M4"], f"Stage order {path}: {steps}")
+    samples.verify(ROOT, modules)
+    print(f"Checked {total} implementation mappings in {len(paths)} module plans")
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--impact", nargs="+", choices=sorted(MODULES))
+    args = parser.parse_args()
+    data = read_catalog()
+    changes = args.impact or os.environ.get("KX_CHANGED_MODULES", "").split() or MODULES
+    modules, gates = impact(set(changes), data)
+    documents(set(modules), data[2])
+    print(f"Validated {len(data[0])} projects. Modules:", *modules)
+    print("Integration gates:", *gates)
+    print("Scenarios:", *selected_flows(flows(data[2]), gates))
+
+    from schedule import verify
+    verify()
+
+
+if __name__ == "__main__":
+    main()

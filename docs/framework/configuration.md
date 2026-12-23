@@ -1,0 +1,59 @@
+# Kx.Configuration · 实施与 TestSpec
+
+F03 的跨模块样本由本模块在 M3 定义，先用受控替身跑通。实际联合验证独立按 [联合用例表](gates.tsv) 和调度图执行，不给主包增加其他参与方的运行时依赖。
+
+每个阶段验收到对应编号，以下均为待实现步骤。运行时只需 Core。测试使用固定部署源，CF 适配等 Runtime 的 ICfEnvironment 契约可消费后单独合入，不阻塞手工 Binder。
+
+## M1 合同与负例
+
+- 在 `src/Kx.Configuration/{Contracts,Attributes}.cs` 固定 Design 全部公开签名。在 `tests/Kx.Configuration.Tests/` 加 `SourceTests.cs`、`BindingTests.cs`、`SnapshotTests.cs`、`FlagsTests.cs`、`SecretTests.cs`。基线为 `app.limit:int`、`app.nested.values:IReadOnlyList<string>`、`app.live:bool=false`、`SecretRef("API_KEY")`，匿名上下文，Revision=1。
+- CFG01 设 Defaults.limit=2、Profile.limit=3、KX__APP__LIMIT=5，按所有层内排列得到 5。重复键、空段、单下划线和非 ASCII 报 key。空串、空格、前导 +、01、2147483648 报 format，缺失报 missing。未知键报 unknown。键数 1024/1025、长度 128/129、单值 4096/4097、字符合计 65536/65537 分别在合并层断言边界与 limit。
+- CFG02 在 `tests/Kx.Generators.Tests/Features/Configuration/` 建编译样本。重复路径、循环 record、secret 标在 string 和默认 true 的 feature 依次报 KXCONFIGURATION001、002、003、003，定位到冲突参数。无修改、只换源码顺序时快照字节一致且 Binder 发射不重复。修改一个根只改变该根。
+
+## M2 绑定、快照与生成
+
+1. 写 `ConfigInputMerger.cs`、`FixedConfigSource.cs` 与 `ConfigStore.cs`。测试调度器在 ReadAsync 和 Accept 处设置屏障，读操作只见上一次完整值。在 `SnapshotFlags.cs` 静态捕获旗标。
+2. 在 `src/Kx.Generators/Features/Configuration/` 实现属性读取、环检测、键表、静态构造和诊断。CFG03 以 values.0=a、values.1=b 绑定只含此列表的嵌套 record，断言生成和手工两路都得到 [a,b]。Profile 仅 values.0=c 得 [c]，仅 values.1=c 报 index。经只读集合尝试覆写失败。live 缺省及未知名均 false，覆盖后 true，已捕获旧对象不变。
+3. CFG04 先 Capture 报 unavailable。1 发布后，2 的嵌套校验失败报 invalid 并保留 1。3 的读取被挂起，4 先成功，恢复 3 报 stale，重复 4、0 也报 stale。5 在读取后取消、6 在提交前到截止时间、7 源异常，依次观察取消、core.deadline_exceeded、source，Capture 保持 4。并发 100 个读者不得见跨版本拼接。检查错误均带 Design 所列模块前缀。
+
+### CFG07 文件与静态绑定逐段复核
+
+在独立消费者 `tests/Kx.Configuration.Tests/Fixtures/` 保存 Design 的 338 字节 UTF-8 配置文件及手写的 AppSettings 断言。把 `ConfigFile` 线 DTO 放到调用方，静态 codec 仅属于独立消费项目，另一组直接传 `ConfigInput`。固定两个入口产生相同 Revision、3 个最终键、相同对象值，两个重排后的 JSON 文档再导出须与原文件逐字节一致。使环境层 limit 覆盖无效的 profile.limit="abc" 仍得 5，移除环境层 limit 时才报 format。将 c 改为非 ASCII 的 é，读取 U+00E9，按默认 JSON 转义重写为 `\u00E9`，单个字符串值的长度计 1 而非 6。
+
+| 单次改变 | 必须观察 |
+| --- | --- |
+| revision 改成数字、带前导零、9223372036854775808、null，或将 value 改为 JSON 布尔 | configuration.input，Store 未收到候选值 |
+| 键值对象多一个未知属性、重复 value、顶层重复 profile、漏 defaults、缺少结束大括号或多第二个值 | input。重复属性包括解码后同名的 `key` 与 `k\u0065y` |
+| 两条 Setting 具有相同 key；Defaults.values.0 改为 values.2 导致低层索引有洞 | 前者 key，后者 index，即便高层仅保留索引 0 |
+| 仅改变一个输入的 revision 为 "9223372036854775807" | 精确通过。再次发布同一版本得 stale，不对版本执行自增 |
+| Worker 文件含非空 environment | 拒绝装配，宿主读取数 0。改为 [] 后，按 LIMIT、LIVE 顺序各读一次，仍生成相同值 |
+| 添加 `app.apikey` 企图代替秘密参数，或未经登记的名字请求 UseAsync | 前者 unknown，后者 secret_denied。回调计数、秘密访问数均为 0 |
+
+逐项从刚发布成功的 Revision=1 快照重新开始，坏输入不得改动旧引用。分别在输入前补空白到 1048576 和 1048577 字节，前者可读取，后者 limit。只归档错误类别、阶段、配置版本和调用计数，禁止记录实际配置值。
+
+## M3 适配与故障
+
+- 在 `src/Kx.Cloudflare.Configuration/{WorkerConfigSource,WorkerSecretSource}.cs` 实现 Worker 连接，在 `tests/Kx.Cloudflare.Configuration.Tests/` 跑计数环境、workerd 和真实隔离部署。CFG05 两个请求交错，逐一切换环境标记，不得跨请求复用 handle。只读取已声明变量，未提供变量回退。缺失的密钥、空密钥、未授权名称使回调数为 0，允许名正常时回调一次。清单冲突装配失败。注入合成哨兵，断言配置快照、生成物、日志、错误与证据零匹配，报告只留计数。
+- CFG06 在回调前取消，无回调。回调后取消，至多一次且不重新执行。Worker 重建换 Revision 与密钥，运行中的调用保持旧快照，新调用只见新绑定。无云凭据时仅记录未验证，云适配发行以真实部署报告为条件。
+
+- F03 以快照 7 受理匿名及已授权两个请求。尝试提交快照 8，端口 70000 超出校验上限，另有合成秘密哨兵。通过组合根的 IConfigCheck 调用 IValidator，断言 8 被拒绝，7 持续可读，错误和 trace 未出现哨兵，受保护入口仍按既有策略重新鉴权。
+
+## M4 独立消费与放行
+
+在 Plan 运行 `python3 eng/ci/schedule.py --module configuration` 查阅任务和依赖。以下均为将来的验收要求。以手写/生成的相同消费者运行普通 .NET、NativeAOT、NetWasm 与独立 .NET 12 WASI 探针，按目标报告。1/64/256 个字段对比绑定分配、Capture p95、生成增量时间和压缩体积。热读一万次宿主调用数为 0。最小消费包不得携带 CF、Validation、Roslyn。把 CFG01–07 实际值与错误码、诊断位置、版本时序、包依赖和宿主矩阵存入 `artifacts/framework/<sha>/configuration/M4/`。新配置键只允许带兼容默认值，删除、重命名、转换规则变化先升级配置版本，在独立部署中回放旧样本并阻止混用。
+
+## 上游行为与实施映射
+
+唯一主参照为 Spring Boot 4.2.1 的配置绑定器。以 [Binder.findProperty](https://github.com/spring-projects/spring-boot/blob/7d86639408f0a37eeb3fddb484b2dc393626a5c9/core/spring-boot/src/main/java/org/springframework/boot/context/properties/bind/Binder.java#L463) 和 [BinderTests.bindToValueWhenMultipleCandidatesShouldReturnFirst](https://github.com/spring-projects/spring-boot/blob/7d86639408f0a37eeb3fddb484b2dc393626a5c9/core/spring-boot/src/test/java/org/springframework/boot/context/properties/bind/BinderTests.java#L136) 核对真实优先级，保留优先源胜出与绑定后校验。对 Worker 采用显式分层输入、构造器生成、单次调用的密钥访问与一次性快照发布。下表的版本竞争和秘密隔离是 Kx 新增约束。
+
+| 顺序 | 上游源码 | 上游测试 | Kx 落点与差异 | 验收 |
+| --- | --- | --- | --- | --- |
+| 1 | [Binder.findProperty](https://github.com/spring-projects/spring-boot/blob/7d86639408f0a37eeb3fddb484b2dc393626a5c9/core/spring-boot/src/main/java/org/springframework/boot/context/properties/bind/Binder.java#L463) | [BinderTests.bindToValueWhenMultipleCandidatesShouldReturnFirst](https://github.com/spring-projects/spring-boot/blob/7d86639408f0a37eeb3fddb484b2dc393626a5c9/core/spring-boot/src/test/java/org/springframework/boot/context/properties/bind/BinderTests.java#L136) | `ConfigInputMerger.cs` 将按优先级先命中改为低到高整层覆盖，保留等价的最终值。 | CFG01 三层依次给 2、3、5，任意层内排列均得到 5。 |
+| 2 | [SystemEnvironmentPropertyMapper.map](https://github.com/spring-projects/spring-boot/blob/7d86639408f0a37eeb3fddb484b2dc393626a5c9/core/spring-boot/src/main/java/org/springframework/boot/context/properties/source/SystemEnvironmentPropertyMapper.java#L52) | [SystemEnvironmentPropertyMapperTests.mapFromStringShouldReturnBestGuess](https://github.com/spring-projects/spring-boot/blob/7d86639408f0a37eeb3fddb484b2dc393626a5c9/core/spring-boot/src/test/java/org/springframework/boot/context/properties/source/SystemEnvironmentPropertyMapperTests.java#L28) | `WorkerConfigSource.ReadAsync` 只取声明名，`ConfigInputMerger.cs` 将 KX__ 和双下划线静态映射为路径，不接受宽松别名。 | CFG01 单下划线报 key。CFG07 读 LIMIT、LIVE 各一次，得到 5 和 true。 |
+| 3 | [NoUnboundElementsBindHandler.isOverriddenCollectionElement](https://github.com/spring-projects/spring-boot/blob/7d86639408f0a37eeb3fddb484b2dc393626a5c9/core/spring-boot/src/main/java/org/springframework/boot/context/properties/bind/handler/NoUnboundElementsBindHandler.java#L117) | [NoUnboundElementsBindHandlerTests.bindWhenUsingNoUnboundElementsHandlerShouldBindIfUnboundCollectionProperties](https://github.com/spring-projects/spring-boot/blob/7d86639408f0a37eeb3fddb484b2dc393626a5c9/core/spring-boot/src/test/java/org/springframework/boot/context/properties/bind/handler/NoUnboundElementsBindHandlerTests.java#L102) | `ConfigInputMerger.cs` 逐层检验索引，再整表替换旧列表，未消费键一律拒绝。 | CFG03 高层只有索引 0 时仅保留 c，只有索引 1 时报 index。 |
+| 4 | [Binder.bindDataObject](https://github.com/spring-projects/spring-boot/blob/7d86639408f0a37eeb3fddb484b2dc393626a5c9/core/spring-boot/src/main/java/org/springframework/boot/context/properties/bind/Binder.java#L485) | [BinderTests.bindToBeanWithCycle](https://github.com/spring-projects/spring-boot/blob/7d86639408f0a37eeb3fddb484b2dc393626a5c9/core/spring-boot/src/test/java/org/springframework/boot/context/properties/bind/BinderTests.java#L276) | `Features/Configuration/Graph.cs` 在编译期拒绝循环。生成 `AppSettingsBinder.Bind` 直调唯一构造器，不递归探测运行时 bean。 | CFG02 循环 record 报 KXCONFIGURATION002。CFG03 只含列表的嵌套对象非空。 |
+| 5 | [Binder.bindProperty](https://github.com/spring-projects/spring-boot/blob/7d86639408f0a37eeb3fddb484b2dc393626a5c9/core/spring-boot/src/main/java/org/springframework/boot/context/properties/bind/Binder.java#L477) | [BinderTests.bindToValueWithPlaceholdersShouldResolve](https://github.com/spring-projects/spring-boot/blob/7d86639408f0a37eeb3fddb484b2dc393626a5c9/core/spring-boot/src/test/java/org/springframework/boot/context/properties/bind/BinderTests.java#L144) | `AppSettingsBinder.Bind` 保留静态标量转换，明令禁用占位符展开。文件适配器先验证线类型，保留重复键证据。 | CFG07 338 字节金样得 9007199254740993，JSON 布尔作为 value 报 input，字符串 `${OTHER}` 原样保留。 |
+| 6 | [ValidationBindHandler.onFinish](https://github.com/spring-projects/spring-boot/blob/7d86639408f0a37eeb3fddb484b2dc393626a5c9/core/spring-boot/src/main/java/org/springframework/boot/context/properties/bind/validation/ValidationBindHandler.java#L95) | [ValidationBindHandlerTests.bindShouldValidateNestedProperties](https://github.com/spring-projects/spring-boot/blob/7d86639408f0a37eeb3fddb484b2dc393626a5c9/core/spring-boot/src/test/java/org/springframework/boot/context/properties/bind/validation/ValidationBindHandlerTests.java#L85) | `ConfigStore.RefreshAsync` 校验整棵候选对象，再在发布段复核 Revision。由 `SnapshotFlags.Enabled` 读取已捕获版本。 | CFG04 4 先发布后 3 报 stale。F03 拒绝 8，旧请求仍看到 7。 |
+| 7 | [ValidationBindHandler.validateAndPush](https://github.com/spring-projects/spring-boot/blob/7d86639408f0a37eeb3fddb484b2dc393626a5c9/core/spring-boot/src/main/java/org/springframework/boot/context/properties/bind/validation/ValidationBindHandler.java#L125) | [ValidationBindHandlerTests.validationErrorsForCamelCaseFieldsShouldContainRejectedValue](https://github.com/spring-projects/spring-boot/blob/7d86639408f0a37eeb3fddb484b2dc393626a5c9/core/spring-boot/src/test/java/org/springframework/boot/context/properties/bind/validation/ValidationBindHandlerTests.java#L192) | `WorkerSecretSource.UseAsync` 与输入绑定分离。拒绝值不能进入错误，回调只在名称和实际绑定同时有效时执行。 | CFG05 合成秘密在错误、日志、证据均为 0 次。CFG06 取消后回调不重放。 |
+
+并行顺序按 1 固定输入后，以 2–3 实现合并、4–5 实现静态构造、7 建立环境替身，三路独立。6 在两条转换路径同值后合并，真实环境与 F03 按调度图放行。回退时保留当前已验证快照，重新发布旧内容必须使用更大的 Revision。秘密源失败时关闭依赖该秘密的操作，禁止用旧明文顶替。

@@ -1,0 +1,78 @@
+# Cloudflare · 平台实施和 TestSpec
+
+在 Plan 用 `python3 eng/ci/schedule.py --module cloudflare` 查阅调度。以下为后续实施边界。SQLite 的 SQ-PORTS 和 SQ-BRIDGE 仍有唯一所有者，数据库变更回到原合同和夹具。
+
+## M1 · 独立冻结
+
+固定 Design 的 `cloudflare.md` 和 `providers.md` 两组公开声明。分 `src/Kx.Cloudflare.Runtime/`、`src/Kx.Cloudflare.Runtime.SharpFlare/`、`src/Kx.Cloudflare.Management/` 与各自 `tests/<包名>.Tests/`。Runtime 下按 Bodies、Environment、Kv、Queue、Trigger、Workflow、Sockets、Ai、Service、R2 分文件。对照 `SQ-PORTS` 固定规范先写两种独立夹具，一种完整回放调用序列，一种严格执行租约和读取状态。缺少任一能力、对象已过期或传入错误类型时，要求零次宿主调用。不得等待具体 SDK 才冻结规范。
+
+## M2 · 三条并行工作
+
+* 端口组按 Runtime 合同和 ICfR2 实现签名测试，收口检查 [SQ-PORTS](../sqlite/tasks/SQ-PORTS.md) 的真实通过记录。CF1 使用同名变量与 secret 的部署清单应拒绝，配置缺失返回 null，读取 secret 不写入日志。KV 空字节命中，TTL 59 拒绝，60 传 60。服务路径 //example 与含换行的头在发送前失败。
+* 适配组先使用受控替身。CF2 用数组 [8,0,255,9] 的中间两字节，提交后立刻清零原数组，接收仍为 [0,255]。批 A、B 只一次发送，A Ack，B Retry(5)，重复 Ack 或把另一批 ID 传入时拒绝。发出后丢回执为 SubmittedUnknown。CF3 对同一 DO 连续 Set(100)、Set(200)、Delete，预期 Get 依次为 100、200、null。Cron 重复触发同一时间，调度键相同。未知 workflow 状态原样返回，未绑定时 Start 不得调用公网接口。ICfAi 分别只注入模型、只注入索引、两者都注入，缺失路径、别名大小写不符、Gateway 参数未受支持均零派发。合法检索只命中指定索引，不调用模型。
+* 管理组 CF5 用受控响应重放空页后有游标、特殊字符 cursor、无 name、重复游标、错误 success、401、429、503 及返回前取消。仅可推进合法下一页，禁止泄露原始响应或令牌。header 为 Retry-After: 3 时返回 ManagementException 且 RetryAfterMs=3000，客户端不自动再次发送。外接 ReadOnly 策略余量 2500ms 时也不重发，HTTP-date 已过期取 0，非法值返回 null 并关闭重试。确认管理包单独消费无需 SDK。
+
+### CF5 管理协议具体向量
+
+在 `tests/Kx.Cloudflare.Management.Tests/Fixtures/v1/` 固定请求路径、响应原始 UTF-8 和预期。账户输入 32 个大写 A，limit=2，cursor 为 `a+/%你`。传输端应只收到一次 `/accounts/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa/r2/buckets?per_page=2&cursor=a%2B%2F%25%E4%BD%A0`。首个成功响应如下。
+
+```json
+{"success":true,"result":{"buckets":[{"name":"a","storage_class":"Future","extra":{"v":2}},{"name":"b","location":null}]},"result_info":{"cursor":"x","is_truncated":true},"errors":[]}
+```
+
+1. 预期 (a,null,Future)、(b,null,null) 及游标 x。未知结构 extra 完整跳过。将 storage_class 换为 storageClass 预期 null。将 success 换成字符串 true、在 name 后加重复转义键 `n\u0061me`、在 JSON 尾附加对象、添加非法 UTF-8、注释或未配对代理项时拒绝整页。每次仅改一个变量。
+2. 用空白填充到 1,048,576 字节仍通过，再加一个字节必须提前关闭响应。深度 32/33、每对象 128/129 字段、游标 4096/4097 字节分别通过/拒绝。输入 x→y→x 在第三页交付前终止。is_truncated=true 且无 token 为错误。第二次读取前取消时不派发，已打开响应只释放一次。
+3. 相同 body 改 HTTP 为 403、429、503，按状态分类。200 且 errors 非空不交付 buckets。429 的 Retry-After 分别输入十进制 3、等于当前时刻的 HTTP-date、超出 Int32 毫秒范围的秒数、负数，等待值分别 3000、0、2147483647、null。断言外部错误不含供应商错误原文。
+
+## M3 · 真实绑定与故障
+
+1. 待 [SQ-BRIDGE](../sqlite/tasks/SQ-BRIDGE.md) 后用同一入口并装数据库与 Runtime，检查 ABI 清单中无重复符号、旧 shim 或漏导出。CF4 / F10 建表后写入 7，保留旧调用的包装对象。下次事件用旧包装读写均拒绝且零派发。用新包装在 transactionSync 写 8 后抛错，重建实例只见 7。模拟替身和真实 workerd 各保留一份证据。
+2. CF6 WebSocket 保存长度 1024 的附件并清空内存，新事件读出完全相同内容。1025 字节在调用前拒绝，旧代令牌不可复用，真实休眠后必须重新授权。服务绑定中断响应，读者释放一次。AI 的 SSE 分片和 R2 的上传中止分别复用 [AI](ai.md) 和 [Providers](providers.md) 向量。CF7 通过真实 Workflow 外部定义发送 0、255 的二进制负载，验证 base64 往返、状态、事件和终止。仅绑定可用时才列为已验证。
+3. 各调用保留能力键、序号、输入长度、是否提交、是否确认、释放计数。重叠读、释放时异常、重复 Promise 回调和迟到的成功不能改变第一结论。真实远端能力单列，默认离线任务不连接计费端点。
+
+4. CF8 在 `tests/Kx.Cloudflare.Runtime.SharpFlare.Tests/BridgeStatsTests.cs` 注入 2 项各 3 字节的 sendBatch，桥各自复制一次，首次回应丢失再晚到成功回调。预期 Dispatches=1、Completions=1、Unknown=1、BytesOut=6、BytesIn=0、Copies=2，关闭后 LiveHandles=0。再测调用前取消、能力缺失，均零增量。将计数夹具设为 long.MaxValue−1 后加 6 必须饱和并置 Overflow。对照独立账单记录，在没有供应方计量时不得因 1 次提交或 2 项消息自动记费。
+5. CF9 按入口分别建立两个 RuntimeBindings，同一流分片长度为 0、3、1，目标缓冲长度为 2。预期返回长度 2、1、1、0，不能在处理中途把空块当 EOF。关闭首个实例后其旧包装拒绝，第二实例仍可使用。注入缺失 BodyBytes、重复消息 ID 和清单冲突时不允许任何 Ack。相同的工作流二进制 [0,255] 只接受 v=1、base64=AP8=，未知版本和非法填充不推进。
+
+### CF10–CF15 管理端独立验收
+
+M1 先冻结 ResourceAdmin、WorkerAnalytics 的 DTO 与两类 transport，在 `tests/Kx.Cloudflare.Management.Tests/Fixtures/` 按 CF 编号分别存放原始请求、响应及预期。M2 复用 CF5 的 UTF-8、状态和限流规则，按以下文件并行实现。M3 合并只读消费者，分别用缺权限、拒绝、空数据、格式漂移和正常响应验收。每项先用离线夹具，远端仅在有授权的专用账号单独验证。
+
+1. CF10 `ResourceAdmin.Dns.cs`。zone 传 32 个大写 A，精确断言 GET 小写路径和 page=1、per_page=50。返回 50 项，第二页 1 项，首条 TXT 的 ttl=1 保持原值，敏感 content 不进 DTO。第二页复制首项 ID、count 不符或 total_pages 缩水须拒绝完整快照。重复页不得发第三次请求。
+2. CF11 `ResourceAdmin.Routes.cs`。同 zone 下分别返回带脚本和无 script 的两条记录，两条都保留，第二条 Script=null。只发 1 次 GET，不附 page；出现未知后页标记拒绝。修改 scope 到另一 zone，拒绝且零 I/O。
+3. CF12 `ResourceAdmin.Access.cs`。只允许账户路径，拒绝非清单账号；类型 future 和缺 domain 保留原始类型及 null。注入 policies 和 canary 凭据，响应对象、日志与诊断均不包含此内容。403 返回 cloudflare.denied，禁止请求更高权限或切换 zone 重试。
+4. CF13 `ResourceAdmin.Rulesets.cs`。根 result_info.cursors.after 给出 `x+/`，下一请求必须含 `cursor=x%2B%2F`。三条 phase 分别为自定义、托管、future，原始元数据三项，WAF 视图两项。未知 kind 不推断启用，重复 token 不交付快照。另测 HTTP 200 但 result 不是数组，拒绝而不转换成空清单。
+5. CF14 `WorkerAnalytics.cs`。固定账号、脚本及 [1000,2000) 毫秒，断言 POST /graphql、四个独立变量、上界为 1999。第一次 100 条触顶，拆成 [1000,1500)、[1500,2000)，各返一项，预期 3 次查询、按时间顺序 2 项。未知状态保留。错误数组与部分 data 同时出现时交付 0 项。单毫秒仍饱和时停止，不把样本写入 Usage。
+6. CF15 `ResourceAdmin.Usage.cs`。授权夹具请求 2025-05-01 到 2025-05-31，额外一天零 I/O。相同单位分别传入 0、缺失、0.125 和 9007199254740993，预期保留精确数字文本或 null。Correction 不覆盖旧项。未启用 Alpha 的配置在派发前拒绝，远端 403 单独记为受限。不得发起 POST 成本查询或拼造账单。
+
+CF10–CF15 使用不同的凭据句柄，混入 Worker env、执行未注册的 Hyperdrive 或专业处理、将 AI Search 请求误送 Vectorize、经管理 HTTP 代理工作流时要求零派发。每个向量记录路径模板、操作、授权范围、页数和拒绝码，日志不得包含真实路径参数、脚本名、账户用量与凭据。任一资源资格失效只关闭对应操作。
+
+## M4 · 独立消费与证据
+
+用仅 KV、仅管理清单、仅消息、数据库加 Runtime 四个消费者验证依赖闭包和可达的 JS 导出。按 [WASM](wasm.md) 分列记录每种能力的 BCL、workerd、真实宿主、资源和许可结果。对照手写绑定，记录同样数据的跨桥次数、复制字节、峰值、冷启动、p95 和终止后未释放句柄数。最后一项必须为零。归档 `artifacts/framework/<sha>/cloudflare/M4/` 下的 CF1–CF15、F10、SQ 交接摘要和各入口的独立结论。能力掉级时禁用对应入口并回退先前合格的适配版本，不影响纯管理调用或可移植端口。
+
+## 上游行为与实施映射
+
+唯一主参照为 SharpFlare 0.2.1 的 [CfEnv](https://github.com/sebastienros/SharpFlare/blob/88b9809fc8d9d5eebc8f53dede2d2a9756c38941/src/SharpFlare/CfEnv.cs) 和 [DesktopTestingFakesTests](https://github.com/sebastienros/SharpFlare/blob/88b9809fc8d9d5eebc8f53dede2d2a9756c38941/tests/SharpFlare.Tests/DesktopTestingFakesTests.cs)。保留公开绑定与入口约定，单独施加租约、精确字节及权限检查。仅对 SDK 缺口使用 workerd 的协议用例和 Cloudflare 官方客户端的 REST 形状做补充对照。
+
+| 顺序 | 上游源码 | 上游测试 | Kx 落点与差异 | 验收 |
+| --- | --- | --- | --- | --- |
+| 1 | [CfEnv.TryGetVar 与 TryGetSecret](https://github.com/sebastienros/SharpFlare/blob/88b9809fc8d9d5eebc8f53dede2d2a9756c38941/src/SharpFlare/CfEnv.cs#L89-L116) | [FakeCfEnv_And_FakeCfExecutionContext_CaptureVarsWaitUntilAndKv](https://github.com/sebastienros/SharpFlare/blob/88b9809fc8d9d5eebc8f53dede2d2a9756c38941/tests/SharpFlare.Tests/DesktopTestingFakesTests.cs#L34) | `RuntimeBindings.Environment` 和 `Kv` 区分命名清单和空值。变量、秘密不能共享允许列表。 | CF1 清单交集拒绝，TTL 59 零派发，60 原样传入。 |
+| 2 | [CfQueue.SendBytesAsync 与 SendBatchAsync](https://github.com/sebastienros/SharpFlare/blob/88b9809fc8d9d5eebc8f53dede2d2a9756c38941/src/SharpFlare/Bindings/CfQueue.cs#L136-L178) | [FakeCfQueue_TracksSentMessagesAndIncomingAckRetry](https://github.com/sebastienros/SharpFlare/blob/88b9809fc8d9d5eebc8f53dede2d2a9756c38941/tests/SharpFlare.Tests/DesktopTestingFakesTests.cs#L131) | `ICfQueue.SendBatchAsync` 仅在 bytes 语义成立时启用。Delivery 独立跟踪每条决定。 | CF2 切片读出 [0,255]，发送一次，Ack(A) 与 Retry(B,5) 不互相覆盖。 |
+| 3 | [CfDurableObjectStorage.GetAlarmAsync](https://github.com/sebastienros/SharpFlare/blob/88b9809fc8d9d5eebc8f53dede2d2a9756c38941/src/SharpFlare/Bindings/CfDurableObject.cs#L823-L859) | [FakeCfDurableObjectNamespace_RunsRealDoClassKvSqlAndAlarm](https://github.com/sebastienros/SharpFlare/blob/88b9809fc8d9d5eebc8f53dede2d2a9756c38941/tests/SharpFlare.Tests/DesktopTestingFakesTests.cs#L180) | `RuntimeBindings.Alarm` 使用同对象单闹钟，`Scheduled` 保留原始事件调度时间。 | CF3 依次读取 100、200、null，同一 Cron 时间重复到达产生相同调度键。 |
+| 4 | [CfAi.RunStreamAsync](https://github.com/sebastienros/SharpFlare/blob/88b9809fc8d9d5eebc8f53dede2d2a9756c38941/src/SharpFlare/Bindings/CfAi.cs#L150) | [FakeCfVectorizeIndex_RanksMatchesByCosineSimilarity](https://github.com/sebastienros/SharpFlare/blob/88b9809fc8d9d5eebc8f53dede2d2a9756c38941/tests/SharpFlare.Tests/DesktopTestingFakesTests.cs#L155) | `RuntimeBindings.Ai` 分离模型和检索路径。相似度替身只测路由，Gateway 必须有独立实测能力。 | CF3 缺模型仅允许合法检索，缺 Gateway 参数支持时模型调用 0 次。 |
+| 5 | [CfDurableObjectSqlStorage.Exec](https://github.com/sebastienros/SharpFlare/blob/88b9809fc8d9d5eebc8f53dede2d2a9756c38941/src/SharpFlare/Bindings/CfDurableObject.cs#L549) | [testDurableObjectWorker](https://github.com/sebastienros/SharpFlare/blob/88b9809fc8d9d5eebc8f53dede2d2a9756c38941/tests/run-integration-tests.mjs#L290) | `RuntimeBindings.DisposeAsync` 终止请求，数据库事务借用 SQ-BRIDGE 已验证的同步入口，补充跨代访问反例。 | CF4 / F10 旧对象零调用，写入 8 后抛错，重建只读到 7。 |
+| 6 | [BaseBuckets.list](https://github.com/cloudflare/cloudflare-typescript/blob/a676afa514671711518f0d45421f65f9091d26a2/src/resources/r2/buckets/buckets.ts#L134-L149) | [buckets.test.ts 的 list 用例](https://github.com/cloudflare/cloudflare-typescript/blob/a676afa514671711518f0d45421f65f9091d26a2/tests/api-resources/r2/buckets/buckets.test.ts#L54-L79) | `BucketAdmin.ListAsync` 保留完整响应分页信息。上游 list 标为 skip，必须运行本页独立协议向量。 | CF5 未知 storage_class 保留 Future，重复 name 键拒绝，429 等待值 3000 毫秒。 |
+| 7 | [CfServiceFetcher.FetchAsync](https://github.com/sebastienros/SharpFlare/blob/88b9809fc8d9d5eebc8f53dede2d2a9756c38941/src/SharpFlare/Bindings/CfServiceFetcher.cs#L95) | [testServiceBindingsAndWebSocket](https://github.com/sebastienros/SharpFlare/blob/88b9809fc8d9d5eebc8f53dede2d2a9756c38941/tests/run-integration-tests.mjs#L355) | `RuntimeBindings.Service` 只允许固定 origin，`Socket` 增加附件与重新授权。原生 echo 不证明可休眠。 | CF6 1024 字节附件可往返，1025 零调用，中断响应只释放一次。 |
+| 8 | [WorkflowImpl.create、InstanceImpl.sendEvent](https://github.com/cloudflare/workerd/blob/d5599301371e2e0bc7232da1371eacdffb5c7d5f/src/cloudflare/internal/workflows-api.ts#L52-L123) | [workflowsApi](https://github.com/cloudflare/workerd/blob/d5599301371e2e0bc7232da1371eacdffb5c7d5f/src/cloudflare/internal/test/workflows/workflows-api-test.js#L36-L158) | `ICfWorkflow.StartAsync` 和 `SendEventAsync` 只桥接显式部署的 v1 负载，状态与终止独立观察。 | CF7 / CF9 字节 0、255 对应 AP8=，未知版本不推进，未知状态不得当作成功。 |
+| 9 | [CfQueue.SendBatchAsync](https://github.com/sebastienros/SharpFlare/blob/88b9809fc8d9d5eebc8f53dede2d2a9756c38941/src/SharpFlare/Bindings/CfQueue.cs#L151) | [bytesBodies、bufferDetachment](https://github.com/cloudflare/workerd/blob/d5599301371e2e0bc7232da1371eacdffb5c7d5f/src/tests/queue/calls.js#L937-L1020) | `RuntimeBindings.Snapshot` 单列复制、字节、提交和首次完成，拒绝以派发数推算账单。 | CF8 两条共六字节，Dispatches=1、Completions=1、Copies=2、Unknown=1，最终无存活句柄。 |
+| 10 | [CfBodyStream.ReadChunksAsync](https://github.com/sebastienros/SharpFlare/blob/88b9809fc8d9d5eebc8f53dede2d2a9756c38941/src/SharpFlare/Http/CfBodyStream.cs#L72) | [testHelloWorker](https://github.com/sebastienros/SharpFlare/blob/88b9809fc8d9d5eebc8f53dede2d2a9756c38941/tests/run-integration-tests.mjs#L99) | `ICfBody.ReadAsync` 在原生 SSE 消费路径增加单读者、空片跳过和片内偏移。 | CF9 输入块 0、3、1 且缓冲长度 2，读出 2、1、1、0；旧包装复用失败。 |
+| 11 | [BaseRecords.list](https://github.com/cloudflare/cloudflare-typescript/blob/a676afa514671711518f0d45421f65f9091d26a2/src/resources/dns/records.ts#L109) | [records.test.ts list（skip）](https://github.com/cloudflare/cloudflare-typescript/blob/a676afa514671711518f0d45421f65f9091d26a2/tests/api-resources/dns/records.test.ts#L99) | `DnsAsync` 按页读取，增加重复与 TTL 边界，省略记录内容。 | CF10 两页得到 51 项，重复 ID 阻断。 |
+| 12 | [BaseRoutes.list](https://github.com/cloudflare/cloudflare-typescript/blob/a676afa514671711518f0d45421f65f9091d26a2/src/resources/workers/routes.ts#L76) | [routes.test.ts list](https://github.com/cloudflare/cloudflare-typescript/blob/a676afa514671711518f0d45421f65f9091d26a2/tests/api-resources/workers/routes.test.ts#L74) | `RoutesAsync` 沿用 SinglePage，保留无脚本的路由。 | CF11 单次请求得到两条，缺脚本返回 null。 |
+| 13 | [BaseApplications.list](https://github.com/cloudflare/cloudflare-typescript/blob/a676afa514671711518f0d45421f65f9091d26a2/src/resources/zero-trust/access/applications/applications.ts#L200) | [applications.test.ts list（skip）](https://github.com/cloudflare/cloudflare-typescript/blob/a676afa514671711518f0d45421f65f9091d26a2/tests/api-resources/zero-trust/access/applications/applications.test.ts#L127) | `AccessAsync` 固定 account 范围，授权和应用枚举分离。 | CF12 新类型原样保留，403 无跨范围重试。 |
+| 14 | [BaseRulesets.list](https://github.com/cloudflare/cloudflare-typescript/blob/a676afa514671711518f0d45421f65f9091d26a2/src/resources/rulesets/rulesets.ts#L151) | [rulesets.test.ts list（skip）](https://github.com/cloudflare/cloudflare-typescript/blob/a676afa514671711518f0d45421f65f9091d26a2/tests/api-resources/rulesets/rulesets.test.ts#L49) | `RulesetsAsync` 仅查 zone，使用原始响应 after，拒绝 SDK 未约束的任意结果形状。 | CF13 WAF 视图两条，未知 phase 保留，循环游标报错。 |
+| 15 | [fetchGraphqlResult](https://github.com/cloudflare/workers-sdk/blob/ba7384c8d0f4706e5e7ef8543994bd258884ee2f/packages/wrangler/src/cfetch/index.ts#L51) | [默认 graphql 端点](https://github.com/cloudflare/workers-sdk/blob/ba7384c8d0f4706e5e7ef8543994bd258884ee2f/packages/wrangler/src/__tests__/fetch-graphql-result.test.ts#L12) | `WorkerAnalytics.ReadAsync` 只允许固定只读查询，补充分窗和部分错误拒绝。 | CF14 三次请求返回两个样本，含 errors 时零交付。 |
+| 16 | [BaseUsage.getAccountUsageV2](https://github.com/cloudflare/cloudflare-typescript/blob/a676afa514671711518f0d45421f65f9091d26a2/src/resources/billing/usage.ts#L110) | [usage.test.ts getAccountUsageV2](https://github.com/cloudflare/cloudflare-typescript/blob/a676afa514671711518f0d45421f65f9091d26a2/tests/api-resources/billing/usage.test.ts#L101) | `UsageAsync` 保留原数字文本，限定获准账户，不映射成本。 | CF15 31 天通过，32 天零派发，大整数文本不变。 |
+
+第 11–16 步在 6 的公共响应验证完成后并行，skip 标记仅指上游样例，所有本地向量均必测。
+
+先做 1。2、3、4、6、8、10 各由独立端口与协议夹具并行推进。5 等 SQ-BRIDGE，7 等 10，9 等 2。某个薄桥失败即关闭其 operation 并保留旧资格列，管理客户端不作为回退路径。

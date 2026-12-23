@@ -1,0 +1,43 @@
+# Testing · 独立测试包和跨模块验证
+
+`python3 eng/ci/schedule.py --module testing` 列出前置与联合用例。此处均为未来产品 TestSpec。每个模块可自己手写测试替身，不等待本包发布。测试包不引入领域依赖。
+
+## M1 契约和可检出的错误
+
+在 `src/Kx.Testing/` 按类型建立 ManualClock.cs、ScriptedIds.cs、Scenario.cs 和 ScenarioEvents.cs，公开面对应 Design。`tests/Kx.Testing.Tests/` 放以下 T01–T06，`tests/consumers/Kx.Testing.cs` 仅安装该包验证公开入口。额外的宿主驱动和 F 用例归各自模块测试消费者，不进测试包。
+
+* T01 ClockTests 起点 100，读两次不变，Advance(5) 后 UTC=105、elapsed=5，SetWallTime(90) 后 90/5，Advance(-1) 失败。把墙钟设为 long.MaxValue 再加一失败，经过时间仍为 5。用 Core 的截止值 105 验证等号，另给 Resilience 的计时替身检查 UTC 倒退不增加单调剩余预算。
+* T02 IdTests 构造自 [a,a,b] 后改原数组，读取仍为 a、a、b，Remaining 3→0，第四次失败。空白项与 null 失败。Scenario 重复键、0 序号、非法点、在 before_send 丢回执、负容量在运行前失败，控制组有合法构造。
+* 同批准备变异。Advance 同时回退 elapsed、改成共享 ID 索引、允许两次 Resume 和跳过等待者清理，各须单独令对应测试失败。修复后重放同一输入，避免用产品输出反推期望。
+
+## M2 时序和故障
+
+T01/T02 与 Scenario 可并行。T03 ScenarioTests 先放行空计划，再将 `db.before_send` 第 2 次设 Pause、`db.after_commit` 第 1 次设 LoseReply、`consumer.read` 第 1 次设 Fail。放行首读，等待第二个发送到达暂停点。Snapshot 应为 Order 1、2，Occurrence 1、2。Resume 第二项后重复 Resume 必须失败。模拟一次已确认写，LoseReply 后新读仍见该行，追加访问会失败的 consumer.read。保留的旧 Snapshot 长度仍为 2，新长度为 4，AssertComplete 成功。
+
+把限额改成 3 后第 4 次访问失败，AssertComplete 报出未执行计划。另以取消先于恢复、恢复先于取消、释放先于恢复各重复 1000 次。每次检查终态、无重复 continuation、等待数与注册数恢复基线。无真实睡眠，不假设线程可用。普通托管宿主再加入两线程竞争，两种获胜顺序均不得留下第二个结果。
+
+## M3 隔离、恢复与联测
+
+* T04 FixtureTests 复用只读编译产物，A/B 两租户各以相同局部键写入不同值。分别运行 AB、BA、AB 交错和全新进程。B 初读空，清 A 不改变 B。记录 dispose 顺序。中途故意共享连接或全局缓存，须检出污染。对照 Spring 清理与 Workers 默认文件级隔离，另跑同文件单 Worker 和跨文件多 Worker。
+* T05 RecoveryTests / F25 先对显式替身执行 `step.before_commit` 故障与 `step.after_commit` 丢失回复。再在外部驱动强制终止写入进程，以同一持久命名空间新建实例。提交前恢复到旧 checkpoint，提交后读到新 checkpoint，独立新命名空间读不到两者。分别记录脚本故障和实进程恢复。实际宿主组合按 [W1–W6](wasm.md) 验收。
+* T06 ContractTests 给每个 [F 用例](gates.tsv) 单独建立维护者、输入摘要、手写参考、目标、故障、断言和清理记录。每个组合运行成功、单故障、清洁重跑。删除一条结果、复用上次提交、替换宿主标识、合并两个租户轨迹、用 workerd 代替云端，各须令该组合证据失效。联合消费者在单独目录，不给 Core 引入上层依赖。
+
+## M4 独立消费和性能
+
+对照空应用与安装测试包的测试应用，核实只有测试端出现 Kx.Testing，用正式应用与带故意错误依赖的应用做正负对照。验证 net10.0 与 net11.0 的消费者、NativeAOT 和可用的 WASM 发布后行为。目标不能加载测试设施时，保留宿主外部驱动结果，不能宣称包可在该目标执行。
+
+按 Design 的固定采样方案对比空计划、1 个暂停和 4096 次访问，报告每次分配、峰值等待、取消到释放时间、冷热分位数、最大驻留记录。重复 100 组新场景，关闭后等待与注册均为零。归档 `artifacts/framework/<sha>/testing/M4/` 内签名、依赖、用例清单、轨迹、失败复现、清理证明、原始样本与工具链。只有本包的运行结果计入本模块验收。
+
+## 上游行为与实施映射
+
+主参照为 Microsoft.Extensions.TimeProvider.Testing，使用 dotnet/extensions 的 [FakeTimeProvider.cs](https://github.com/dotnet/extensions/blob/c6f509d560aca7c03cf60cd5105046e029a56594/src/Libraries/Microsoft.Extensions.TimeProvider.Testing/FakeTimeProvider.cs) 和[测试](https://github.com/dotnet/extensions/blob/c6f509d560aca7c03cf60cd5105046e029a56594/test/Libraries/Microsoft.Extensions.TimeProvider.Testing.Tests/FakeTimeProviderTests.cs) 固定时间与异步等待行为。[Spring 缓存清理](https://github.com/spring-projects/spring-framework/blob/6774ccd8e29d35898ef2fa47073e86ade0fc0501/spring-test/src/test/java/org/springframework/test/context/cache/LruContextCacheTests.java)和 [Workers 隔离测试](https://github.com/cloudflare/workers-sdk/blob/ba7384c8d0f4706e5e7ef8543994bd258884ee2f/packages/vitest-plugin/test/isolation.test.ts) 只作为外部夹具对照。脚本调度和证据格式由 Kx 明确定义。
+
+| 顺序 | 上游源码 | 上游测试 | Kx 落点与差异 | 验收 |
+| --- | --- | --- | --- | --- |
+| 1 | [FakeTimeProvider.GetTimestamp](https://github.com/dotnet/extensions/blob/c6f509d560aca7c03cf60cd5105046e029a56594/src/Libraries/Microsoft.Extensions.TimeProvider.Testing/FakeTimeProvider.cs#L161) / [GetUtcNow](https://github.com/dotnet/extensions/blob/c6f509d560aca7c03cf60cd5105046e029a56594/src/Libraries/Microsoft.Extensions.TimeProvider.Testing/FakeTimeProvider.cs#L73) | [GetTimestamp_WithoutAutoAdvance_DoesNotAdvance](https://github.com/dotnet/extensions/blob/c6f509d560aca7c03cf60cd5105046e029a56594/test/Libraries/Microsoft.Extensions.TimeProvider.Testing.Tests/FakeTimeProviderTests.cs#L44) | ManualClock.cs 禁止读时推进，ScriptedIds.cs 仅在显式取值时移动独立索引 | T01、T02，重复读取无时间差，重复 ID 保留，耗尽后报错 |
+| 2 | [FakeTimeProvider.Advance](https://github.com/dotnet/extensions/blob/c6f509d560aca7c03cf60cd5105046e029a56594/src/Libraries/Microsoft.Extensions.TimeProvider.Testing/FakeTimeProvider.cs#L124) / [AdjustTime](https://github.com/dotnet/extensions/blob/c6f509d560aca7c03cf60cd5105046e029a56594/src/Libraries/Microsoft.Extensions.TimeProvider.Testing/FakeTimeProvider.cs#L145) | [Advance_Backwards_ThrowsArgumentOutOfRangeException](https://github.com/dotnet/extensions/blob/c6f509d560aca7c03cf60cd5105046e029a56594/test/Libraries/Microsoft.Extensions.TimeProvider.Testing.Tests/FakeTimeProviderTests.cs#L208)、[TimerCallback_AdjustTimeBackwards_Works](https://github.com/dotnet/extensions/blob/c6f509d560aca7c03cf60cd5105046e029a56594/test/Libraries/Microsoft.Extensions.TimeProvider.Testing.Tests/FakeTimeProviderTests.cs#L251) | Advance 校验两个新值再一次提交，SetWallTime 不改已过时间 | T01，回拨得到 90/5，负推进和溢出不部分更新 |
+| 3 | [FakeTimeProvider.AddWaiter](https://github.com/dotnet/extensions/blob/c6f509d560aca7c03cf60cd5105046e029a56594/src/Libraries/Microsoft.Extensions.TimeProvider.Testing/FakeTimeProvider.cs#L217) / [RemoveWaiter](https://github.com/dotnet/extensions/blob/c6f509d560aca7c03cf60cd5105046e029a56594/src/Libraries/Microsoft.Extensions.TimeProvider.Testing/FakeTimeProvider.cs#L209) / [WakeWaiters](https://github.com/dotnet/extensions/blob/c6f509d560aca7c03cf60cd5105046e029a56594/src/Libraries/Microsoft.Extensions.TimeProvider.Testing/FakeTimeProvider.cs#L229) | [Delay_TokenCancelled_ThrowsTaskCanceledException](https://github.com/dotnet/extensions/blob/c6f509d560aca7c03cf60cd5105046e029a56594/test/Libraries/Microsoft.Extensions.TimeProvider.Testing.Tests/FakeTimeProviderTests.cs#L313)、[Advance_TimeInCallback_PreventsInfiniteLoop](https://github.com/dotnet/extensions/blob/c6f509d560aca7c03cf60cd5105046e029a56594/test/Libraries/Microsoft.Extensions.TimeProvider.Testing.Tests/FakeTimeProviderTests.cs#L483) | Scenario.ReachAsync 用显式点位和次数挂起，唯一获胜方取走等待者，锁外交付 continuation | T03，取消、释放、恢复交错各 1000 次，注册与等待者归零 |
+| 4 | [DefaultContextCache.clear](https://github.com/spring-projects/spring-framework/blob/6774ccd8e29d35898ef2fa47073e86ade0fc0501/spring-test/src/main/java/org/springframework/test/context/cache/DefaultContextCache.java#L416) | [LruContextCacheTests.clearClosesContextHierarchyBottomUp](https://github.com/spring-projects/spring-framework/blob/6774ccd8e29d35898ef2fa47073e86ade0fc0501/spring-test/src/test/java/org/springframework/test/context/cache/LruContextCacheTests.java#L123) | FixtureTests.cs 复用编译输出，资源由每例独占，先释放子资源再关根 | T04，交换执行顺序不串租户，共享连接变体能检出污染 |
+| 5 | Workers vitest-plugin 运行池的 [getProjectMiniflare](https://github.com/cloudflare/workers-sdk/blob/ba7384c8d0f4706e5e7ef8543994bd258884ee2f/packages/vitest-plugin/src/pool/index.ts#L595) | isolation.test.ts 的 [isolated storage with single worker](https://github.com/cloudflare/workers-sdk/blob/ba7384c8d0f4706e5e7ef8543994bd258884ee2f/packages/vitest-plugin/test/isolation.test.ts#L69) 与 [shared storage with single worker](https://github.com/cloudflare/workers-sdk/blob/ba7384c8d0f4706e5e7ef8543994bd258884ee2f/packages/vitest-plugin/test/isolation.test.ts#L128) | RecoveryTests.cs 保持持久名重启，另做空命名空间对照，ContractTests.cs 核对宿主及输入指纹 | T05、T06、F25，旧状态仅在原名可见，冒用云端结果必须失败 |
+
+1、2 与 3 只共享时钟契约。4 在资源日志可用后与 5 的进程夹具并行。若控制变体未能使断言失败，撤回该测试驱动生成的所有同版本证据。修复后从空命名空间重放控制与实际场景，不能只重试失败的一例。

@@ -1,0 +1,51 @@
+# Integration · 独立路由与持久聚合
+
+输入为锁定 Design 的 `docs/framework/integration.md` 与 Messaging 端口。主包写入 `src/Kx.Integration/` 和 `tests/Kx.Integration.Tests/`，持久桥写入 `src/Kx.Integration.Reliable/` 和 `tests/Kx.Integration.Reliable.Tests/`。先单独验证静态纯图与内存组，再在持久桥运行相同输入和重启实验。
+
+## M1 合同与负例
+
+- `Contracts.cs`、`GraphValidator.cs` 对照生成器 `src/Kx.Generators/Features/Integration/` 和对应测试目录建立 IN01。构造 A→B→A、断边、双根、同名、无 Join 的 Split、不同类型的 map/codec 和 17 个终端。前五项 KXINTEGRATION001，类型 KXINTEGRATION002，展开 KXINTEGRATION003。每种手写图也在发出首条消息前拒绝。
+- 在独立消费者用两个实际版本的同名图运行同一输入，各自只命中本版处理器。比较图按文件顺序重排前后的生成代码、ID 和分发顺序。禁止注册只靠反射发现的类型。
+
+## M2 主实现
+
+1. `ManualRoutePlan.cs`、`DirectRoute.cs` 和 `Connector.cs` 实现 IN02。Filter 拒绝、Split 返回 0、Choose=-1、未注册目标分别得到 0、0、发向最后一条边、零发送带错误。把正文伪造成 URL 和 TenantId，不得替换已注册目标或已验证上下文。
+2. IN03 给 A/B/C 三个终端注入 Accepted、SubmittedUnknown、Accepted。只观察 A、B，返回 Partial 两项，重入不得自动重发 A。先让 C 纯映射失败，确认三个终端都没发。故意篡改 A 的输入缓冲，B 仍读到原值。
+3. `GroupReducer.cs` 与 `MemoryGroupStore.cs` 实现 IN04，三片内容 3、5、7，按 1、3、3、2 到达，按索引有序 Join 一次，乘积 105。相同序号改内容为 8 进入隔离，原组保持。IN05 200ms 等待三片，A、B 两片后时钟达 200ms，Reject 输出 0；EmitPartial 得有序 A、B 和缺号 3，Kind 为 integration.partial。200ms 到达的 C 不能重新开启。另一键完整 C、D、E 只产生 CDE。
+
+## M3 集成故障
+
+- `ReliableRoute.cs`、`GroupCell.cs`、`ExpireGroupsStep.cs` 实现 IN06/F20。输入 2、2、1，重启后迟到 1。另让最后一片、扫描器和第二消费者同时争抢同一版本，在过期前和临界时刻分别核验。关闭后一个墓碑，最多一个意图；未到期完整组对应一个按 1、2 拼接的结果。第二租户和下一版图完全独立。
+- IN07 在最后一片 CAS 前、闭组写后提交前、提交后发出前、发送后写回前逐点中断。在真实 SQLite、workerd 绑定与受控云目标分别核对持久状态和接收方效果。前两处无半个墓碑，后两处可恢复发送，Inbox 保护的最终效果一次。未声明幂等能力的目标发出后失联转 NeedsReview，不因过期扫描重复发送。
+- IN08 同时挂起 33 个组，首次扫 32 组，下一轮清最后一组。第 4 次 CAS 冲突后返回可重试错误，不越界忙等。容量 2 的内存模式关闭两个组后第 3 个被明确拒绝。
+
+### 持久字节与恢复
+
+- IN09 手录 Design 的 Part、单片 Open 组和 Released 墓碑，在组读取器、省略业务 DTO 的 Raw 读取器、真实持久存储三条路径逐字节比对。篡改尾字节、storedCount、掩码高位、槽号、Cell.Due、Revision、错误租户和超长 d，处理器/发送计数均 0。Count=16 全到齐的掩码应为 ffff，不能用 ushort 截断左移后再减。
+- IN10 同一组的旧图 v1 设 Reject，新图 v2 设 EmitPartial，等待期间滚动升级。验证过期扫描分别产生 0 与 1 条输出，旧图先下线的负控必须保留原组。闭组在提交后退出，重启只由 Outbox 重放原帧，Reducer 不被二次调用。直接模式相同故障只报告 Partial。
+- IN11 16 个 32768 字节的帧另含原始输入，即使单帧合法也会超过总预算。第一笔写入前拒绝；把输出减为 15 个并保持原输入与回复合计小于 32768 字节后，验证一批原子提交和 15 条按稳定 ID 复查的意图。
+
+## M4 发布验收
+
+用独立安装的包对比手写分支与生成图，在 NativeAOT、NetWasm、.NET 12 WASI 分轨运行深度 1/8/32、扇出 1/8/16 和到达次序乱序的组合。记录每个输入分配、静态分发表体积、每次持久写数、p99 与积压恢复时间。最小过滤器不得引入可靠桥、SQL、脚本引擎或云 SDK。记录旧版仍有未完成组时升级与回退的事件、组版本和终端计数。
+
+## 文档校验
+
+在 Plan 仓运行 `python3 eng/ci/schedule.py --module integration` 查阅模块依赖与派发状态。产品测试按阶段保留用例 ID、宿主、上游快照、输入、期望、实际、计数与失败原始证据。文档检查不能替代宿主验收。
+
+## 上游行为与实施映射
+
+唯一主参照为 Spring Integration 7.2.1，锁定 main 提交 `bcb54c568cbf2732789e774f757843d8acf4c611` 的 [AbstractCorrelatingMessageHandler.java · processMessageForGroup](https://github.com/spring-projects/spring-integration/blob/bcb54c568cbf2732789e774f757843d8acf4c611/spring-integration-core/src/main/java/org/springframework/integration/aggregator/AbstractCorrelatingMessageHandler.java#L574) 和 [AggregatorTests.java · shouldRejectDuplicatedSequenceNumbers](https://github.com/spring-projects/spring-integration/blob/bcb54c568cbf2732789e774f757843d8acf4c611/spring-integration-core/src/test/java/org/springframework/integration/aggregator/AggregatorTests.java#L520)。采用显式关联、序号释放和默认不发半组的语义。路径由生成表限定，组提交由版本 CAS 保护，跨实例恢复与云端交付另外做故障实验。
+
+| 顺序 | 上游源码 | 上游测试 | Kx 落点与差异 | 验收 |
+| --- | --- | --- | --- | --- |
+| 1 | [RecipientListRouter.java · setChannels](https://github.com/spring-projects/spring-integration/blob/bcb54c568cbf2732789e774f757843d8acf4c611/spring-integration-core/src/main/java/org/springframework/integration/router/RecipientListRouter.java#L80) | [RecipientListRouterTests.java · emptyChannelListRejected](https://github.com/spring-projects/spring-integration/blob/bcb54c568cbf2732789e774f757843d8acf4c611/spring-integration-core/src/test/java/org/springframework/integration/router/RecipientListRouterTests.java#L337) | `GraphValidator.cs` 与生成的 RoutePlan 从通道有效性扩到全图无环、出度、类型与扇出上限。 | IN01 空路由、非法环、17 个终端在首个发送前拒绝。 |
+| 2 | [MessageFilter.java · doHandleRequestMessage](https://github.com/spring-projects/spring-integration/blob/bcb54c568cbf2732789e774f757843d8acf4c611/spring-integration-core/src/main/java/org/springframework/integration/filter/MessageFilter.java#L158) | [MessageFilterTests.java · filterRejectsMessageSilently](https://github.com/spring-projects/spring-integration/blob/bcb54c568cbf2732789e774f757843d8acf4c611/spring-integration-core/src/test/java/org/springframework/integration/filter/MessageFilterTests.java#L38) | `ManualRoutePlan.cs` 将拒绝统一映射为 Filtered，Map 只产出一个显式类型。 | IN02 拒绝时 0 条输出，IN03 下游转换失败时所有分支都未发送。 |
+| 3 | [RecipientListRouter.java · determineTargetChannels](https://github.com/spring-projects/spring-integration/blob/bcb54c568cbf2732789e774f757843d8acf4c611/spring-integration-core/src/main/java/org/springframework/integration/router/RecipientListRouter.java#L248) | [RecipientListRouterTests.java · sendFailureOnMiddleRecipientTriggersExceptionByDefault](https://github.com/spring-projects/spring-integration/blob/bcb54c568cbf2732789e774f757843d8acf4c611/spring-integration-core/src/test/java/org/springframework/integration/router/RecipientListRouterTests.java#L125) | `DirectRoute.RunAsync` 在发送前固定 Choose 默认边和分支序号，在失败处停止并保留已确认回执。 | IN02 默认边为最后一条，IN03 仅有 A、B 两项回执，C 未调用。 |
+| 4 | [AbstractMessageSplitter.java · prepareMessageBuilderFunction](https://github.com/spring-projects/spring-integration/blob/bcb54c568cbf2732789e774f757843d8acf4c611/spring-integration-core/src/main/java/org/springframework/integration/splitter/AbstractMessageSplitter.java#L216) | [DefaultSplitterTests.java · correlationIdCopiedFromMessageId](https://github.com/spring-projects/spring-integration/blob/bcb54c568cbf2732789e774f757843d8acf4c611/spring-integration-core/src/test/java/org/springframework/integration/splitter/DefaultSplitterTests.java#L80) | `DirectRoute.cs` 把源 ID 固定为 GroupId，以有界快照替换无界流式拆分，按序附加 Index/Count。 | IN02 空集合 0 条，IN09 固定第 2 片逐字节等于 38 字节样本。 |
+| 5 | [SequenceSizeReleaseStrategy.java · canRelease](https://github.com/spring-projects/spring-integration/blob/bcb54c568cbf2732789e774f757843d8acf4c611/spring-integration-core/src/main/java/org/springframework/integration/aggregator/SequenceSizeReleaseStrategy.java#L69) | [AggregatorTests.java · shouldRejectDuplicatedSequenceNumbers](https://github.com/spring-projects/spring-integration/blob/bcb54c568cbf2732789e774f757843d8acf4c611/spring-integration-core/src/test/java/org/springframework/integration/aggregator/AggregatorTests.java#L520) | `GroupReducer.cs` 以索引槽和掩码判齐，重复异文隔离，按 Index 排序后一次 Join。 | IN04 顺序 1、3、3、2 只输出一次 105。 |
+| 6 | [AbstractCorrelatingMessageHandler.java · forceComplete](https://github.com/spring-projects/spring-integration/blob/bcb54c568cbf2732789e774f757843d8acf4c611/spring-integration-core/src/main/java/org/springframework/integration/aggregator/AbstractCorrelatingMessageHandler.java#L777) | [AggregatorTests.java · testShouldNotSendPartialResultOnTimeoutByDefault](https://github.com/spring-projects/spring-integration/blob/bcb54c568cbf2732789e774f757843d8acf4c611/spring-integration-core/src/test/java/org/springframework/integration/aggregator/AggregatorTests.java#L281) | `ExpireGroupsStep.cs` 使用持久截止和可控时钟，EmitPartial 明示缺号，旧组仍按旧版策略处理。 | IN05 正好 200ms 到达不再补入，IN10 两版分别 0、1 条输出。 |
+| 7 | [AbstractCorrelatingMessageHandler.java · completeGroup](https://github.com/spring-projects/spring-integration/blob/bcb54c568cbf2732789e774f757843d8acf4c611/spring-integration-core/src/main/java/org/springframework/integration/aggregator/AbstractCorrelatingMessageHandler.java#L923) | [ConcurrentAggregatorTests.java · testCompleteGroupWithinTimeoutWithSameId](https://github.com/spring-projects/spring-integration/blob/bcb54c568cbf2732789e774f757843d8acf4c611/spring-integration-core/src/test/java/org/springframework/integration/aggregator/ConcurrentAggregatorTests.java#L74) | `GroupCell.cs` 与 `ReliableRoute.AcceptAsync` 同事务提交墓碑和意图，锁外发送，恢复只读原帧。 | IN06、F20 重启后迟到片不重开，IN07 受保护目标只产生一次最终效果。 |
+| 8 | [AbstractCorrelatingMessageHandler.java · store](https://github.com/spring-projects/spring-integration/blob/bcb54c568cbf2732789e774f757843d8acf4c611/spring-integration-core/src/main/java/org/springframework/integration/aggregator/AbstractCorrelatingMessageHandler.java#L885) | [AggregatorTests.java · testTrackedCorrelationIdsCapacityPassesLimit](https://github.com/spring-projects/spring-integration/blob/bcb54c568cbf2732789e774f757843d8acf4c611/spring-integration-core/src/test/java/org/springframework/integration/aggregator/AggregatorTests.java#L476) | `MemoryGroupStore.cs` 将墓碑计入容量。`ReliableRoute.cs` 预验完整字节预算，超限不拆批。 | IN08 首轮 32 组，下一轮 1 组；IN11 16 个最大帧另含输入时零写入。 |
+
+第 1 步冻结图后 2/3 与 4/5 两条路径并行，6 接 5，7 汇合纯图、聚合与过期处理，8 的容量测试在主路径与持久桥各跑一次。回退先阻止新图接收新组，旧 Open 继续按已有图版本处理；缺解码器时隔离，保留原始分片、墓碑和已提交意图，不切成直发。

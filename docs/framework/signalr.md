@@ -1,0 +1,73 @@
+# SignalR · 协议、官方客户端与唤醒
+
+在 Plan 用 `python3 eng/ci/schedule.py --module signalr` 查看调度依赖。以下是未来实现验收，文档检查不计入互操作证据。协议基准为 JSON v1，经 WebSockets Text。
+
+## M1 合同与负例
+
+1. `src/Kx.SignalR/Contracts.cs` 定义 HubCall、HubSession、HubMethod 和宿主端口。独立 `tests/Kx.SignalR.Tests/Fixtures/` 提供脚本时钟、目录、可阻塞输出、可撤销授权、双向调用驱动。建立 records.json 语料，每条同时记录原始 UTF-8 十六进制、输入分块、预期帧、状态及副作用次数。正常回复比较 JSON 结构、字段缺失与 null 差别、末尾单 RS。
+2. `src/Kx.Generators/Features/SignalR/` 与 `tests/Kx.Generators.Tests/Features/SignalR/` 检查声明。输入 Echo/echo 报 KXSIGNALR001，实例方法、非法签名、5 个上传流或目标过长报 KXSIGNALR002。未引用 RPC 时不得生成 RPC 引用。检查用户列表与生成列表的允许操作完全相同。
+3. 先写 [HandshakeProtocolTests](https://github.com/dotnet/aspnetcore/blob/eaa350d1b3433cb72cdc1c80529274914e73374e/src/SignalR/common/SignalR.Common/test/Internal/Protocol/HandshakeProtocolTests.cs) 对照。ParsingHandshakeRequestNotCompleteReturnsFalse 对应无 RS 时不应答，ParsingHandshakeRequestMessageSuccessForValidMessageWithMultipleSegments 对应每个字节位置切分。MessagePack、version=2、首条为 Ping 都发握手错误并关闭，业务次数为 0。时钟 14999 毫秒未超时，15000 毫秒超时。
+
+## M2 主实现与分派
+
+按 `RecordReader.cs` → `JsonHubCodec.cs` → `CallRegistry.cs` → `HubSession.cs` 实施。发送队列和目录可独立开发。所有回放还须检查无悬空 task、零未释放 scope、每 ID 唯一终态。[微软 HubConnectionHandlerTests](https://github.com/dotnet/aspnetcore/blob/eaa350d1b3433cb72cdc1c80529274914e73374e/src/SignalR/server/SignalR/test/Microsoft.AspNetCore.SignalR.Tests/HubConnectionHandlerTests.cs) 和 [JS 功能测试](https://github.com/dotnet/aspnetcore/blob/eaa350d1b3433cb72cdc1c80529274914e73374e/src/SignalR/clients/ts/FunctionalTests/ts/HubConnectionTests.ts) 用于以下映射。
+
+| 组 | 输入与上游对照 | 预期 |
+| --- | --- | --- |
+| H01 | SendingHandshakeRequestAndInvocationInSamePayloadParsesHandshakeAndInvocation，将握手、RS、Echo([7])、RS 合并 | 一次 {}，随后 type=3 同 ID，result=7。无 ID 的 type=1 只执行不回复 |
+| H02 | ChunkedHubMessageOverTheMaxMessageSizeThrows，32768/32769 字节及部分 UTF-8，重复 type、大小写变体、空记录、无效字段、过深 JSON | 前者合法边界，超长 1009、非法 UTF-8 1007、协议错 1002，后续记录不执行 |
+| H03 | HubsCanStreamResponses、NonErrorCompletionSentWhenStreamCanceledFromClient。type=4 后第 2 项阻塞，发 5 两次再放行 | 仅第 1 项与一次无错误 Completion，释放一次。未知取消无帧。流错先发已确认项再给 error |
+| H04 | JS 的 invoke/stream 形态互换、can stream from client to server、can return result to server | 错形态为 signalr.shape，上传两个独立 streamIds 交错后各自收到有序值，反向结果区分无 result、null 与 error。重复或歧义 ID 不得串单 |
+| H05 | AcceptsPingMessages、DoesNotWritePingMessagesIfSufficientOtherMessagesAreSent；常驻模式用固定时钟输入 | 14 秒发送业务消息，15 秒不补 Ping，29 秒允许 Ping，读空闲达 30 秒关闭。Close 后所有 pending 均被取消 |
+| H06 | [Spring WebSocket 并发发送测试](https://github.com/spring-projects/spring-framework/blob/6774ccd8e29d35898ef2fa47073e86ade0fc0501/spring-websocket/src/test/java/org/springframework/web/socket/handler/ConcurrentWebSocketSessionDecoratorTests.java) sendAfterBlockedSend、sendBufferSizeExceeded | 阻塞写时单 writer，超 16 帧或 65536 字节即 1013，不无声丢消息。上传队列满仅终止所属调用 |
+| H07 | 九个活动调用、超 4096 个历史 ID、同名组两个租户、加入后撤权、重复移除 | 第九个调用被拒，历史超限主动请求新连接。跨租户成员不可见，撤权后无消息发送，重复移除无副作用 |
+
+## M3 官方客户端与休眠
+
+* `tests/Kx.SignalR.Tests/Clients/` 固定 Microsoft.AspNetCore.SignalR.Client 11.0.1、@microsoft/signalr 11.0.0 与依赖锁。对两种客户端分别跑默认协商和只开 WebSockets 的 SkipNegotiation。禁用 stateful reconnect，保留 JSON 协议。重放 H01、H03、H04、H05，记录真实握手、客户端完成/失败回调和服务端次数。另测握手版本拒绝、无效 token、不允许的 Origin、单次协商句柄二次使用与 30 秒到期。传输中断后重连 ID 改变，原组未自动恢复。不要求旧客户端自动发出单次调用取消帧，手工注入 type=5 验证接收侧。
+* `src/Kx.Cloudflare.SignalR/` 与 `tests/Kx.Cloudflare.SignalR.Tests/` 实现 CF 桥。F14 将握手在 RS 前切开，回复仅一次，空闲保存附件。销毁实例，重建并复验连接归属，打开流后首项写出，再在第二项到达前取消。断言释放一次、没有第二项。分别注入附件缺失、版本不识别、过期、组权限撤销、旧宿主句柄复用、读取上传流期间崩溃。必须关闭或拒绝，无重放。F05 唤醒前撤销身份，服务调用=0。
+* workerd 与真实 Cloudflare 独立记录实际 compatibility date、关闭握手、客端断开和 DO 唤醒。对照常驻定时器、按客户端 Ping 唤醒、独立 auto-response 探针三种配置，固定连接数与消息轨迹，记录收到的心跳、重建次数和计费时长。探针不参与生产权限判断。无法观察实际休眠时只记录重建模拟成功，禁止认定休眠通过。
+
+## M4 发布证据
+
+以单独的 Kx.SignalR nupkg 消费 H01–H07，检查无 ASP.NET Core、Roslyn 和厂商程序集。客户端测试进程与 guest 分开。对托管、NativeAOT、NetWasm、官方 WASI 候选分别记录协议版本矩阵、首帧与完成延迟、发送队列峰值、最大在途调用、32/256 连接下每连接占用、慢客户端影响和跨宿主写次数。比较手写静态表与生成表。归档脱敏帧、测试版本、关闭码分布及能力限制；单次调用、双向结果、上传、休眠分别判定，任何缺证项不发兼容声明。
+
+### H08 · 稳定客户端的帧语料
+
+运行以下 Python 3.11+ 片段可生成握手后紧跟 RPC 请求的十六进制输入，合并共 114 字节，RS 分别位于从 0 起的 31 和 113。下行先是 3 字节成功握手，再是 66 字节的 Completion。第三方读端按对象值比较，原始中文与转义后的同一值长度不同。
+
+```python
+import json
+rs = b'\x1e'
+hello = bytes.fromhex('7b2270726f746f636f6c223a226a736f6e222c2276657273696f6e223a317d1e')
+call = b'{"type":1,"invocationId":"7","target":"catalog.v1.find","arguments":[{"Id":"7"}]}' + rs
+answer = br'{"type":3,"invocationId":"7","result":{"Id":"7","Name":"\u6708"}}' + rs
+wire = hello + call
+assert [i for i, b in enumerate(wire) if b == 30] == [31, 113]
+assert len(answer) == 66 and json.loads(answer[:-1])['result']['Name'] == '月'
+assert len(b'{}' + rs) == 3
+print(wire.hex())
+print((b'{}' + rs + answer).hex())
+```
+
+1. 将 wire 的 115 个切分位置依次作为两次 ReceiveAsync 的输入，特别验证第一段仅到偏移 30 的情况。重放时每次建立新会话。每个样例恰好一份握手、一条 Completion、一次授权后的服务调用，禁止在收到完整 RS 之前执行。
+2. 把调用中的 Id 从字符串改成数值 7，接着用新 ID 发送合法调用。第一条 rpc.payload，下一条仍可完成。若将 arguments 整体改成字符串、加入重复 type 字段或把 type 改成 8，预期连接 1002，后续业务调用为零。把字节 1E 换成两个可打印字符反斜杠与 n，预期未完成记录，不当作合法换行分帧。
+3. 在一条挂起的反向 RPC 回复中分别注入无 result、result:null、error 与 result:null 共存、同 ID 第二条完成。前两项保留差异，后两项关闭 1002。对没有 ID 的通知，不能生成伪造 ID 作为回包。
+4. 上传包含 `\u001E` 的字符串必须解成一个带控制字符的值，记录数仍为一。改成原始 0x1E 时断为非法记录并关闭。连入两个连接障碍测试，一侧刻意卡住写入，另一侧握手和 Ping 仍可推进，证明没有跨连接共享写锁。
+
+## 上游行为与实施映射
+
+唯一主参照为 ASP.NET Core SignalR，锁定主线提交 `115002ae995bb61bf4e25b725a6be81e88355207` 的 [DefaultHubDispatcher 源码](https://github.com/dotnet/aspnetcore/blob/115002ae995bb61bf4e25b725a6be81e88355207/src/SignalR/server/Core/src/Internal/DefaultHubDispatcher.cs) 和 [HubConnectionHandlerTests 测试](https://github.com/dotnet/aspnetcore/blob/115002ae995bb61bf4e25b725a6be81e88355207/src/SignalR/server/SignalR/test/Microsoft.AspNetCore.SignalR.Tests/HubConnectionHandlerTests.cs)。按官方状态机核对 JSON v1。主线用来补充边界，实际兼容结果分别以锁定的 .NET 11.0.1 和 JS 11.0.0 客户端判定。DO 休眠、限额与重授权是额外约束。
+
+| 顺序 | 上游源码 | 上游测试 | Kx 落点与差异 | 验收 |
+| --- | --- | --- | --- | --- |
+| 1 | [HttpConnectionDispatcher.ProcessNegotiate](https://github.com/dotnet/aspnetcore/blob/115002ae995bb61bf4e25b725a6be81e88355207/src/SignalR/common/Http.Connections/src/Internal/HttpConnectionDispatcher.cs#L526)、[HubConnectionContext.HandshakeAsync](https://github.com/dotnet/aspnetcore/blob/115002ae995bb61bf4e25b725a6be81e88355207/src/SignalR/server/Core/src/HubConnectionContext.cs#L638) | [HubConnectionHandlerTests.HandshakeTimesOut](https://github.com/dotnet/aspnetcore/blob/115002ae995bb61bf4e25b725a6be81e88355207/src/SignalR/server/SignalR/test/Microsoft.AspNetCore.SignalR.Tests/HubConnectionHandlerTests.cs#L190)、[HandshakeFailureFromIncompatibleProtocolVersionSendsResponseWithError](https://github.com/dotnet/aspnetcore/blob/115002ae995bb61bf4e25b725a6be81e88355207/src/SignalR/server/SignalR/test/Microsoft.AspNetCore.SignalR.Tests/HubConnectionHandlerTests.cs#L634) | HubSession.ReceiveAsync 仅接收授权后建立的连接，宿主只发布 WebSockets Text，支持选择直连；握手限制为 JSON v1 | H01 仅 1 次成功回复，HandshakeTimesOut 在 15000 毫秒触发，v2 零业务调用 |
+| 2 | [HandshakeProtocol.TryParseRequestMessage](https://github.com/dotnet/aspnetcore/blob/115002ae995bb61bf4e25b725a6be81e88355207/src/SignalR/common/SignalR.Common/src/Protocol/HandshakeProtocol.cs#L170)、[JsonHubProtocol.TryParseMessage](https://github.com/dotnet/aspnetcore/blob/115002ae995bb61bf4e25b725a6be81e88355207/src/SignalR/common/Protocols.Json/src/Protocol/JsonHubProtocol.cs#L89) | [HubConnectionHandlerTests.SendingHandshakeRequestAndInvocationInSamePayloadParsesHandshakeAndInvocation](https://github.com/dotnet/aspnetcore/blob/115002ae995bb61bf4e25b725a6be81e88355207/src/SignalR/server/SignalR/test/Microsoft.AspNetCore.SignalR.Tests/HubConnectionHandlerTests.cs#L418)、[ChunkedHubMessageOverTheMaxMessageSizeThrows](https://github.com/dotnet/aspnetcore/blob/115002ae995bb61bf4e25b725a6be81e88355207/src/SignalR/server/SignalR/test/Microsoft.AspNetCore.SignalR.Tests/HubConnectionHandlerTests.cs#L506) | RecordReader.cs 保留未完成的 RS 分帧，JsonHubCodec.cs 拒绝重复控制字段，先验证再交给静态 DTO 读取器 | H08 的 115 种切分均得一次调用，H02 的 32769 字节记录关闭 1009 |
+| 3 | [DefaultHubDispatcher.DispatchMessageAsync](https://github.com/dotnet/aspnetcore/blob/115002ae995bb61bf4e25b725a6be81e88355207/src/SignalR/server/Core/src/Internal/DefaultHubDispatcher.cs#L206)、[ProcessInvocation](https://github.com/dotnet/aspnetcore/blob/115002ae995bb61bf4e25b725a6be81e88355207/src/SignalR/server/Core/src/Internal/DefaultHubDispatcher.cs#L334)、[ValidateInvocationMode](https://github.com/dotnet/aspnetcore/blob/115002ae995bb61bf4e25b725a6be81e88355207/src/SignalR/server/Core/src/Internal/DefaultHubDispatcher.cs#L817) | [HubConnectionHandlerTests.HubMethodDoesNotSendResultWhenInvocationIsNonBlocking](https://github.com/dotnet/aspnetcore/blob/115002ae995bb61bf4e25b725a6be81e88355207/src/SignalR/server/SignalR/test/Microsoft.AspNetCore.SignalR.Tests/HubConnectionHandlerTests.cs#L1018)、[StreamMethodWithDuplicateIdFails](https://github.com/dotnet/aspnetcore/blob/115002ae995bb61bf4e25b725a6be81e88355207/src/SignalR/server/SignalR/test/Microsoft.AspNetCore.SignalR.Tests/HubConnectionHandlerTests.cs#L3375) | HubMethods.Create 与 CallRegistry.cs 用静态方法表替代动态 Hub 激活，每次调用重新授权并独占 scope | H01 无 ID 时无 Completion，H04 错形态返回 signalr.shape，H07 第九个并发调用拒绝 |
+| 4 | [DefaultHubDispatcher.StreamAsync](https://github.com/dotnet/aspnetcore/blob/115002ae995bb61bf4e25b725a6be81e88355207/src/SignalR/server/Core/src/Internal/DefaultHubDispatcher.cs#L596)、[CleanupInvocation](https://github.com/dotnet/aspnetcore/blob/115002ae995bb61bf4e25b725a6be81e88355207/src/SignalR/server/Core/src/Internal/DefaultHubDispatcher.cs#L577) | [HubConnectionHandlerTests.NonErrorCompletionSentWhenStreamCanceledFromClient](https://github.com/dotnet/aspnetcore/blob/115002ae995bb61bf4e25b725a6be81e88355207/src/SignalR/server/SignalR/test/Microsoft.AspNetCore.SignalR.Tests/HubConnectionHandlerTests.cs#L2048)、[StreamMethodThatThrowsWillCleanup](https://github.com/dotnet/aspnetcore/blob/115002ae995bb61bf4e25b725a6be81e88355207/src/SignalR/server/SignalR/test/Microsoft.AspNetCore.SignalR.Tests/HubConnectionHandlerTests.cs#L3299) | IHubExchange.YieldAsync 在发送前复查取消，以一次终态门收尾，已交给宿主的第一项不撤回 | H03 重复 type=5 后恰好 1 项、1 次无错完成和 1 次释放 |
+| 5 | [DefaultHubDispatcher.ProcessStreamItem](https://github.com/dotnet/aspnetcore/blob/115002ae995bb61bf4e25b725a6be81e88355207/src/SignalR/server/Core/src/Internal/DefaultHubDispatcher.cs#L322)、[JsonHubProtocol.WriteCompletionMessage](https://github.com/dotnet/aspnetcore/blob/115002ae995bb61bf4e25b725a6be81e88355207/src/SignalR/common/Protocols.Json/src/Protocol/JsonHubProtocol.cs#L632) | [HubConnectionHandlerTests.UploadMultipleStreamsWithUniqueIds](https://github.com/dotnet/aspnetcore/blob/115002ae995bb61bf4e25b725a6be81e88355207/src/SignalR/server/SignalR/test/Microsoft.AspNetCore.SignalR.Tests/HubConnectionHandlerTests.cs#L3798)、[StreamUploadBufferCapacityBlocksOtherInvocations](https://github.com/dotnet/aspnetcore/blob/115002ae995bb61bf4e25b725a6be81e88355207/src/SignalR/server/SignalR/test/Microsoft.AspNetCore.SignalR.Tests/HubConnectionHandlerTests.cs#L3682) | IHubExchange.Upload 和 HubSession.InvokeClientAsync 分开登记上传与反向结果。Kx 满队列只终止所属调用，避免耽误其他控制帧 | H04 两路上传各自有序，H06 满队列报 signalr.overflow，H08 缺字段和 null 仍可区分 |
+| 6 | [HubConnectionContext.WriteAsync](https://github.com/dotnet/aspnetcore/blob/115002ae995bb61bf4e25b725a6be81e88355207/src/SignalR/server/Core/src/HubConnectionContext.cs#L294)、[TryWritePingAsync](https://github.com/dotnet/aspnetcore/blob/115002ae995bb61bf4e25b725a6be81e88355207/src/SignalR/server/Core/src/HubConnectionContext.cs#L541) | [HubConnectionHandlerTests.AcceptsPingMessages](https://github.com/dotnet/aspnetcore/blob/115002ae995bb61bf4e25b725a6be81e88355207/src/SignalR/server/SignalR/test/Microsoft.AspNetCore.SignalR.Tests/HubConnectionHandlerTests.cs#L2759)、[DoesNotWritePingMessagesIfSufficientOtherMessagesAreSent](https://github.com/dotnet/aspnetcore/blob/115002ae995bb61bf4e25b725a6be81e88355207/src/SignalR/server/SignalR/test/Microsoft.AspNetCore.SignalR.Tests/HubConnectionHandlerTests.cs#L2786) | HubSession.TickAsync 沿用最近写时间抑制多余 Ping。IHubOutput.SendAsync 限单 writer，休眠时停用常驻定时器 | H05 第 14 秒写后第 15 秒无 Ping，H06 超 65536 字节关闭 1013 |
+| 7 | [DefaultHubLifetimeManager.AddToGroupAsync](https://github.com/dotnet/aspnetcore/blob/115002ae995bb61bf4e25b725a6be81e88355207/src/SignalR/server/Core/src/DefaultHubLifetimeManager.cs#L34)、[RemoveFromGroupAsync](https://github.com/dotnet/aspnetcore/blob/115002ae995bb61bf4e25b725a6be81e88355207/src/SignalR/server/Core/src/DefaultHubLifetimeManager.cs#L67)、[SendGroupAsync](https://github.com/dotnet/aspnetcore/blob/115002ae995bb61bf4e25b725a6be81e88355207/src/SignalR/server/Core/src/DefaultHubLifetimeManager.cs#L202) | [HubConnectionHandlerTests.HubsCanAddAndSendToGroup](https://github.com/dotnet/aspnetcore/blob/115002ae995bb61bf4e25b725a6be81e88355207/src/SignalR/server/SignalR/test/Microsoft.AspNetCore.SignalR.Tests/HubConnectionHandlerTests.cs#L1696)、[RemoveFromGroupWhenNotInGroupDoesNotFail](https://github.com/dotnet/aspnetcore/blob/115002ae995bb61bf4e25b725a6be81e88355207/src/SignalR/server/SignalR/test/Microsoft.AspNetCore.SignalR.Tests/HubConnectionHandlerTests.cs#L1886) | IHubDirectory.SetMembershipAsync 将成员放入带租户的目录，组播前逐项重验，禁止重连继承原组 | H07 两租户之间 0 次误投，重复移除仍成功，撤权后 0 次新写入 |
+| 8 | [HubConnectionHandler.HubOnDisconnectedAsync](https://github.com/dotnet/aspnetcore/blob/115002ae995bb61bf4e25b725a6be81e88355207/src/SignalR/server/Core/src/HubConnectionHandler.cs#L423)、[SendCloseAsync](https://github.com/dotnet/aspnetcore/blob/115002ae995bb61bf4e25b725a6be81e88355207/src/SignalR/server/Core/src/HubConnectionHandler.cs#L462) | [HubConnectionHandlerTests.ConnectionLifetimeNotificationClosesConnectionWithReconnectAllowed](https://github.com/dotnet/aspnetcore/blob/115002ae995bb61bf4e25b725a6be81e88355207/src/SignalR/server/SignalR/test/Microsoft.AspNetCore.SignalR.Tests/HubConnectionHandlerTests.cs#L2369) | CfHubBridge.Save 和 Restore 只对空闲连接恢复版本化引用，失连走新连接，不能恢复正在运行的调用 | F14 唤醒后取消只交付首项，F05 撤权后 0 次调用，损坏附件强制新握手 |
+
+第 1、2 步并行核对升级与记录边界，合并后启动第 3 步。第 4、5、6、7 步共享一份受控时钟与目录双桩并行实施。第 8 步须重放 H01–H08 和 E03。附件兼容回退时停用休眠，现有连接要求重新握手，禁用故障快照。若是协议编码错误，回退整套 Hub 包及适配器，不增加私有帧或重发未确认调用。

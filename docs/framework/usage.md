@@ -1,0 +1,62 @@
+# Kx.Usage · 实施与 TestSpec
+
+输入为锁定 Design 的 `docs/framework/usage.md`。主包只等 Core。与 Diagnostics 并行，AI.Usage 桥接由 AI 任务负责。先建立独立整型计价对照，再实现产品算法。
+
+## M1 · 契约与失败条件
+
+* 在 `src/Kx.Usage/Contracts.cs` 固定公开面，`tests/Kx.Usage.Tests/Fixtures/` 写带金额十进制字符串的跨宿主样本，`tests/consumers/Kx.Usage.cs` 只消费主包。每个向量同时保存输入、排序后键、预期逐段结果、结算差异、异常代码。测试中用桌面 BigInteger 有理数整除作独立对照，不把该依赖放入运行时。
+* US-01 同 Meter/同 EventId 重放 100 次，预期一次 Inserted、99 次 Duplicate；并发改数量或时间所得 usage.conflict，重读原值不变。换账户、同名 SKU 分区和不同维度各自独立。内存容量 2 时插第三键失败，旧键仍可去重。同一 Read 中途写入新键，首次枚举不可见，下一次可见。读取消、乱序、重键和越界均释放一次。
+* US-02 合成账期 [0,2000)，价段 [0,1000)、[1000,2000)。事件 999 和 1000 分别归第一、二段，2000 只归下一期。100 单位恒速存储覆盖 [500,1500)，分段各 50 并标 Estimated，若无法证明恒速则缺测。输入 10⁹+1 行点事件只能归一个价段。
+
+## M2 · 独立实现与数学对照
+
+1. 存储组写 `MemoryUsageStore.cs`、`SnapshotGuard.cs`，覆盖 US-01/02。按键去重必须早于容量检查。定价组独立写 `TariffTable.cs`、`Pricing.cs`、`FixedCost.cs`，以受控 Reader 接入 US-03/04。核对组写 `InvoiceComparison.cs`，覆盖 US-05。
+2. US-03 在同阶下 p=1、b=2，n=1/3/5 依次得 0/2/2；三个数量为 1 的事件合并后为 2。p=long.MaxValue、b=1,000,000、n=1,000,000 应精确返回 long.MaxValue，n 增加 1 则 usage.overflow。用固定种子 23 生成 10,000 组 n、p、b，与 BigInteger 对照全部相等或同为越界。实际消费 9007199254740993 经两端序列化仍精确。
+3. US-04 两段均免 10，第一段付费阶梯 [0,5) 单价 2，后续 4；第二段单价对应 3、6，Basis 均 1。第一段 13 单位成本 6，第二段 5 单位占用余下 2 个低价和 3 个高价，成本 24，合计 30。第二段先录入也相同。阈值 30 得 Reached，31 得 Below。重复任意观测、进程重启、换到下一价格版本再重读原快照均不改变旧报价。缺口、重叠、末档有限边界、Basis=0、同版本改价各自拒绝。
+4. US-05 上述报价收到开票 37 和更正 -2，核对结果 (30,35,5)，原报价不变。空发票未知，零值行保留零，同币种 0.0000000001 拒绝精度损失。不同币种、重复行、乱序、跨窗口及更正缺原始引用分别测试，禁覆写原票。发票生成前导入器不得发布为已开票记录。
+
+## M3 · 组合、故障、隔离
+
+* F22 使用 US-04 的 999、1000 两次观测。第一次写后丢失确认，冷启动后携原 EventId 和原 AtUnixMs 重放，计数仍为 13、5；去掉首次时间戳的伪重放拒绝。报价锁定后导入 US-05，差额仍为 5。测试时钟推进不得改变既有观察时间。
+* US-06 AI 用量总输入 10，已知缓存 4、输出 3，验证 ai.input=6、ai.cached=4、ai.output=3。缓存未知则只出 ai.input_total 和已知输出，差价报价为 null。无 Token 数、CPU 缺测、账期中途未知数量都产生 Unknown，禁止推算为零费用。Diagnostics 全量采样和关闭、导出失败三种情况下数量与版本一致。连接只在测试夹具完成，产品 assembly 不引 AI、Diagnostics。
+* 用 64 个价段 × 32 阶和 100,000 条流式事件检查峰值，Reader 每次只能有一个 MoveNext 未完成。注入第 50,000 条取消，禁止发布部分报价，释放 Reader，重跑和独立对照结果一致。
+
+### US-07 · 持久化和迁移语料
+
+每行分别按 UTF-8 编码，不带尾 LF。使用相同的 Meter 和 [0,2000) 账期，逐条要求 Decode→Encode 字节相同。
+
+```jsonl
+[1,"observation",["p","a","s","global","request","count"],"e1","999","9007199254740993","Measured"]
+[1,"tariff",["p","a","s","global","request","count"],"p1",["0","2000"],"USD","1",[[null,"1","1"]]]
+[1,"estimate",["p","a","s","global","request","count"],["0","2000"],"USD","9007199254740992",[["p1","9007199254740993","1","9007199254740992"]],false]
+[1,"invoice",["p","a","s","global","request","count"],["0","2000"],"issuer","i1","l1","USD","9007199254740990",null]
+```
+
+四条样本依次为 99、98、150、116 字节。用前两条独立重算第三条，再与第四条核对，Delta=-2。首条数量改为 null 则 NanoCost 和 Delta 都未知。改为数字、`"01"`、`"-0"`、`"1e3"` 或加一字段分别为 usage.format，超 Int64 为 usage.overflow，异常后无写入。迁移演练用同一语料写影子快照，在复制第 2 行、切换前、切换后丢确认各停止一次。旧读者始终读到旧四行，新读者只见完整快照。将影子数量错改为 9007199254740992 必须阻止切换，保留原始数据。
+
+## M4 · 发布与证据
+
+以下命令在 Plan 中查阅文档依赖与门禁，实际产品测试结果另行归档。
+
+```sh
+python3 eng/ci/schedule.py --module usage
+```
+
+归档 US-01..07、F22 的输入输出差异、价表快照、签名、数值跨 JS 回读、NuGet 独立消费、NativeAOT 和两个 WASM 目标的状态、内存与吞吐对照。离线门禁仅用合成价格和发票。云验收在隔离账户按真实账期留存脱敏供应商观测、价目证据和实际已出具的账单核对记录。若无法取得某一维度或最终票据，该项保持未验证。
+
+## 上游行为与实施映射
+
+唯一主参照为 [OpenCost v1.122.0](https://github.com/opencost/opencost/tree/96c67b0ce4223049ec94b44659123aa7b0f8c1b8)。先读 [CloudCostSetRange.LoadCloudCost](https://github.com/opencost/opencost/blob/96c67b0ce4223049ec94b44659123aa7b0f8c1b8/core/pkg/opencost/cloudcost.go#L640) 和 [TestCloudCost_LoadCloudCost](https://github.com/opencost/opencost/blob/96c67b0ce4223049ec94b44659123aa7b0f8c1b8/core/pkg/opencost/cloudcost_test.go#L25)，再分开审阅价格、存储和序列化。保留分区、窗口和独立成本维度。Kx 的固定精度、免费量、差额核对与写后确认采用本模块规则，上游的浮点成本分摊没有这些保证。FOCUS 仅用来核对开票字段含义。
+
+| 顺序 | 上游源码 | 上游测试 | Kx 落点与差异 | 验收 |
+|---|---|---|---|---|
+| 1 | [CloudCostProperties.hashKey](https://github.com/opencost/opencost/blob/96c67b0ce4223049ec94b44659123aa7b0f8c1b8/core/pkg/opencost/cloudcostprops.go#L343) | [TestCloudCostProperties_hashKey](https://github.com/opencost/opencost/blob/96c67b0ce4223049ec94b44659123aa7b0f8c1b8/core/pkg/opencost/cloudcostprops_test.go#L260) | `Contracts.cs` 的 Meter 用六项独立字段和原始 EventId 作唯一身份，不以聚合摘要替代去重键。 | US-01 同名 SKU 跨账户、区域或维度互不覆盖，完全相同条目 100 次只写 1 次。 |
+| 2 | [MemoryRepository.Put](https://github.com/opencost/opencost/blob/96c67b0ce4223049ec94b44659123aa7b0f8c1b8/pkg/cloudcost/memoryrepository.go#L62) | [TestMemoryRepository_Put](https://github.com/opencost/opencost/blob/96c67b0ce4223049ec94b44659123aa7b0f8c1b8/pkg/cloudcost/memoryrepository_test.go#L185) | `MemoryUsageStore.RecordAsync` 改写同窗口覆盖策略，先校验重复和冲突，再判容量。 | US-01 容量 2 时第三键为 usage.capacity，旧键仍能返回 Duplicate。 |
+| 3 | [MemoryRepository.Get](https://github.com/opencost/opencost/blob/96c67b0ce4223049ec94b44659123aa7b0f8c1b8/pkg/cloudcost/memoryrepository.go#L38) | [TestMemoryRepository_Get](https://github.com/opencost/opencost/blob/96c67b0ce4223049ec94b44659123aa7b0f8c1b8/pkg/cloudcost/memoryrepository_test.go#L13) | `SnapshotGuard.cs` 保留读取隔离，固定一次枚举的有序快照和归属，取消时释放读取器。 | US-01、US-06 读中写入在下一快照可见，第 50000 条取消后无部分报价。 |
+| 4 | [CloudCostSetRange.LoadCloudCost](https://github.com/opencost/opencost/blob/96c67b0ce4223049ec94b44659123aa7b0f8c1b8/core/pkg/opencost/cloudcost.go#L640) | [TestCloudCost_LoadCloudCost](https://github.com/opencost/opencost/blob/96c67b0ce4223049ec94b44659123aa7b0f8c1b8/core/pkg/opencost/cloudcost_test.go#L25) 的 Off Grid | `Pricing.QuoteAsync` 仅对已证明恒速的持续量分段，点事件按左闭右开定位。 | US-02 999、1000 分别属于前后段，恒速 100 拆为 50/50，非恒速缺测。 |
+| 5 | [PricingSet.Checksum](https://github.com/opencost/opencost/blob/96c67b0ce4223049ec94b44659123aa7b0f8c1b8/core/pkg/pricing/pricingset.go#L38)、[PricingSet.Clone](https://github.com/opencost/opencost/blob/96c67b0ce4223049ec94b44659123aa7b0f8c1b8/core/pkg/pricing/pricingset.go#L84) | [TestChecksumPriceSensitivity](https://github.com/opencost/opencost/blob/96c67b0ce4223049ec94b44659123aa7b0f8c1b8/core/pkg/pricing/pricingset_test.go#L39)、[TestCloneIndependence](https://github.com/opencost/opencost/blob/96c67b0ce4223049ec94b44659123aa7b0f8c1b8/core/pkg/pricing/pricingset_test.go#L167) | `TariffTable.cs` 保留版本隔离，加上无缺口检查和原始证据；免费量与累计付费阶梯跨价段连续。 | US-04、F22 改价不污染原份，13 和 5 两段得到 6 与 24，阈值 30 已达到。 |
+| 6 | [formatFloat64ForResponse](https://github.com/opencost/opencost/blob/96c67b0ce4223049ec94b44659123aa7b0f8c1b8/core/pkg/opencost/allocation_json.go#L135) | [TestFormatFloat64ForResponse](https://github.com/opencost/opencost/blob/96c67b0ce4223049ec94b44659123aa7b0f8c1b8/core/pkg/opencost/allocation_json_test.go#L225) | `FixedCost.cs` 不采用上游展示用浮点舍入，商余分解后每段每阶一次取偶。 | US-03 半单位 1/3/5 得 0/2/2；10000 个样本与独立整型对照相同或同为超界。 |
+| 7 | [ParseCurrency](https://github.com/opencost/opencost/blob/96c67b0ce4223049ec94b44659123aa7b0f8c1b8/core/pkg/unit/currency.go#L50)、[NewCloudCost](https://github.com/opencost/opencost/blob/96c67b0ce4223049ec94b44659123aa7b0f8c1b8/core/pkg/opencost/cloudcost.go#L25) | [TestParseCurrency_CaseInsensitiveAllConstants](https://github.com/opencost/opencost/blob/96c67b0ce4223049ec94b44659123aa7b0f8c1b8/core/pkg/unit/currency_test.go#L84) | `InvoiceComparison.cs` 区分估算与开票，拒绝隐式大小写变换和汇率换算，差额按有符号行相加。 | US-05 报价 30、开票 37、更正 -2 得差额 5；币种不同拒绝，空发票保留未知。 |
+| 8 | [Allocation.MarshalJSON](https://github.com/opencost/opencost/blob/96c67b0ce4223049ec94b44659123aa7b0f8c1b8/core/pkg/opencost/allocation_json.go#L146) | [TestAllocation_MarshalJSON](https://github.com/opencost/opencost/blob/96c67b0ce4223049ec94b44659123aa7b0f8c1b8/core/pkg/opencost/allocation_json_test.go#L12) | `UsageWire.Encode` 写版本化有序数组和整数文本。导入器写完影子快照、核对全量后才 CAS 切换。 | US-07 四段长度 99/98/150/116，跨 JS 保留 9007199254740993，差额 -2；影子错一单位阻止发布。 |
+
+第 1 项冻结后并行推进 2–3 的存储、4–6 的计价与 7 的结算，8 先用固定样本单测，合并后以 F22 重放价格边界和丢失确认。回退仅切回核验通过的读取指针及对应价表。新版本产生的追加记录先按同键无损复制并复核，不能回退的分区暂停切换，保留全部原始行与更正链。

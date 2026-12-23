@@ -1,0 +1,72 @@
+# Streaming · 独立交付步骤
+
+归属 `src/Kx.Streaming/` 与 `tests/Kx.Streaming.Tests/`，MSTest。只要求 Core 公共契约。以下均为待执行断言。协议层的 SSE 与 Hub 用例由各自模块维护。
+
+## M1 合同与负例
+
+1. `StreamEvent.cs`、`IRecoverableStream.cs`、`IStreamSink.cs`、`StreamPump.cs` 锁定 Design 同名公开面，编译 net10.0 和 net11.0 的无生成器调用者，先以失败测试证明后续实现不可省略。
+2. `Fixtures/ScriptedSource.cs` 用可手动放行的异步边界记录 Get、Move、Current、Dispose、并发峰值。另建 RecordingSink、FakeClock、ReplayLog，只通过显式信号推进。编写 `ContractTests.cs`，断言空流写 0，序号 [1,2] 写 2，[0] 写 0 后失败，[1,1]、[1,3] 写 1 后失败。内部状态预置 MaxValue−1 验证最后一项可写，下一项报 streaming.sequence。
+3. 参数化 Kind 长度 1/64/65、首字大写、换行和句点，Cursor 空串/null/1/512/513/含 CR、混用 null 与值、相邻重复值。越界项不得进入 sink，分别核对 streaming.kind 和 streaming.cursor。
+
+## M2 拉取与资源所有权
+
+* `GuardedEnumerator.cs` 先实现未开始、读取中、有值、收尾、关闭五态，再实现 `StreamPump.CopyAsync`。针对 `BackpressureTests.cs`，输入同步完成与异步完成交替的 10000 项，在第 2 项写入挂起时检查 Move=2、Write=2、并发写=1，放行后 Move=10001、Write=10000、Dispose=1。栈深保持有界。对应 [PublisherVerification](https://github.com/reactive-streams/reactive-streams-jvm/blob/a625d3aba756e9842ad1291a5b73f5db280b6168/tck/src/main/java/org/reactivestreams/tck/PublisherVerification.java) spec101、103、105、303 的拉取特化。spec309 的负需求量没有对应 API。
+* `LifecycleTests.cs` 验证首次读取前取消 Get=0。分别挂起 Move 与 Write，触发父取消、枚举器取消、时钟等于 deadline、取消与 deadline 同时到达。枚举器取消单测直接枚举 Guard，写入中取消测 CopyAsync 的父 token。挂起 I/O 响应 token 后退出，预算路径先显式放行 I/O 再断言，取消优先于预算。重复取消、break、结束后再 Move、重复 Dispose 都无额外写入或释放，重入 Move / Dispose 报 streaming.busy。对应 spec107、307、312。
+* `FaultTests.cs` 将异常逐点注入 Get、Move、Current、Write 和 Dispose。写第 3 项失败且 Dispose 也失败时主异常保持原始写错误，前两项不回放。仅清理失败不得报告成功。检查失败后 lease 的取消注册全部释放。
+
+## M3 恢复与故障集成
+
+`ReplayTests.cs` 通过契约双桩验证，真实存储运行由持久源对应模块重复执行。持久记录 41..45，c42 已确认。恢复时先捕获 H=44，再追加 45，故意丢掉一次唤醒。期待收到 43..45，Sequence=1..3。写出 44 后、确认前崩溃，再从 c43 读到 44、45。改变租户、主体、过滤条件、订阅 ID，均拒绝旧游标。移除保留窗口内所需记录应得到 streaming.expired。普通实时源带游标在订阅前失败。取消订阅后作业仍可完成。
+
+`AdapterPressureTests.cs` 用不可暂停回调双桩填满 16 × 4096 字节，追加 1 字节立即断开并报 streaming.overflow。另测单项 65537 和 17 × 1 字节，覆盖两个上界。检查残留缓冲为零。以上测试禁止增加对宿主、持久化或 HTTP 包的引用。
+
+F15 在跨模块组合测试选用 AI 的 StreamAsync 双桩，把第 2 次读取挂起，同时取消父上下文与枚举器 token。只有一条取消终态，已写 1 项，不发生第三次读取，底层释放与 lease 释放各一次。F11 和 F26 在各自拥有模块复用缓冲与取消轨迹。
+
+## M4 发布验收
+
+以单独 nupkg 驱动三类源（编译器异步迭代器、显式枚举器、抛错枚举器），托管、NativeAOT、NetWasm/workerd 和官方 WASI 候选分别复跑 M2，记录取消至释放、每项分配、峰值在途数、10000 项耗时与 gzip 增量。手写逐项 await 为同数据对照。提交工具链、实际 DLL、轨迹、发布摘要与失败分类，未通过的目标不声明支持。对比 1000 与 100000 项的保留缓冲，计数峰值均为 1；不可暂停双桩按 M3 单列。向 Http、Rpc、执行与模型消费者发布序号和游标向量，不引入反向依赖。
+
+在 Plan 用 `python3 eng/ci/schedule.py --module streaming` 查看调度依赖。
+
+### S-Bytes · 重放与容量对照
+
+以下 Python 3.11+ 输入演示上次已确认 42，写出 43 和 44，仅确认到 43 后断线。重开后 44 需要再次交付，订阅序号从 1 开始。预期 stdout 为 `[43, 44, 44, 45] 65536`。
+
+```python
+history = [(n, f'c{n}') for n in range(41, 46)]
+first = list(enumerate(history[2:4], 1))
+resumed = list(enumerate(history[3:], 1))
+assert first == [(1, (43, 'c43')), (2, (44, 'c44'))]
+assert resumed == [(1, (44, 'c44')), (2, (45, 'c45'))]
+writes = [n for _, (n, _) in first + resumed]
+assert writes == [43, 44, 44, 45]
+sizes = [len(('月' * 1365 + 'x').encode('utf-8'))] * 16
+assert len(sizes) == 16 and sum(sizes) == 65536
+assert sum(sizes + [1]) > 65536
+print(writes, sum(sizes))
+```
+
+| 注入点 | 预期调用轨迹与持久位置 |
+| --- | --- |
+| 43 编码失败 | 首次 Move 一次，写入零次，Dispose 一次，已确认 c42，恢复从 43 开始 |
+| 44 在宿主接受后断线，完成状态未知 | 不自动重发，位置为 c43，重开时容许 44 重复，业务只应用一次 |
+| 已确认 c44，随后清理失败 | 失败可见且确认不倒退，重开第一项为 Sequence=1、持久编号 45 |
+| 事件 44 追随 43 却再次携带 c43 | 只写第一项，第二项 streaming.cursor。无游标源从第 2 项开始出现 c44 同样拒绝 |
+| 16 个 4096 字节块，第一个写仍挂起 | 峰值含挂起项为 65536，下一字节不得入队。挂起项结算后释放全部对象，无后续 Move |
+| 同时触发父取消与独立枚举取消，再注入清理失败 | 仅一次取消出口，清理错误只记诊断，lease 已解除注册，禁止执行第二遍释放 |
+
+## 上游行为与实施映射
+
+唯一主参照为 Reactive Streams JVM，锁定提交 `a625d3aba756e9842ad1291a5b73f5db280b6168` 的 [AsyncIterablePublisher 源码](https://github.com/reactive-streams/reactive-streams-jvm/blob/a625d3aba756e9842ad1291a5b73f5db280b6168/examples/src/main/java/org/reactivestreams/example/unicast/AsyncIterablePublisher.java) 和 [PublisherVerification 测试](https://github.com/reactive-streams/reactive-streams-jvm/blob/a625d3aba756e9842ad1291a5b73f5db280b6168/tck/src/main/java/org/reactivestreams/tck/PublisherVerification.java)。以下 do 系列方法属于内部 SubscriptionImpl，测试名是该验证类的方法。采用需求量、顺序和终止语义，将 Executor 和 request(n) 转为 C# 枚举器逐项拉取。持久游标与字节上限采用 Kx 专用断言，不能从 JVM 测试合格推导恢复性。
+
+| 顺序 | 上游源码 | 上游测试 | Kx 落点与差异 | 验收 |
+| --- | --- | --- | --- | --- |
+| 1 | [AsyncIterablePublisher.subscribe](https://github.com/reactive-streams/reactive-streams-jvm/blob/a625d3aba756e9842ad1291a5b73f5db280b6168/examples/src/main/java/org/reactivestreams/example/unicast/AsyncIterablePublisher.java#L45)、[SubscriptionImpl.doSubscribe](https://github.com/reactive-streams/reactive-streams-jvm/blob/a625d3aba756e9842ad1291a5b73f5db280b6168/examples/src/main/java/org/reactivestreams/example/unicast/AsyncIterablePublisher.java#L107) | [optional_spec105_emptyStreamMustTerminateBySignallingOnComplete](https://github.com/reactive-streams/reactive-streams-jvm/blob/a625d3aba756e9842ad1291a5b73f5db280b6168/tck/src/main/java/org/reactivestreams/tck/PublisherVerification.java#L404) | StreamPump.Guard 延迟到首次 Move 才打开源，一次 Guard 仅允许一次枚举。StreamEvent.cs 在此基础上增加连续序号与游标模式 | ContractTests.cs 空源写 0，序号 1、3 只写 1 项后报 streaming.sequence |
+| 2 | [SubscriptionImpl.doRequest](https://github.com/reactive-streams/reactive-streams-jvm/blob/a625d3aba756e9842ad1291a5b73f5db280b6168/examples/src/main/java/org/reactivestreams/example/unicast/AsyncIterablePublisher.java#L86)、[doSend](https://github.com/reactive-streams/reactive-streams-jvm/blob/a625d3aba756e9842ad1291a5b73f5db280b6168/examples/src/main/java/org/reactivestreams/example/unicast/AsyncIterablePublisher.java#L150) | [required_spec101_subscriptionRequestMustResultInTheCorrectNumberOfProducedElements](https://github.com/reactive-streams/reactive-streams-jvm/blob/a625d3aba756e9842ad1291a5b73f5db280b6168/tck/src/main/java/org/reactivestreams/tck/PublisherVerification.java#L203) | StreamPump.CopyAsync 将写入成功视为下一次请求的许可，单项在途，禁用预取批次 | BackpressureTests.cs 第 2 项阻塞时 Move=2、Write=2，释放后 Move=10001 |
+| 3 | [SubscriptionImpl.run](https://github.com/reactive-streams/reactive-streams-jvm/blob/a625d3aba756e9842ad1291a5b73f5db280b6168/examples/src/main/java/org/reactivestreams/example/unicast/AsyncIterablePublisher.java#L200)、[tryScheduleToExecute](https://github.com/reactive-streams/reactive-streams-jvm/blob/a625d3aba756e9842ad1291a5b73f5db280b6168/examples/src/main/java/org/reactivestreams/example/unicast/AsyncIterablePublisher.java#L226) | [stochastic_spec103_mustSignalOnMethodsSequentially](https://github.com/reactive-streams/reactive-streams-jvm/blob/a625d3aba756e9842ad1291a5b73f5db280b6168/tck/src/main/java/org/reactivestreams/tck/PublisherVerification.java#L244)、[required_spec303_mustNotAllowUnboundedRecursion](https://github.com/reactive-streams/reactive-streams-jvm/blob/a625d3aba756e9842ad1291a5b73f5db280b6168/tck/src/main/java/org/reactivestreams/tck/PublisherVerification.java#L742) | GuardedEnumerator.cs 用状态检查拒绝重入，串行 await 取代线程池调度，按确定性阻塞点复现竞争 | LifecycleTests.cs 重入报 streaming.busy，BackpressureTests.cs 并发写峰值=1 |
+| 4 | [SubscriptionImpl.doCancel](https://github.com/reactive-streams/reactive-streams-jvm/blob/a625d3aba756e9842ad1291a5b73f5db280b6168/examples/src/main/java/org/reactivestreams/example/unicast/AsyncIterablePublisher.java#L100)、[doSend](https://github.com/reactive-streams/reactive-streams-jvm/blob/a625d3aba756e9842ad1291a5b73f5db280b6168/examples/src/main/java/org/reactivestreams/example/unicast/AsyncIterablePublisher.java#L150) | [required_spec307_afterSubscriptionIsCancelledAdditionalCancelationsMustBeNops](https://github.com/reactive-streams/reactive-streams-jvm/blob/a625d3aba756e9842ad1291a5b73f5db280b6168/tck/src/main/java/org/reactivestreams/tck/PublisherVerification.java#L869)、[required_spec312_cancelMustMakeThePublisherToEventuallyStopSignaling](https://github.com/reactive-streams/reactive-streams-jvm/blob/a625d3aba756e9842ad1291a5b73f5db280b6168/tck/src/main/java/org/reactivestreams/tck/PublisherVerification.java#L928) | GuardedEnumerator.cs 持有父令牌和枚举器令牌的 lease，收尾时先释放源再释放 lease | F15 同时取消后无第 3 次读取，源与 lease 各释放 1 次 |
+| 5 | [SubscriptionImpl.terminateDueTo](https://github.com/reactive-streams/reactive-streams-jvm/blob/a625d3aba756e9842ad1291a5b73f5db280b6168/examples/src/main/java/org/reactivestreams/example/unicast/AsyncIterablePublisher.java#L184)、[doSend](https://github.com/reactive-streams/reactive-streams-jvm/blob/a625d3aba756e9842ad1291a5b73f5db280b6168/examples/src/main/java/org/reactivestreams/example/unicast/AsyncIterablePublisher.java#L150) | [optional_spec104_mustSignalOnErrorWhenFails](https://github.com/reactive-streams/reactive-streams-jvm/blob/a625d3aba756e9842ad1291a5b73f5db280b6168/tck/src/main/java/org/reactivestreams/tck/PublisherVerification.java#L352)、[required_spec107_mustNotEmitFurtherSignalsOnceOnCompleteHasBeenSignalled](https://github.com/reactive-streams/reactive-streams-jvm/blob/a625d3aba756e9842ad1291a5b73f5db280b6168/tck/src/main/java/org/reactivestreams/tck/PublisherVerification.java#L422) | StreamPump.CopyAsync 以异常表达终止，主错误优先于 Dispose 错误，清理失败不能变成功 | FaultTests.cs 第 3 次写与 Dispose 同时失败时保留写错误，前两项不重放 |
+| 6 | [SubscriptionImpl.signal](https://github.com/reactive-streams/reactive-streams-jvm/blob/a625d3aba756e9842ad1291a5b73f5db280b6168/examples/src/main/java/org/reactivestreams/example/unicast/AsyncIterablePublisher.java#L194)、[doCancel](https://github.com/reactive-streams/reactive-streams-jvm/blob/a625d3aba756e9842ad1291a5b73f5db280b6168/examples/src/main/java/org/reactivestreams/example/unicast/AsyncIterablePublisher.java#L100) | [required_spec313_cancelMustMakeThePublisherEventuallyDropAllReferencesToTheSubscriber](https://github.com/reactive-streams/reactive-streams-jvm/blob/a625d3aba756e9842ad1291a5b73f5db280b6168/tck/src/main/java/org/reactivestreams/tck/PublisherVerification.java#L990) | AdapterPressureTests.cs 以显式容量取代示例的无界信号队列，要求溢出停源且释放未交付值 | S-Bytes 的 16 × 4096 字节可容纳，再加 1 字节即 streaming.overflow，结算后残留 0 |
+| 7 | [AsyncIterablePublisher.subscribe](https://github.com/reactive-streams/reactive-streams-jvm/blob/a625d3aba756e9842ad1291a5b73f5db280b6168/examples/src/main/java/org/reactivestreams/example/unicast/AsyncIterablePublisher.java#L45) | [optional_spec111_maySupportMultiSubscribe](https://github.com/reactive-streams/reactive-streams-jvm/blob/a625d3aba756e9842ad1291a5b73f5db280b6168/tck/src/main/java/org/reactivestreams/tck/PublisherVerification.java#L548) | IRecoverableStream.ReadAfter 每次重开独立枚举器，调用方提供已确认位置。上游多次订阅无持久性保证，ReplayTests.cs 另加断线与续读 | S-Bytes 写出顺序 43、44、44、45，重开序号从 1 开始。ReplayTests.cs 过期报 streaming.expired |
+
+第 1 步冻结外部契约。第 2、3 步在同一记录双桩上并行开发，再按第 4、5 步组合取消和故障。第 6、7 步的双桩可自第 1 步后并行准备，最后运行 F15、E03、E05。若编译器迭代器失败，换同一接口的显式状态机重放全组；如恢复位置或授权检查回归，禁用该持久源并回退至上次通过的版本，只允许从原确认游标继续，不允许静默从头播放。

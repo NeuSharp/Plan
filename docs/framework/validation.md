@@ -1,0 +1,48 @@
+# Kx.Validation · 实施与 TestSpec
+
+F04 的跨模块样本由本模块在 M3 定义，先用受控替身跑通。实际联合验证独立按 [联合用例表](gates.tsv) 和调度图执行，不给主包增加其他参与方的运行时依赖。
+
+实施只引用 Core。下述取值均为待跑断言。先以手写样本建立预期，再对照生成器与跨模块入口。
+
+## M1 合同与负例
+
+1. `src/Kx.Validation/{Contracts,Attributes,ValidationResult}.cs` 落下 Design 的 API 和参数检查，`tests/Kx.Validation.Tests/{Rules,Result,Paths,Budget,Chain}Tests.cs` 建独立测试。结果构造后改动传入数组，不得改变 Errors。错误数 33、路径含错误转义、错误码含空格、Truncated 与数量不符时拒绝。
+2. VAL01 测试根 null、字段 null、空串、制表符、空格、U+00A0、中文与一个非 BMP 字符。Required 只拒绝前述 null 和空串，NotBlank 另拒绝制表和空格，U+00A0 通过。一个非 BMP 字符满足 Length(1,1)，孤立高代理项为 encoding。IntRange 两端和 long.MinValue/MaxValue 做 checked 对照，不准浮点往返。
+3. VAL02 在 `tests/Kx.Generators.Tests/Features/Validation/` 用不匹配的类型、逆序范围、父子循环、重名字段和 ref 方法分别锁定 KXVALIDATION001 至 005 与源码位置。相同 DTO 由两个根引用，改一个根只重算其输出，文件调序不改变两者。单元编译包含正、负样本及生成物实际编译。
+
+## M2 生成与预算执行
+
+- `src/Kx.Generators/Features/Validation/{Parser,Graph,Emitter}.cs` 依次提取用户符号、判环、排序并生成短路判断、访问计数和路径片段。生成物只引用公开 API。构造不含反射的手写对照，按 UTF-16 确定性种子枚举控制字符、有效代理对、孤立代理项与转义组合。
+- VAL03 声明 `[FieldName("a/b~c"), Each, IntRange(0,9)] int[] Items`，输入 [0,9,10] 得唯一 `("/a~1b~0c/2","range")`。另一个属性线名 `~1` 路径为 `/~01`。切换语言，文本可以改变，代码、路径、顺序不变。共享同一对象的两个属性各报告一次。ValidateCall 的参数名作为首段，不重复添加根段。
+- VAL04 在深度 16/17、单列表长度 1024/1025、单字符串 65536/65537、总节点 4096/4097 边界检查正常或 limit。32/33 个错误均只返回 32 项，后者 Truncated 为真。超过上限的列表不读取元素。第 33 项错误后计数 getter 不得继续增加。取消和 deadline 同时到达时先取消，非输入原因的 getter 失败为 validation.fault。
+- `src/Kx.Validation/ValidationChain.cs` 防御性复制外部 checks。VAL05 用三个计数检查器，local 无效时后续均为 0，第二个外部检查失败时为 [1,1,0]，第二个抛异常得 validation.unavailable。调用中取消和预算耗尽不转为无效值。检查器从不同时运行。
+
+## M3 集成与故障
+
+测试消费者在 `tests/Kx.Validation.Tests/Composition/` 复现 F04。在 VAL03 线名上同时声明相同的 `[JsonPropertyName("a/b~c")]`，经 Http、Rpc 及 SignalR 入口，比较编码前的路径与代码；HTTP=400，Hub 仅给协议允许的错误，目标调用计数 0。先拒绝权限时验证器计数 0。配置校验走 IConfigCheck，异常不能替换旧快照。注入带控制字符的输入，只允许静态代码和声明路径进入错误输出。流输入 [有效、无效、有效] 只提交第一次，读取 2 次，释放 1 次。组合消费者的引用不传播至主包。
+
+### VAL06 从 JSON 到错误帧
+
+在独立组合消费者使用 Design 的 Payload 输入，把属性顺序倒置、斜线改为 `\u002F`，两次结果仍严格按 range、blank 排列。比较 HTTP problem 的每个字段和数组内容，Hub Completion 必须有 0x1e 而无 result。缺 z、Items 中数字改为字符串或同名字段重复时在 RPC 绑定层报 rpc.payload，验证器计数 0。显式 z=null 能绑定并且验证返回 blank。DTO 根与标记 ValidateCall 的参数各跑一次，对照前者 `/z`、后者 `/payload/z`。
+
+同一个 TraceId 下交错运行两个操作，首个令 33 个元素越界，第二个仅 z 为空。第一个内部只保留索引 0..31 且 truncated=true，第二个只有 /z 且 truncated=false，两份 HTTP 输出不得交换。额外构造 `/a~01`、`/a~2`、`a`，依次接受、拒绝、拒绝；第一个片段还原为字面量 a~1，只解码一次。用登记的测试 DTO 回放，错误数组出现 null、长度 33 或错误数为 1 且 truncated=true 均拒绝。
+
+## M4 独立验收
+
+在 Plan 运行 `python3 eng/ci/schedule.py --module validation` 查阅任务和依赖。以下均为将来的验收要求。同一包在独立消费项目跑手工、生成及混合链，普通 .NET、NativeAOT、NetWasm、.NET 12 WASI 逐目标留下强类型调用记录。1、100、1024 元素分别测全成功、第一项失败、饱和 33 错，比较生成代码与直接手写的分配、p95、压缩体积和构建时间；未用传输、配置或编译器不得被根化。保存 VAL01–06 的预期与实际、生成文件摘要、诊断和发布依赖到 `artifacts/framework/<sha>/validation/M4/`。F04 的两端结果单独随联合用例保存。规则顺序、路径及码变化视为公共行为变更，旧消费者重放一致前不作兼容发布。
+
+## 上游行为与实施映射
+
+唯一主参照为 Spring Framework 7.1.1 的 Validator 体系。以 [Validator.forType](https://github.com/spring-projects/spring-framework/blob/e800fef560027f0508e7c82af2115d7efa446e13/spring-context/src/main/java/org/springframework/validation/Validator.java#L151) 和 [ValidatorTests.supportsForType](https://github.com/spring-projects/spring-framework/blob/e800fef560027f0508e7c82af2115d7efa446e13/spring-context/src/test/java/org/springframework/validation/ValidatorTests.java#L27) 锁定精确类型匹配。保留独立验证器、嵌套路径和结果收集，改为显式类型图、确定性预算与可移植的错误投影。DataBinder 的深度检查只用于推导拒绝边界，不自动扩展输入对象。
+
+| 顺序 | 上游源码 | 上游测试 | Kx 落点与差异 | 验收 |
+| --- | --- | --- | --- | --- |
+| 1 | [Validator.forType](https://github.com/spring-projects/spring-framework/blob/e800fef560027f0508e7c82af2115d7efa446e13/spring-context/src/main/java/org/springframework/validation/Validator.java#L151) | [ValidatorTests.supportsForType](https://github.com/spring-projects/spring-framework/blob/e800fef560027f0508e7c82af2115d7efa446e13/spring-context/src/test/java/org/springframework/validation/ValidatorTests.java#L27) | `Features/Validation/Parser.cs` 对声明类型做精确符号匹配，`Graph.cs` 在生成前拒绝循环和无效签名。 | VAL02 父子类型互指报 KXVALIDATION003，ref 参数报 KXVALIDATION005。 |
+| 2 | [ValidationUtils.rejectIfEmpty](https://github.com/spring-projects/spring-framework/blob/e800fef560027f0508e7c82af2115d7efa446e13/spring-context/src/main/java/org/springframework/validation/ValidationUtils.java#L103) | [ValidationUtilsTests.validationUtilsSunnyDay](https://github.com/spring-projects/spring-framework/blob/e800fef560027f0508e7c82af2115d7efa446e13/spring-context/src/test/java/org/springframework/validation/ValidationUtilsTests.java#L59) | `Emitter.cs` 发射 Required 的空值与空串检查，保留单独空格。 | VAL01 null 和空串返回 required，单个空格通过 Required。 |
+| 3 | [ValidationUtils.rejectIfEmptyOrWhitespace](https://github.com/spring-projects/spring-framework/blob/e800fef560027f0508e7c82af2115d7efa446e13/spring-context/src/main/java/org/springframework/validation/ValidationUtils.java#L179) | [ValidationUtilsTests.validationUtilsEmptyOrWhitespace](https://github.com/spring-projects/spring-framework/blob/e800fef560027f0508e7c82af2115d7efa446e13/spring-context/src/test/java/org/springframework/validation/ValidationUtilsTests.java#L117) | `Emitter.cs` 发射按固定码点集合判定的 NotBlank 与按 Unicode 标量计数的 Length，避免宿主空白表差异。 | VAL01 制表符为 blank，U+00A0 通过，非 BMP 字符长度 1，孤立代理项为 encoding。 |
+| 4 | [AbstractErrors.setNestedPath](https://github.com/spring-projects/spring-framework/blob/e800fef560027f0508e7c82af2115d7efa446e13/spring-context/src/main/java/org/springframework/validation/AbstractErrors.java#L39) | [DataBinderTests.validatorWithErrors](https://github.com/spring-projects/spring-framework/blob/e800fef560027f0508e7c82af2115d7efa446e13/spring-context/src/test/java/org/springframework/validation/DataBinderTests.java#L1314) | `PayloadValidator.Validate` 用分段栈替换点号拼接，输出 JSON Pointer。每个标量只保留首项失败，不输出被拒值。 | VAL03 [0,9,10] 只得 /a~1b~0c/2 与 range。 |
+| 5 | [DataBinder.setMaxNestedPathDepth](https://github.com/spring-projects/spring-framework/blob/e800fef560027f0508e7c82af2115d7efa446e13/spring-context/src/main/java/org/springframework/validation/DataBinder.java#L337) | [DataBinderTests.nestedPathDepthExceededDoesNotAutoGrowNestedPath](https://github.com/spring-projects/spring-framework/blob/e800fef560027f0508e7c82af2115d7efa446e13/spring-context/src/test/java/org/springframework/validation/DataBinderTests.java#L2308) | `Features/Validation/Emitter.cs` 在取下一层之前计算剩余预算，列表和总节点另计，不创建子对象。 | VAL04 第 17 段或第 4097 节点得 limit，列表长 1025 时元素读取 0 次。 |
+| 6 | [ValidationUtils.invokeValidator](https://github.com/spring-projects/spring-framework/blob/e800fef560027f0508e7c82af2115d7efa446e13/spring-context/src/main/java/org/springframework/validation/ValidationUtils.java#L44) | [ValidationUtilsTests.invokeValidatorSunnyDay](https://github.com/spring-projects/spring-framework/blob/e800fef560027f0508e7c82af2115d7efa446e13/spring-context/src/test/java/org/springframework/validation/ValidationUtilsTests.java#L50) | `ValidationChain.ValidateAsync` 把同步委托改为本地规则先行和串行异步检查，区分无效输入、检查不可用和停止。 | VAL05 第二个检查失败时调用计数 [1,1,0]，抛错则为 validation.unavailable。 |
+| 7 | [SimpleErrors.rejectValue](https://github.com/spring-projects/spring-framework/blob/e800fef560027f0508e7c82af2115d7efa446e13/spring-context/src/main/java/org/springframework/validation/SimpleErrors.java#L86) | [DataBinderTests.validateObjectWithErrors](https://github.com/spring-projects/spring-framework/blob/e800fef560027f0508e7c82af2115d7efa446e13/spring-context/src/test/java/org/springframework/validation/DataBinderTests.java#L1461) | `ValidationResult.cs` 只持有路径与规则码，错误帧映射留在调用级输出适配器，舍弃上游 rejectedValue。 | VAL06 同 trace 的两份结果分别为 32 项与 1 项，互不交换。F04 HTTP 400、Hub 无 result。 |
+
+并行顺序为先按 1 固定解析模型，再由 2–3、4–5 与 6 分别完成标量、对象图和执行链。在 7 汇总时先用手写 DTO 断言，再替换为生成物并复跑传输合同。回退须同时恢复上一版本的规则、字段名和错误清单。生成器不可用时只允许经过同一组向量验证的显式验证器，缺少规则直接拒绝装配。

@@ -1,0 +1,60 @@
+# Generators · 统一增量管线与静态 DI
+
+在 Plan 根目录运行 `python3 eng/ci/schedule.py --module generators` 查看并行前置项。此命令只检查文档与计划。以下为后续实现和证明标准。
+
+本模块独占 `src/Kx.Generators/` 和 `tests/Kx.Generators.Tests/` 中的驱动、共享基础和 `Features/Core/`。各领域分别拥有自己的 `Features/<PascalModule>/` 与同名测试子目录。领域提交只能提供 Register 和测试，不改全局顺序。驱动所有者按模块名 Ordinal 在集成时增补注册调用，未接入前领域测试直接调本特性。SQLite 生成器保持原实现边界。[Core](core.md) 的手写装配独立实施，编译测试先用公开签名夹具。
+
+## M1 合同与负例
+
+1. 锁定 Design 的 generators.md 中命名、各标记构造器与错误码。创建 `DriverTests.cs`，固定语言版本、引用程序集、逻辑路径、UTF-8、换行和分步跟踪。使用 GeneratorDriver 运行再更新编译，分别保留输入编译错误、生成诊断、最终编译错误和输出。不得把未生成的引用错误算成预期诊断。
+2. G01 在空程序集、仅引用 Core 但无声明、仅有同名不同命名空间特性、只有 SQLite 声明四组中，除内部标记外领域文件为零。给无 Core 程序集增加真实 KxComposition 与 KxExport，预期 KXGEN002。未知 schema、强制 hint 冲突、重复输入逻辑名各自只报 001、003、004，不污染独立有效根。
+3. G02 `Features/Core/GraphDiagnosticsTests.cs` 从有效根逐次只改一处。删必要依赖→KXDI001，两个无键实现满足同一标量→002，A→B→A、自环、集合含自己、已命中可选回边、工厂参数回边和装饰额外依赖回环→003，Singleton→Transient→Scoped/Context 和 Singleton→列表→Scoped→004，双构造或未闭合泛型→005，重复 id、装饰优先级冲突、导出重名→006。断言 location、附加路径和受影响根无输出。把缺失参数改为可空默认 null 后恢复；把已解析回边改成可空但仍可解析，仍拒绝。
+
+## M2 增量生成与装配
+
+- 先实现 `KxGenerator.cs`、`Pipeline/Models.cs`、`Pipeline/HintNames.cs`、`Pipeline/Diagnostics.cs`，再并行开发 `Features/Core/Markers.cs`、`BindingReader.cs`、`Graph.cs`、`SlotEmitter.cs`。驱动只注册特性。特性把符号变成值模型，图阶段输出已解析节点、导出及拓扑顺序，发射阶段只读模型。按 Design 分开位置和内容。生成源通过最终编译和实际执行才算正确。
+- G03 `CompositionTests.cs` 用 edge 和 local 两根，各含键 main、other，两条无键注册 id=b,a，闭合泛型 Order 和 Item，两个顺序 20、10 的装饰器、静态工厂与可选 null。分别检查键选择、列表 a,b、Order/Item 独立、进入 10→20、退出 20→10、未启用 Profile 名字不出现在生成文本。比较手写版的上下文、单例共享、两次 scope 隔离和异步释放次数。变更 id 只影响列表的明确排序。
+- G04 `GrowthTests.cs` 为 8、32、128、512 个连续菱形创建同构图。每层左右引用同一前驱，合并点依赖两边，全部 Singleton。预期基础节点 1，加每层 3 个槽和 4 条边，目标调用后每节点仅构造一次。按语法树统计节点及边引用，不得内联展开全部路径。另建未导出大子树，检查不生成其槽。构图深度以显式堆栈处理，4096 节点长链只编译并验证终点回边，不以堆栈溢出作为诊断。
+
+## M3 增量、故障与组合
+
+**独立验收边界。** M3、M4 只检验本生成器、准确的程序集签名夹具和当前已登记的本地特性。先固定本次应有的注册清单，再与实际驱动比对；已登记项丢失即失败。未接入的领域公开面由夹具提供，涉及其发射结果、运行时副作用和最终协议的断言只在 F07 记账。不能用夹具冒充实际生成、编译或执行。独立里程碑不等待其他领域的包和 F07。
+
+- G05 `IncrementalityTests.cs` 重用同一 driver 的返回值，基线是两个程序集、每个两个根。依次无修改、只改空白、改 alias、改一个已用构造参数类型、移除首声明、交换文件输入顺序、换绝对工程路径。前三轮和最后两轮所有保留的输出字节一致；变更类型只重发受影响根；删除后旧文件消失。检查每个 Emit 的 TrackedSteps 与输出键，New/Modified 必须有内容变化。另将同一错误向下移动两行，诊断位置同步移动。对应 Roslyn [MultipleInputs_RemoveFirst_ModifySecond](https://github.com/dotnet/roslyn/blob/41e834187be12e62d01cfc2255765abbf8ab36b7/src/Compilers/CSharp/Test/Semantic/SourceGeneration/GeneratorDriverTests_Attributes_FullyQualifiedName.cs)。
+- G06 `FailureTests.cs` 在语义读取、图遍历和 AddSource 前分别取消，取消不变为用户错误或 CS8785；从最后成功的 driver 重跑与新 driver 完全相同。向一个根注入图错误，其他根继续生成。交换本插件与两个提供 JSON 和 SQLite 输入边界的测试生成器的注册顺序，使用用户声明和预编译引用，两次结果相同；刻意引用另一生成器刚输出的类型时必须拒绝依赖该顺序的方案。
+- F07 联合复验由本模块组织，使用 Rpc、Configuration、Core 真实声明，分开编译公共 DTO 与应用。先仅改注释，再将 DTO 的公开 wire 字段从 int 改为 long 并同步期望。前者零内容变化；后者引用该签名的绑定器与代理必须更新，无关 DI 根不变。候选包驱动的两端消费者必须编译、执行大于 Int32 的无损值且运行时不含 Roslyn。
+
+### 从独立夹具到 F07 联合复验
+
+独立阶段的 G07 检查 Core/Composition 和当前已接入特性的角色、顺序及输出。G08 核对协议版本、缺失签名和通用冲突，专属诊断只对已登记特性运行。G09 用 DTO 签名夹具验证字段值模型、引用程序集可见性和增量失效。G10 用手写同签名服务和槽夹具验证生成装配的图、槽导出与工厂绑定。分别记录在本模块执行的断言集合。
+
+F07 使用真实领域实现，完整复跑 G07、G08 的领域诊断、G09、G10 和双程序集增量用例。联合验收必须覆盖全部 15 个特性，记录各自的实际输入、角色和消费结果。以下列出完整向量。
+
+G07 `FeatureRegistrationTests.cs` 根据 Design 表逐一启用 15 个特性。其中 Core/Composition 为生成器本身交付，Core 的运行时单独验收。其余 14 个领域分别提供能触发每个 Role 的最小声明和同域反例。每轮只安装该领域必需的包及候选插件，比较 `(Module,Role,Owner)` 集合、生成文件名、公开成员和可执行输出。另将全部 15 个特性在同一消费者中启用，输出键集合必须等于独立集合按所有者归一后的并集，每个键仅一次。SQLite 专用插件不进入这 15 项。仅启用一个特性时不允许产生其他模块的服务、路由或导入。对 @assembly 聚合表随机打乱输入顺序 20 次，输出必须保持逐字节一致。
+
+G08 `RuntimeSurfaceTests.cs` 制作公开签名相同但 Kx.Generation 元数据分别缺失、重复、为 2 的程序集，调用侧得到 KXGEN001。值为 1 然后删去槽构造参数、静态 JsonCodec getter 或一个必需的委托形参，均为 KXGEN002。只移除显式请求的 RPC 桥应得到 KXRPC005。再添加无关 public 方法，旧消费者仍通过。缺失的是未使用运行库时不得发不相关的诊断。分别预占导出名、标记 DTO 的 `JsonCodec` 和 `__KxJsonCodec`。前者报 KXDI006，后两者每次只报一条 KXSERIALIZATION005，定位已有成员且不发射冲突根。另构造无领域专属码的重复 hint name，只有此类通用冲突报 KXGEN003，不覆盖已有实现。
+
+G09 `SharedDtoTests.cs` 采用 Design 的 Change DTO。分别在一个程序集和“契约程序集 + 两个消费程序集”运行。输入 Revision=9007199254740993、Label="v"，期望精确 UTF-8 JSON `{"Label":"v","Revision":"9007199254740993"}`，无 BOM、无尾 LF。Serialization 的 JsonCodec 只在契约声明方生成一次。HTTP、Hub 两个客户端同用该编码，不允许为已标记类型再产生字段读取器。将同一消息经用户声明的 ChangeCodec 交 Messaging 和 Cache，拆开各自外层帧后内部 JSON 同字节，读回 long 保持精确。去掉 KxJson，只给 RPC 自有 codec 验收，不再编译依赖已删除静态属性的适配器。另将有 long 的 DTO 用作 AI 工具输入，预期仅 KXAI003。对生成的同一 DTO 只改 NotBlank 验证规则，序列化、缓存和 RPC 字段模型均不应因无关诊断位置变化重发。
+
+G10 `CompositionBridgeTests.cs` 按 ServiceGraph 例子将同一 CatalogSlot 传给 HTTP 与 Hub，记录槽引用、构造次数和身份。访问槽本身不触发构造，授权或验证失败仍为零，两个合法调用各产生一份 scoped 目标和代理。将 Build 首参由 CatalogHandler 改成 ICatalog，只有 KXDI003；改成当前轮生成的 ICatalogProxy 类型则 KXDI005。把该类型仅放回工厂方法体后，在同一轮编译成功。
+
+## M4 发布验收
+
+`tests/consumers/Kx.Generators.cs` 用签名夹具分别执行无插件手写、仅本插件、与测试分析器并存、与测试生成器并存四组。候选插件必须由实际 NuGet 包加载。与真实 Analyzers 的组合在 F08 验收。SQLite 专用插件独立发布，双方包就绪后另做共存回归，不能作为本模块 M4 或 F07 的前置项。固定 SDK 编译器和 Roslyn 5.13 驱动分别加载。检查无 CS8032、CS9057、CS8785 和缺失 DLL，包中无 lib/runtime 资产，无传递 Roslyn。net10.0、net11.0 消费者发布后检查实际调用、裁剪和模块隔离。NetWasm 与官方 WASI 候选只运行生成的消费代码。保留每个变异的输入、诊断、源摘要、步骤状态、实际解析次数、峰值分配、冷/热编译时长、生成/压缩字节及工具链版本。不得把锁定源码快照当作包可安装的证据。
+
+## 上游行为与实施映射
+
+唯一主参照为 dotnet/roslyn 主线 41e83418 的增量生成驱动。以 [`GeneratorDriver.RunGeneratorsAndUpdateCompilation`](https://github.com/dotnet/roslyn/blob/41e834187be12e62d01cfc2255765abbf8ab36b7/src/Compilers/Core/Portable/SourceGeneration/GeneratorDriver.cs#L66) 和 [`GeneratorDriverTests.IncrementalGenerator_Runs_Only_For_Changed_Inputs`](https://github.com/dotnet/roslyn/blob/41e834187be12e62d01cfc2255765abbf8ab36b7/src/Compilers/CSharp/Test/Semantic/SourceGeneration/GeneratorDriverTests.cs#L1769) 约束输入、失效和产出，消费端仅调用公开 Roslyn API。第 3–4 步补用 Pure.DI 的依赖图用例，解决 Roslyn 本身没有定义的服务生命周期与代码增长问题。
+
+| 顺序 | 上游源码 | 上游测试 | Kx 落点与差异 | 验收 |
+| --- | --- | --- | --- | --- |
+| 1 | [`GeneratorDriver.RunGeneratorsCore`](https://github.com/dotnet/roslyn/blob/41e834187be12e62d01cfc2255765abbf8ab36b7/src/Compilers/Core/Portable/SourceGeneration/GeneratorDriver.cs#L231) | [`GeneratorDriverTests.IncrementalGenerator_PostInit_AddEmbeddedAttributeSource_Adds`](https://github.com/dotnet/roslyn/blob/41e834187be12e62d01cfc2255765abbf8ab36b7/src/Compilers/CSharp/Test/Semantic/SourceGeneration/GeneratorDriverTests.cs#L2501) | 由 `KxGenerator.Initialize` 仅一次登记内部标记定义，领域特性须由直接声明触发。 | G01 无标记、同名假特性、仅 SQLite 的三组领域输出数均为 0。 |
+| 2 | [`SyntaxValueProvider_ForAttributeWithMetadataName.ForAttributeWithMetadataName`](https://github.com/dotnet/roslyn/blob/41e834187be12e62d01cfc2255765abbf8ab36b7/src/Compilers/Core/Portable/SourceGeneration/Nodes/SyntaxValueProvider_ForAttributeWithMetadataName.cs#L83) | [`GeneratorDriverTests_Attributes_FullyQualifiedName.FindCorrectAttributeOnTopLevelPartialClass_OneAttributeOnOnePartInDifferentFiles`](https://github.com/dotnet/roslyn/blob/41e834187be12e62d01cfc2255765abbf8ab36b7/src/Compilers/CSharp/Test/Semantic/SourceGeneration/GeneratorDriverTests_Attributes_FullyQualifiedName.cs#L2029) | 在 `BindingReader.cs` 按全名过滤、校验程序集后将 partial 片段归于同一所有者；候选只保留字段值。 | G07 每次只启用一个领域，20 次重排后输出名称与字节完全一致。 |
+| 3 | [`LifetimesValidatorVisitor.Visit`](https://github.com/DevTeam/Pure.DI/blob/c97a46673b2db8168d4757627b24ce33e65c53bb/src/Pure.DI.Core/Core/LifetimesValidatorVisitor.cs#L26) | [`LifetimesTests.ShouldSupportSingletonScopedPerResolveInEnumerable`](https://github.com/DevTeam/Pure.DI/blob/c97a46673b2db8168d4757627b24ce33e65c53bb/tests/Pure.DI.IntegrationTests/LifetimesTests.cs#L170) | 在 `Features/Core/Graph.cs` 追踪每个集合成员的实际所有者，把检查扩展到命中可选参数、工厂和装饰器。 | G02 经过列表捕获 Scoped 报 KXDI004。G03 列表按 id 为 a,b，装饰按 10→20 进入。 |
+| 4 | [`LifetimesValidatorVisitor.AppendDependency`](https://github.com/DevTeam/Pure.DI/blob/c97a46673b2db8168d4757627b24ce33e65c53bb/src/Pure.DI.Core/Core/LifetimesValidatorVisitor.cs#L17) | [`CycleCodeGrowthTests.ShouldGrowLinearlyForScreensWithOverrideReadingDiamond`](https://github.com/DevTeam/Pure.DI/blob/c97a46673b2db8168d4757627b24ce33e65c53bb/tests/Pure.DI.IntegrationTests/CycleCodeGrowthTests.cs#L113) | 由 `Graph.cs` 拒绝环，`SlotEmitter.cs` 按可达节点生成唯一槽。只迁移菱形增长压力，不保留上游的延迟循环模型。 | G04 512 层有 1537 槽、2048 条边。G10 工厂把自身接口作为依赖只报 KXDI003。 |
+| 5 | [`GeneratorDriver.UpdateOutputs`](https://github.com/dotnet/roslyn/blob/41e834187be12e62d01cfc2255765abbf8ab36b7/src/Compilers/Core/Portable/SourceGeneration/GeneratorDriver.cs#L485) | [`GeneratorDriverTests.Generator_HintName_MustBe_Unique_Across_Outputs`](https://github.com/dotnet/roslyn/blob/41e834187be12e62d01cfc2255765abbf8ab36b7/src/Compilers/CSharp/Test/Semantic/SourceGeneration/GeneratorDriverTests.cs#L480) | 在 `Pipeline/HintNames.cs` 预留角色、声明和名称，冲突时先抑制发射，禁止后到覆盖。 | G08 预占 DTO.JsonCodec 仅报 KXSERIALIZATION005，通用 hint 冲突报 KXGEN003。协议 2 报 KXGEN001，引用库缺 getter 报 KXGEN002。 |
+| 6 | [`GeneratorDriver.GetRunResult`](https://github.com/dotnet/roslyn/blob/41e834187be12e62d01cfc2255765abbf8ab36b7/src/Compilers/Core/Portable/SourceGeneration/GeneratorDriver.cs#L183) | [`GeneratorDriverTests.IncrementalGenerator_Can_Add_Comparer_To_Combine_Node`](https://github.com/dotnet/roslyn/blob/41e834187be12e62d01cfc2255765abbf8ab36b7/src/Compilers/CSharp/Test/Semantic/SourceGeneration/GeneratorDriverTests.cs#L2024) | 在 `Pipeline/Models.cs` 按内容比较数组，诊断位置和可发射内容分开追踪。 | G05 只改空白不重发，原错误下移两行准确定位。F07 修改公开字段只更新引用它的绑定。 |
+| 7 | [`GeneratorDriver.SetGeneratorException`](https://github.com/dotnet/roslyn/blob/41e834187be12e62d01cfc2255765abbf8ab36b7/src/Compilers/Core/Portable/SourceGeneration/GeneratorDriver.cs#L578) | [`GeneratorDriverTests.Cancellation_During_Execution_Doesnt_Report_As_Generator_Error`](https://github.com/dotnet/roslyn/blob/41e834187be12e62d01cfc2255765abbf8ab36b7/src/Compilers/CSharp/Test/Semantic/SourceGeneration/GeneratorDriverTests.cs#L734) | 在 `KxGenerator.cs` 透传取消，在 `Pipeline/Diagnostics.cs` 只处理可预期的输入错误。内部异常保持失败。 | G06 三个中断点均无 CS8785，重新执行输出与干净驱动相同。 |
+| 8 | [`GeneratorDriver.RunGeneratorsAndUpdateCompilation`](https://github.com/dotnet/roslyn/blob/41e834187be12e62d01cfc2255765abbf8ab36b7/src/Compilers/Core/Portable/SourceGeneration/GeneratorDriver.cs#L66) | [`GeneratorDriverTests.User_Source_Can_Depend_On_Generated_Source`](https://github.com/dotnet/roslyn/blob/41e834187be12e62d01cfc2255765abbf8ab36b7/src/Compilers/CSharp/Test/Semantic/SourceGeneration/GeneratorDriverTests.cs#L242) | 用 `SharedDtoTests.cs` 和 `CompositionBridgeTests.cs` 区分最终用户编译绑定与生成器读取其他生成产物，后者禁止。 | G09 仅生成一次 JsonCodec，9007199254740993 无损往返。G10 代理只出现在工厂体时编译成功。 |
+
+完成第 1–2 步后，图解析与发射（3–4）、名称与失效（5–6）、错误恢复（7）并行。第 8 步先按独立阶段边界验证，真实消费链另在 F07 汇合。若增量结果与全新编译不同，独立阶段退回最后通过本地断言的生成器，联合阶段退回最后通过完整 G05–G10 的生成器与运行库组合。允许以同协议手写装配维持独立消费者，禁止用空输出或反射替代缺失代码。

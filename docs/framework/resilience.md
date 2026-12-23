@@ -1,0 +1,46 @@
+# Resilience · 预算、熔断和背压
+
+只在 `src/Kx.Resilience/`、`tests/Kx.Resilience.Tests/` 实现运行时与验证，规则归 `src/Kx.Analyzers/Features/Resilience/` 及对应测试目录。输入为锁定 Design 的 `docs/framework/resilience.md`。Core 契约冻结即可开始，外部服务和 Execution 不阻塞算法测试。
+
+## M1 合同与负例
+
+`Contracts.cs` 与 `PolicyValidator.cs` 固定公共快照。RS01 覆盖 MaxAttempts=0、Minimum>Window、QueueSize=0 且 QueueWaitMs>0、ProviderKey 无键、计时器或 Core.Link 不支持，回调计数均 0。可见嵌套两层多次策略与 Never 强制重发分别给 KXRESILIENCE001/002。建立可手动推进的双时钟、确定性抖动源和只在测试端存在的暂停委托。
+
+## M2 主实现
+
+1. `RetryLoop.cs`，RS02 取第 1..5 次失败，Base=100、Max=500、抖动依次取上界，期望 100/200/400/500/500；RetryAfter=501 时不等待也不重试。延迟等于剩余预算停止。大值取 86400000 及尝试 16 不得溢出。退避 0 不调用 DelayAsync。
+2. `Budget.cs`，RS03 延迟第 49ms 取消、第一帧后断流、父 token 预先取消，分别调用 1、1、0 次。RS04 限时 20ms，回调 50ms 才确认，确认结果保存且不启动第二回调。父取消和计时器同刻到达必须优先父 token。UTC 回拨 60 秒、单调时钟已走 30ms，100ms 总时限仍最多剩 70ms。
+3. `Breaker.cs`，RS05 Window=4、Minimum=4、FailPercent=50，按成败成败后立即 Open。29999ms 拒绝，第 30000ms 两请求只放一个。探针取消后下一次允许，成功清零；旧代迟到失败不得污染新窗口。另走失败再开一次。
+4. `Admission.cs`，RS06 Concurrency=1、PerTenant=1、QueueSize=3、QueueWaitMs=100，A1 占用，A2、B1、A3 排队，C1 被拒。取消 A2，释放 A1，B1 先于 A3。将授权、取消、到期、异常交叉排列，验证每项恰一终态，最终 Active/Waiting/计时器注册全为 0。
+
+## M3 集成故障
+
+RS07 对 Never、ReadOnly、ProviderKey 各注入第一次提交未知、二次成功与明确永久拒绝，次数分别为 1、2、2；永久拒绝均 1。F18 在 Execution 回调外再施加超时，供应商无幂等、已接收但断言无法确认，记录一次调用和 NeedsReview，重启不能多发。RS08 两个实例同时接受各自上限流量，抛弃一个实例再造，另一实例熔断状态不变。在真实 Worker 验证取消链接、长 I/O 忽略取消后释放与队列超时，按绑定记录不支持状态。
+
+### 实例重建与配置演进
+
+RS09 将策略置 Open 并挂起另一策略的等待者，重建实例。新实例快照应为 Closed、Active=Waiting=Sampled=Failed=Generation=0，旧等待者不恢复，未决副作用仍在持久层。更换选项版本时提供重复 MaxAttempts、未知字段、过大整数三种输入，拒绝生成可执行策略。重放分类数值越界时零回调。
+
+## M4 发布验收
+
+从实际 NuGet 分别消费单次、全策略两个程序，对比直调完成值、同步抛错、异步完成、退避取消与 8 个并发请求，NativeAOT、NetWasm、.NET 12 WASI 分轨记录 p50/p99、每次所分配对象与 CPU、排队峰值、压缩尺寸。10000 次拒绝后无遗留等待者、没有后台任务、无超预算新尝试，运行时依赖中不允许 Polly、ASP.NET Core 或宿主 SDK。
+
+## 文档校验
+
+在 Plan 仓运行 `python3 eng/ci/schedule.py --module resilience` 查阅模块依赖与派发状态。产品测试按阶段保留用例 ID、宿主、上游快照、输入、期望、实际、计数与失败原始证据。文档检查不能替代宿主验收。
+
+## 上游行为与实施映射
+
+唯一主参照为 Polly 8.9.1 与 main 提交 `2f2627dd1dc7e28d3112aef375ad55f4152c45fb` 的 [RetryResilienceStrategy.cs · ExecuteCore](https://github.com/App-vNext/Polly/blob/2f2627dd1dc7e28d3112aef375ad55f4152c45fb/src/Polly.Core/Retry/RetryResilienceStrategy.cs#L46) 和 [RetryResilienceStrategyTests.cs · ExecuteAsync_CanceledDuringDelay_EnsureNotExecutedAgain](https://github.com/App-vNext/Polly/blob/2f2627dd1dc7e28d3112aef375ad55f4152c45fb/test/Polly.Core.Tests/Retry/RetryResilienceStrategyTests.cs#L142)。采用执行前分类、延迟取消与结果处理顺序。Kx 在调用前明确重放安全性与父预算，在同一实例内计算窗口，避免隐式后台调度。以下阈值、租户和未知写入判定由本模块补充。
+
+| 顺序 | 上游源码 | 上游测试 | Kx 落点与差异 | 验收 |
+| --- | --- | --- | --- | --- |
+| 1 | [RetryResilienceStrategy.cs · IsLastAttempt](https://github.com/App-vNext/Polly/blob/2f2627dd1dc7e28d3112aef375ad55f4152c45fb/src/Polly.Core/Retry/RetryResilienceStrategy.cs#L137) | [RetryResilienceStrategyTests.cs · Retry_RetryCount_Respected](https://github.com/App-vNext/Polly/blob/2f2627dd1dc7e28d3112aef375ad55f4152c45fb/test/Polly.Core.Tests/Retry/RetryResilienceStrategyTests.cs#L195) | `PolicyValidator.cs` 将额外重试数换算为含首次的 MaxAttempts，阻止多层放大。 | RS01 非法次数和无键写入均 0 次调用，RS07 永久拒绝只执行 1 次。 |
+| 2 | [RetryHelper.cs · GetRetryDelay](https://github.com/App-vNext/Polly/blob/2f2627dd1dc7e28d3112aef375ad55f4152c45fb/src/Polly.Core/Retry/RetryHelper.cs#L17) | [RetryHelperTests.cs · GetRetryDelay_OverflowWithMaxDelay_ReturnsMaxDelay](https://github.com/App-vNext/Polly/blob/2f2627dd1dc7e28d3112aef375ad55f4152c45fb/test/Polly.Core.Tests/Retry/RetryHelperTests.cs#L194) | `RetryLoop.cs` 采用饱和上限与全抖动，先与 RetryAfter 求最大值再核对预算。 | RS02 延迟上界序列 100、200、400、500、500，501 时停止。 |
+| 3 | [RetryResilienceStrategy.cs · ExecuteCore](https://github.com/App-vNext/Polly/blob/2f2627dd1dc7e28d3112aef375ad55f4152c45fb/src/Polly.Core/Retry/RetryResilienceStrategy.cs#L46) | [RetryResilienceStrategyTests.cs · ExecuteAsync_CanceledDuringDelay_EnsureNotExecutedAgain](https://github.com/App-vNext/Polly/blob/2f2627dd1dc7e28d3112aef375ad55f4152c45fb/test/Polly.Core.Tests/Retry/RetryResilienceStrategyTests.cs#L142) | `RetryLoop.cs` 在等待后复查取消和同一键，禁止第一帧后重新建流。 | RS03 三组调用数为 1、1、0。 |
+| 4 | [TimeoutResilienceStrategy.cs · ExecuteCore](https://github.com/App-vNext/Polly/blob/2f2627dd1dc7e28d3112aef375ad55f4152c45fb/src/Polly.Core/Timeout/TimeoutResilienceStrategy.cs#L26) | [TimeoutResilienceStrategyTests.cs · Execute_CallerCancellation_EnsureExceptionCarriesCallerToken](https://github.com/App-vNext/Polly/blob/2f2627dd1dc7e28d3112aef375ad55f4152c45fb/test/Polly.Core.Tests/Timeout/TimeoutResilienceStrategyTests.cs#L229) | `Budget.cs` 链接父令牌与宿主定时器，等待迟到结果，保留已确认写入。 | RS04 同时取消返回父 token，迟到成功无第二次调用。 |
+| 5 | [CircuitStateController.cs · OnActionPreExecuteAsync](https://github.com/App-vNext/Polly/blob/2f2627dd1dc7e28d3112aef375ad55f4152c45fb/src/Polly.Core/CircuitBreaker/Controller/CircuitStateController.cs#L128) | [CircuitStateControllerTests.cs · Flow_Closed_HalfOpen_Open_HalfOpen_Closed](https://github.com/App-vNext/Polly/blob/2f2627dd1dc7e28d3112aef375ad55f4152c45fb/test/Polly.Core.Tests/CircuitBreaker/Controller/CircuitStateControllerTests.cs#L630) | `Breaker.cs` 采用惰性半开与单探针，按逻辑调用计样本，切换代数屏蔽迟到结果。 | RS05 达 50% 后打开，第 30000ms 只放一人，成功清零。 |
+| 6 | [RateLimiterResilienceStrategy.cs · ExecuteCore](https://github.com/App-vNext/Polly/blob/2f2627dd1dc7e28d3112aef375ad55f4152c45fb/src/Polly.RateLimiting/RateLimiterResilienceStrategy.cs#L41) | [RateLimiterResilienceStrategyTests.cs · Execute_LeaseRejected](https://github.com/App-vNext/Polly/blob/2f2627dd1dc7e28d3112aef375ad55f4152c45fb/test/Polly.RateLimiting.Tests/RateLimiterResilienceStrategyTests.cs#L42) | `Admission.cs` 将外部限流租约改写为有界租户 FIFO 和轮转准入，所有结束方式归还同一槽。 | RS06 B1 先于 A3，Active、Waiting 与定时器注册全部归零。 |
+| 7 | [CircuitStateController.cs · Dispose](https://github.com/App-vNext/Polly/blob/2f2627dd1dc7e28d3112aef375ad55f4152c45fb/src/Polly.Core/CircuitBreaker/Controller/CircuitStateController.cs#L253) | [CircuitStateControllerTests.cs · Disposed_EnsureThrows](https://github.com/App-vNext/Polly/blob/2f2627dd1dc7e28d3112aef375ad55f4152c45fb/test/Polly.Core.Tests/CircuitBreaker/Controller/CircuitStateControllerTests.cs#L164) | `ResiliencePipeline.Inspect` 只暴露进程内快照，重启时清空实例态，外部写入仍需独立核对。 | RS08 另一实例不变，RS09 新实例计数全零，F18 未知非幂等调用不重发。 |
+
+第 1 步冻结计数口径，第 2/4/5/6 步并行。第 3 步在 2 与 4 完成后联合验证，再汇合至 7。回退先停止新请求进入旧实例，等在途回调真正结束后释放资源；恢复旧配置也必须保持已知不安全写入只调用一次，旧等待队列不恢复。

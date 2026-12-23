@@ -4,9 +4,13 @@ Run from the repository root with Python 3.11+ and Git. All checks use the stand
 
 ```sh
 python3 eng/ci/run.py --all
-python3 eng/ci/run.py --event pull_request --base origin/sqlite --head HEAD --list --json
+python3 eng/ci/run.py --event pull_request --base origin/main --head HEAD --list --json
 python3 eng/ci/run.py --event push --base HEAD^ --head HEAD
 ```
+
+[Framework checks](../../docs/framework/ci.md) follow the proposed project graph, route joint cases and validate module documents. Inspect one impact set with `python3 eng/ci/framework.py --impact ai`. The event plan reports `framework_modules`, `framework_gates` and `framework_flows` when applicable. The framework and the older SQL catalogs have separate checks.
+
+Each module plan maps upstream implementation and test lines to a local decision and an existing acceptance case. The checker verifies the shape and pins offline. [Sample checks](samples.py) validate selected byte and event examples as data. They never run commands from the documents. Run `python3 eng/ci/schedule.py --design ../Design` to verify the separate framework lock against its exact Git objects.
 
 [registry.py](registry.py) associates paths with types and affected checks. [run.py](run.py) follows those dependencies and runs each selected command once in parallel. Unreferenced prose can select no content checks. Active documents select their consumers. Unknown added paths fail. Changes to the workflow or Python CI run the whole set including temporary Git, damage, concurrency and final-verdict tests. Stage new paths before `--all` to include them in the registration audit.
 

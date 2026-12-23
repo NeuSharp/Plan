@@ -1,0 +1,48 @@
+# Messaging · 派发与验收
+
+Kx 的模块目录为 `src/Kx.Messaging/`、`src/Kx.Messaging.Cloudflare/`，测试分别在 `tests/Kx.Messaging.Tests/`、`tests/Kx.Messaging.Cloudflare.Tests/`。先按锁定 Design 的 `docs/framework/messaging.md` 和 Core 构造端口。M1/M2 用脚本化 provider，Cloudflare.Runtime 只阻塞对应适配验收。测试批次每个宿主回执附源、条目序号、处理次数和决定，屏蔽正文。以下均为待实现 TestSpec。
+
+## M1 合同与负例
+
+- `Contracts.cs`、`Frame.cs` 先冻结 public API 与独立消费快照。MSG01 手写参照帧 `4b5801` 应失败。正例 Id=A、Kind=k、v1、两个空引用、时刻 0、body=ff，完整十六进制 `4b584d01 0141 016b 0001 00 00 0000000000000000 00000001 ff`。逐字节截断、超长前缀、版本 0 和追加尾字节，处理器计数全零。
+- `src/Kx.Generators/Features/Messaging/` 及 `tests/Kx.Generators.Tests/Features/Messaging/` 开 MSG02。重复三元组、错误 codec 分别锁定 KXMESSAGING001/002，旧新版本各注册一次编译成功。同一 ID 重投两次不被本层去重；将结果发成新事件，断言新 ID、父 ID 与原关联 ID。
+
+## M2 主实现
+
+- `MessageBus.cs` 先整批预编码再提交。MSG03 两条 body 为切片与空数组，SendBatchAsync 返回未完成任务后修改原数组，provider 仍收到原值。空批次 0 次提交，重复 ID、101 条、最后一条超限均 0 次；恰好 120000 字节两帧 1 次，返回顺序与输入一致。
+- `ManualDispatch.cs` 分版本派发，`QueueConsumer.cs` 与 `QueueBus.cs` 放适配包。MSG04 配置 503 有/无错误头、提交后断线、已确认后取消，分别保存可证明的提交状态。无证据均 SubmittedUnknown，无自动重投。MSG05 模拟 A 成功 B 异常 C 未知版本且隔离成功 D 请求 17 秒，按 A/Ack、B/Retry(5)、C/Ack、D/Retry(17) 逐条断言，无重复决定。取消 B 时阻止 C/D 进入处理器，批次失败，A 保留 Ack。
+
+## M3 集成故障
+
+- MSG06 给隔离端口注入保存失败和回执丢失，两次都 Retry，随后同一来源及回执重入只存一份并 Ack。换来源同回执应独立。覆盖伪造租户正文、跨调用作用域残留和注册缺失。
+- MSG07 以 workerd 真实队列绑定运行 MSG01/04/05。分别记录绑定能直接注入的故障和测试桥模拟故障。以同一消息 ID、不同 ReceiptId 倒序投递，断言两次处理；组合 Reliability 时额外断言持久写一次。人为使 Ack 抛错，批次失败且不再调用 Retry 同一条。
+- F16 以同一已验证租户、同一消费者接收 A、B、C 三条不同 ReceiptId。A 的业务写入与 Inbox 已提交，B 回滚，C 为 A 的完整原帧重投。验证决定依次为 Ack、Retry(5)、Ack，只有 B 再投，重开数据库仅一条 A 的业务效果。
+- MSG08 在受控 Cloudflare 环境验证实际批处理、过大请求、重试后死信接收以及缺失队列指标不改变决定。以每条稳定 ID 比对源、消费者与死信，测试期间禁依靠到达顺序。队列未配置或无真实投递记录不能签发云验收。
+
+### 版本与真实字节
+
+MSG09 将 Design 两个帧分别交原始 codec，以及装配了应用静态 JSON codec 的另一 Kind。原始 ff 和空字节均合法；JSON 目标必须隔离相同原始正文。核对第二个帧中两个 ID 都是 A，修改外层版本或未注册的内层版本只产生一条隔离记录。恢复旧 handler 后原帧重放，Id、父 ID、时间与版本全部不变。MSG10 同一条消息第 1 次保存原帧成功但隔离回执丢失，第 2 次消费原始 Host Receipt，不能出现两个隔离对象。
+
+## M4 发布验收
+
+独立恢复两份包，纯 Messaging 消费者不得引用 Cloudflare、数据库或生成器程序集。手写与生成分发重放同一帧。NetWasm 与 .NET 12 WASI 分轨发布，比较 1/10/100 条每条 256 字节的手写直连对照、编码分配峰值、每批提交次数、每秒消息数和失败批 p99。门槛为每批 1 次提交，最多 1 个在处理条目，结束无挂起作用域，未使用的 codec 不进入最小 Worker。
+
+## 文档校验
+
+在 Plan 仓运行 `python3 eng/ci/schedule.py --module messaging` 查阅模块依赖与派发状态。产品测试按阶段保留用例 ID、宿主、上游快照、输入、期望、实际、计数与失败原始证据。文档检查不能替代宿主验收。
+
+## 上游行为与实施映射
+
+唯一主参照为 Spring Framework 的 Spring Messaging，稳定版 7.1.1，研究锁定 main `6774ccd8e29d35898ef2fa47073e86ade0fc0501` 的 [MessageBuilder.java · build](https://github.com/spring-projects/spring-framework/blob/6774ccd8e29d35898ef2fa47073e86ade0fc0501/spring-messaging/src/main/java/org/springframework/messaging/support/MessageBuilder.java#L141) 和 [MessageBuilderTests.java · createIdRegenerated](https://github.com/spring-projects/spring-framework/blob/6774ccd8e29d35898ef2fa47073e86ade0fc0501/spring-messaging/src/test/java/org/springframework/messaging/support/MessageBuilderTests.java#L114)。采用消息头不可覆盖和显式目标转换，重投时保留原始逻辑 ID。workerd 的代码与测试仅用于核对宿主提交、交付和确认边界，不决定可移植层的 API。
+
+| 顺序 | 上游源码 | 上游测试 | Kx 落点与差异 | 验收 |
+| --- | --- | --- | --- | --- |
+| 1 | [MessageHeaders.java · getId](https://github.com/spring-projects/spring-framework/blob/6774ccd8e29d35898ef2fa47073e86ade0fc0501/spring-messaging/src/main/java/org/springframework/messaging/MessageHeaders.java#L174) | [MessageBuilderTests.java · idHeaderValueReadOnly](https://github.com/spring-projects/spring-framework/blob/6774ccd8e29d35898ef2fa47073e86ade0fc0501/spring-messaging/src/test/java/org/springframework/messaging/support/MessageBuilderTests.java#L66) | `Frame.cs` 固定逻辑 ID、版本、时间与正文长度。ReceiptId 独立于帧。 | MSG01 正例 25 字节逐位一致，截断与尾随数据均 0 次处理。 |
+| 2 | [DefaultMessageHandlerMethodFactory.java · createInvocableHandlerMethod](https://github.com/spring-projects/spring-framework/blob/6774ccd8e29d35898ef2fa47073e86ade0fc0501/spring-messaging/src/main/java/org/springframework/messaging/handler/annotation/support/DefaultMessageHandlerMethodFactory.java#L138) | [DefaultMessageHandlerMethodFactoryTests.java · customMessageConverterFailure](https://github.com/spring-projects/spring-framework/blob/6774ccd8e29d35898ef2fa47073e86ade0fc0501/spring-messaging/src/test/java/org/springframework/messaging/handler/annotation/support/DefaultMessageHandlerMethodFactoryTests.java#L77) | `MessageDispatch` 改用源码生成的三元组分发表，`ManualDispatch.cs` 保持同一 codec 约束，禁反射。 | MSG02 重复登记和类型错分别触发两个诊断，MSG09 错误版本只隔离一次。 |
+| 3 | [AbstractMessageSendingTemplate.java · convertAndSend](https://github.com/spring-projects/spring-framework/blob/6774ccd8e29d35898ef2fa47073e86ade0fc0501/spring-messaging/src/main/java/org/springframework/messaging/core/AbstractMessageSendingTemplate.java#L101) | [MessageSendingTemplateTests.java · convertAndSendNoMatchingConverter](https://github.com/spring-projects/spring-framework/blob/6774ccd8e29d35898ef2fa47073e86ade0fc0501/spring-messaging/src/test/java/org/springframework/messaging/core/MessageSendingTemplateTests.java#L161) | `MessageBus.SendBatchAsync` 把逐条转换改为整批预演，冻结底层切片，在首个提交前统一拒绝。 | MSG03 最后一条非法时整批 0 次提交，两个边界帧只提交 1 次。 |
+| 4 | [queue.c++ · sendBatch](https://github.com/cloudflare/workerd/blob/d5599301371e2e0bc7232da1371eacdffb5c7d5f/src/workerd/api/queue.c%2B%2B#L341) | [queue-error-codes-test.js · test](https://github.com/cloudflare/workerd/blob/d5599301371e2e0bc7232da1371eacdffb5c7d5f/src/workerd/api/tests/queue-error-codes-test.js#L79) | `QueueBus.cs` 对有无错误头均只依据可证明的提交状态生成回执，不从 HTTP 状态猜测是否发送。 | MSG04 断线返回 SubmittedUnknown，零自动重投。 |
+| 5 | [queue.c++ · retry](https://github.com/cloudflare/workerd/blob/d5599301371e2e0bc7232da1371eacdffb5c7d5f/src/workerd/api/queue.c%2B%2B#L480) | [queue-test.js · queue](https://github.com/cloudflare/workerd/blob/d5599301371e2e0bc7232da1371eacdffb5c7d5f/src/workerd/api/tests/queue-test.js#L80) | `QueueConsumer.RunAsync` 采用逐条延时决定，舍弃示例的批量 Ack，防止后续异常改写既有决定。 | MSG05 A/B/C/D 的结果为 Ack、Retry(5)、Ack、Retry(17)，MSG07 确认异常不二次决定。 |
+| 6 | [queue.c++ · ack](https://github.com/cloudflare/workerd/blob/d5599301371e2e0bc7232da1371eacdffb5c7d5f/src/workerd/api/queue.c%2B%2B#L505) | [queue-test.js · test](https://github.com/cloudflare/workerd/blob/d5599301371e2e0bc7232da1371eacdffb5c7d5f/src/workerd/api/tests/queue-test.js#L109) | `QueueConsumer.cs` 在确认前增加隔离持久化与来源去重，接收方效果由 Inbox 保证。 | MSG06 与 MSG10 同源丢回执只保存一份，F16 重开后仅一条 A 的业务效果。 |
+| 7 | [queue.c++ · QueueEvent](https://github.com/cloudflare/workerd/blob/d5599301371e2e0bc7232da1371eacdffb5c7d5f/src/workerd/api/queue.c%2B%2B#L528) | [queue-metadata-test.js · queue](https://github.com/cloudflare/workerd/blob/d5599301371e2e0bc7232da1371eacdffb5c7d5f/src/workerd/api/tests/queue-metadata-test.js#L8) | `QueueConsumer.cs` 把队列指标与确认状态分离，死信回放由原帧和来源重新判定。 | MSG08 缺指标与正常路径决定相同，死信记录能按 ID 对回原消息。 |
+
+第 1 步先冻结帧，2/3 并行，4 接 3，5 接 2，6 与 7 再用同一真实绑定复核。回退时若宿主结果不匹配，停用该绑定，不降级为自动确认；恢复双读消费者后才切回既有发布版本，保留隔离库与 Inbox 的原始键。

@@ -1,0 +1,44 @@
+# Providers · 实施和 TestSpec
+
+从 Plan 使用 `python3 eng/ci/schedule.py --module providers` 查看文档依赖。以下为产品实施阶段的测试规格，不使用任何生产 bucket。
+
+## M1 · 静态契约
+
+* 固定 Design 的 `providers.md` 和 `cloudflare.md`。声明分在 `src/Kx.Providers/Contracts.cs` 与由 Cloudflare 组拥有的 `src/Kx.Cloudflare.Runtime/R2.cs`。主包不依赖运行时或传输。按顺序、异常、释放和传递长度写独立调用轨迹，两个实现都必须消费相同的输入。
+* 在 `tests/Kx.Providers.Tests/` 准备有条件写与仅有读取的两种对象仓库替身。对象键 k，相同资源名 data，租户 a/b，记录每次 I/O。先构造零长度对象、存在且条件不满足、键不存在、未知提交等不同状态。F11 以大于两片的对象为输入，避免把第二片误当完整上传。
+
+## M2 · 独立实现
+
+1. P1 在 `ProviderMap.cs` 按已验证上下文查精确二元键。A、a、B、b 分别断言大小写、未登记和租户隔离。让 a 的请求重用 b 的 store，拒绝且零访问。含前缀的键长度 1024 字节通过，1025 拒绝，中文按 UTF-8 算。路径 ../k、非法长度、过期上下文不得进入 SDK。
+2. P2 在 `src/Kx.Providers.Cloudflare/R2Store.cs` 按能力转换，写入 [0,1,2,3]，Range(1,2) 得 [1,2]，读取长度超过剩余部分时提前 EOF。错误 ETag 的 Get 只给 metadata，错误 ETag 的 Put 不改对象。零长度正确匹配返回 body，缺失返回 Missing。关闭条件写能力，断言没有 HEAD/PUT 回退。
+3. P3 在 `UploadPump.cs` 处理一次只读一片、取消、EOF、Complete、Abort 与清理。假响应让 Complete 之后丢回执，返回 Unknown，后续不重试也不 Delete。跨请求传输被拒绝，清理另抛异常时仍保留首个原因。源和目标释放次数分开断言。
+4. P4 在 `ObjectListings.cs` 重放三页，第一张不满 limit，第二张为空且 truncated，第三张终止。仍读取三页。再次重放 x→x、x→y→x、truncated 无 token 及无限产生新 token，分别在重复、缺失或页数上限停止。中途取消、租户前缀污染均不得交付下一页。
+
+## M3 · 真实绑定
+
+* P5 / F11 在 `tests/Kx.Providers.Cloudflare.Tests/` 用 196609 字节源和三个 65536 字节片加尾字节。第二次成功写后、第三次读之前取消，预期 Abort=1、Complete=0、读次数=2，独立新 GET 仍缺失。覆盖已有对象时旧值不变。另以重复 cursor 验证终止。故意把读取者改为预取两片，最大在途读取必须触发断言。对照 Streaming 取消和异步释放，不增加主包引用。
+* P6 在真实 workerd 以短页、大 metadata、并发条件写和慢消费重跑。两个请求同时使用旧 ETag 写不同数据，最多一个提交。检查可见性与内容，不凭状态码认定成功。实测 2026-12-23 的独立 JS 绑定在 Wrangler 4.176.0、workerd 1.20261216.1、兼容日期 2026-12-01 下对四字节对象给出错误 ETag 的 GET 有元信息且无 body，PUT 返回 null，随后范围读仍为 [1,2]。此记录只覆盖 P2 的原生调用，未验证 C# 桥、中途取消和云端一致性。
+
+* P7 在不同租户、相同租户不同 store、更换 prefix 或 limit 后复用 cursor，断言零次远端 List。token 大小 4096/4097、累计 262144/262145 字节分别允许/拒绝。返回超量项、重复键、缺 ETag、Size 为 9007199254740992、跨前缀对象和非截断页附游标，整页拒绝且消费计数为零。含百分号的键原样往返，组合字符和预组字符不混为一键。
+* P8 声明源长 65536，实际 65535、65536、65537，分别观察短读终止、EOF 后单次提交、额外一字节触发单次 Abort。注入错误 ETag、错误 Size 的写回执，返回 Unknown 且无后续删写。范围长度 2 且实际只读出 1 时，下次 EOF 报 providers.length，reader 关闭一次。校验固定泵缓冲、尾片与单字节探针上界，分离 SDK 内部内存。
+
+## M4 · 按能力验收
+
+分别消费 Providers、Providers.Cloudflare、完整 Worker。主包不得携带宿主、HTTP 或 Roslyn。对 0、1、65536、65537、196609 字节和大对象，比较手写 R2 的请求数、跨桥复制、峰值缓冲、吞吐、p95、取消后读取数和遗留租约。要求终止后无新读，无遗留租约，缓冲不得随对象总量增长。将 P1–P8、F11、上游版本、各能力拒绝记录及 [WASM](wasm.md) 工具链矩阵存于 `artifacts/framework/<sha>/providers/M4/`。仅在真实授权测试资源复验条件写、终止与读后可见性后开放对应 Remote 位。失败时清除该位，不静默转向另一提供者。
+
+## 上游行为与实施映射
+
+唯一主参照为 workerd v1.20261221.1 的 [R2Bucket](https://github.com/cloudflare/workerd/blob/d5599301371e2e0bc7232da1371eacdffb5c7d5f/src/workerd/api/r2-bucket.c%2B%2B) 和 [R2 绑定测试](https://github.com/cloudflare/workerd/blob/d5599301371e2e0bc7232da1371eacdffb5c7d5f/src/workerd/api/tests/r2-test.js)。采用原生对象、条件与游标语义，租户路由、取消前保留尾片和未知写入保护由 Kx 负责。测试中的假存储只用于协议对照。
+
+| 顺序 | 上游源码 | 上游测试 | Kx 落点与差异 | 验收 |
+| --- | --- | --- | --- | --- |
+| 1 | [R2Bucket::head](https://github.com/cloudflare/workerd/blob/d5599301371e2e0bc7232da1371eacdffb5c7d5f/src/workerd/api/r2-bucket.c%2B%2B#L506) | [r2ValidationTests](https://github.com/cloudflare/workerd/blob/d5599301371e2e0bc7232da1371eacdffb5c7d5f/src/workerd/api/tests/r2-test.js#L1381) | `ProviderMap.Require` 和 `R2Store.HeadAsync` 延伸“参数错误不得触发存储调用”的约束，加入租户和 UTF-8 字节边界。 | P1 跨租户请求零访问，键含前缀 1024 字节通过、1025 拒绝。 |
+| 2 | [R2Bucket::get](https://github.com/cloudflare/workerd/blob/d5599301371e2e0bc7232da1371eacdffb5c7d5f/src/workerd/api/r2-bucket.c%2B%2B#L773) | [r2BindingApiTests](https://github.com/cloudflare/workerd/blob/d5599301371e2e0bc7232da1371eacdffb5c7d5f/src/workerd/api/tests/r2-test.js#L1497) | `R2Store.GetAsync` 分离缺失、无 body 的条件失败和有 body 的空对象，按实际返回字节校验。 | P2 偏移 1 长度 2 得 [1,2]，错误 ETag 只返回元信息。 |
+| 3 | [R2Bucket::put](https://github.com/cloudflare/workerd/blob/d5599301371e2e0bc7232da1371eacdffb5c7d5f/src/workerd/api/r2-bucket.c%2B%2B#L837) | [putReportsOriginalErrorOnForeignStream](https://github.com/cloudflare/workerd/blob/d5599301371e2e0bc7232da1371eacdffb5c7d5f/src/workerd/api/tests/r2-cross-request-stream-test.js#L37) | `UploadPump.cs` 维护唯一请求归属，失败清理保留原始错误，提交不明禁止补删。 | P3 首个跨请求错误可见，回执丢失为 Unknown，新增写删数均为 0。 |
+| 4 | [R2Bucket::list](https://github.com/cloudflare/workerd/blob/d5599301371e2e0bc7232da1371eacdffb5c7d5f/src/workerd/api/r2-bucket.c%2B%2B#L1321) | [largeListings](https://github.com/cloudflare/workerd/blob/d5599301371e2e0bc7232da1371eacdffb5c7d5f/src/workerd/server/tests/r2/r2-listing-test.js#L49) | `ObjectListings.Pages` 采用 truncated 与 cursor，增加空短页、回环和页数上限。 | P4 第二页为空且有 token 时仍读第三页，x→y→x 在交付循环页前终止。 |
+| 5 | [R2Bucket::put 的流输入](https://github.com/cloudflare/workerd/blob/d5599301371e2e0bc7232da1371eacdffb5c7d5f/src/workerd/api/r2-bucket.c%2B%2B#L837) | [fixedLengthStreamReadAtLeast](https://github.com/cloudflare/workerd/blob/d5599301371e2e0bc7232da1371eacdffb5c7d5f/src/tests/streams/r2-patterns/r2-consumption.js#L142) | `UploadPump.cs` 保留末片到 Complete，读写串行等待。上游读取测试不能单独证明取消后不可见。 | P5 / F11 第二片后取消，读 2 次、Abort 1 次、Complete 0 次，新 GET 缺失。 |
+| 6 | [R2Bucket::put 的条件写](https://github.com/cloudflare/workerd/blob/d5599301371e2e0bc7232da1371eacdffb5c7d5f/src/workerd/api/r2-bucket.c%2B%2B#L837) | [r2-test.js 条件头组合](https://github.com/cloudflare/workerd/blob/d5599301371e2e0bc7232da1371eacdffb5c7d5f/src/workerd/api/tests/r2-test.js#L1101-L1149) | `R2Store.PutAsync` 只用原子条件写，不在缺能力时拼装 HEAD 再 PUT。并发场景在真实宿主另测。 | P6 相同旧 ETag 的双写至多一项提交，读回内容与成功方一致。 |
+| 7 | [r2.js 的 list](https://github.com/cloudflare/workerd/blob/d5599301371e2e0bc7232da1371eacdffb5c7d5f/src/workerd/server/r2/r2.js#L602) | [listingBudgetInBytes](https://github.com/cloudflare/workerd/blob/d5599301371e2e0bc7232da1371eacdffb5c7d5f/src/workerd/server/tests/r2/r2-listing-test.js#L64) | `R2Store.ListAsync` 复用字节预算思想，按 store、前缀和 limit 校验令牌，先整页验证再交付。 | P7 4097 字节游标拒绝，跨前缀项目交付数 0。 |
+| 8 | [R2Bucket::get 的 range 读取](https://github.com/cloudflare/workerd/blob/d5599301371e2e0bc7232da1371eacdffb5c7d5f/src/workerd/api/r2-bucket.c%2B%2B#L773) | [partiallyFilledByobAtLeast](https://github.com/cloudflare/workerd/blob/d5599301371e2e0bc7232da1371eacdffb5c7d5f/src/tests/streams/r2-patterns/r2-consumption.js#L236) | `IObjectBody.ReadAsync` 允许合法短片，EOF 才结算长度。上传端加单字节超长探针。 | P8 范围长 2 实读 1 后 EOF，报 providers.length 并关闭一次。 |
+
+第 1 步冻结身份隔离，2、3、4 各自独立。5 依赖 3，6 依赖 2 和 3，7 依赖 4，8 依赖 2 和 5。单项回归只撤回相应能力位，未确认写入保留核对记录，不自动切换存储。

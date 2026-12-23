@@ -1,0 +1,66 @@
+# Kx.Cache · 实施与 TestSpec
+
+F06 的跨模块样本由本模块在 M3 定义，先用受控替身跑通。实际联合验证独立按 [联合用例表](gates.tsv) 和调度图执行，不给主包增加其他参与方的运行时依赖。
+
+只依赖 Core 完成本地实现。KV 等待 ICfKv 契约可消费后独立接入，不能拉入主包。后续测试一律以显式测试时钟及受控完成顺序驱动。
+
+## M1 合同与边界样本
+
+1. 由 `src/Kx.Cache/{Contracts,CacheKey,CacheFrame}.cs` 持有 Design 定义的公开签名、物理键和帧。不允许以运行时反射推断类型。建立 `tests/Kx.Cache.Tests/{Keys,Frames,Local,Flights,Composition}Tests.cs`，包含故意返回引用的测试 codec、可计数 loader 和可用屏障。
+2. CA01 对 Region=profile，TypeId=v，Schema=1，TenantId=A，SubjectId=u，Id=x，默认键精确为 `kx1|profile|v|1|0|41|75|78`。改变租户大小写、主体、类型或 Schema 任一项均 miss。Tenant 键只在同租户跨主体命中。匿名 Subject、空租户 Tenant、带身份 Public 各报 cache.scope。含分隔符和不同 Unicode 组合不碰撞，字段 ["ab","c"] 与 ["a","bc"] 编码不同，null 和空串不同。以 Region 长度调出 512 与 513 字节物理键，后者报 cache.key，底层 0 调用。
+3. CA02 写入时间为 1000，TTL=1，1999 仍命中，2000 为 miss 且删除。另测回拨到 999、溢出、TTL=0、86401，KV 的 59 与 60。总帧长度 65536 可存，65537 报 limit。用独立逐字节向量核对大端时间值、非法魔数、短帧、倒序时间和非法载荷。值 0、false 必须 Found=true，解码空值报 corrupt。
+
+## M2 本地加载与失效
+
+- `src/Kx.Cache/{MemoryCache,EntryIndex,PendingLoad}.cs` 先实现字节所有权及 LRU，再实现加载登记、加入、替换和 finally 清理。CA03 同一上下文 20 个同键并发读取，仅运行一个 load，结果对象各自独立。两次同租户不同上下文的读取同时遇到未完成加载，各用自己的 load，只有登记者回填。分别令 load 抛错、取消、过期，所有等待者见对应失败，字典与活跃计数归零。第 33 个并行 load、同一上下文不同 TTL 加入在途加载或超过 32 个附加等待者均报 busy。
+- 由 `src/Kx.Generators/Features/Cache/` 发射 CacheId 函数，在 `tests/Kx.Generators.Tests/Features/Cache/` 用 [null,"é",false,12] 得到 `-1:2:é1:02:12` 的独立对照，将手工与生成键交叉读写。空清单和不可读属性分别验证 KXCACHE001、002。只调换源码属性次序不改变生成物。
+- CA04 固定先后顺序为启动 L1、Remove、启动 L2、完成 L1、加入 L2、完成 L2。断言 L1 不得覆盖或清除 L2，随后只读到 L2。替换 Remove 为显式 Put 后重复，L1 不能覆盖显式值。容量 2 时写 a,b，读 a，写 c，b 被淘汰。字节上限单独触发淘汰，单项过大不得驱逐旧数据。修改第一次命中的 DTO 后再读，数据仍为原值。
+- CA05 组合应用中先填充受保护键，权限或验证失败时缓存读数 0，授权通过命中时目标调用数 0，未命中时目标调用一次并在成功后回填。业务提交失败不得驱逐，已提交后驱逐失败不得重放写入。故障只记载静态类别，不泄露键值。
+
+### CA08 线格式金样与变异
+
+在 `tests/Kx.Cache.Tests/FrameVectorsTests.cs` 以**字面量**固定下列帧，不能先调用被测写入器再把输出充当预期。逐个核对键、帧、Decode 次数、读结果和宿主提交次数。
+
+```text
+profile-v1  kx1|profile|v|1|0|41|75|2d313a323ac3a9313a30323a3132
+json60      4b58433100000000000003e8000000000000ee487b226e223a2239303037313939323534373430393933227d
+bytes1      4b58433100000000000003e800000000000007d000ff
+empty1      4b58433100000000000003e800000000000007d0
+```
+
+- json60 对应 Design 的 Filter、Counter 示例。独立带 JSON 的消费者写，纯缓存测试只断言传递给 codec 的 24 字节；换手写 codec 读，再反向写读。预期 44 字节完整帧。内存 maxBytes=96 成功，95 报 cache.limit。KV 仅一次 Put，expirationTtlSeconds=60，60999 命中，61000 miss。bytes1、empty1 使用 TypeId=raw 的字节复制 codec，TTL=1，分别得到 [0,255] 与长度 0 的非空数组。两者在 KV 读路径因低于最短 TTL 拒绝。
+- 逐个把 json60 截为 0..19 字节、把第 3 字节从 31 改为 32（十六进制，索引从 0 开始）、把第 19 字节加一、交换两个时间段、令写入为 Int64.MinValue 且过期为 Int64.MaxValue，预期 cache.corrupt，Decode 0 次。删除最后一个字节、追加第二个 JSON 值、重复 n、把 n 改为数值或超出 Int64，时钟 1000 时均 corrupt 且 Decode 1 次。将同一坏载荷的时钟改为 61000，预期 miss，Decode 0 次。损坏路径不得额外发起写入和删除。
+- CA01 固定 profile/v/1、A/u、Subject，Id 为 244 个 x 时键长 512；Region 改为 profile2 时为 513，报 cache.key。Id 为 U+00E9 和 U+0065 U+0301 时末段分别为 c3a9 与 65cc81。孤立代理项在 Get、Put 和 Remove 均应为 cache.key 且无宿主 I/O。两种不同 T 尝试复用同一三元组、把 TypeId=v 改成 w 或在 Schema=1 时注入 Version=2，组合根均须启动失败，缓存读写计数为 0。
+
+## M3 云适配与跨模块验证
+
+`src/Kx.Cloudflare.Cache/KvCache.cs` 接入 Runtime，`tests/Kx.Cloudflare.Cache.Tests/` 以逐次记录调用的 ICfKv、workerd 和隔离云命名空间分别运行。
+
+| 场景 | 必须观察的结果 |
+| --- | --- |
+| CA06 模拟跨位置滞后，创建后仍 miss，删除后仍见旧帧 | 明确报告 Eventual。到内嵌过期时刻后返回 miss，版本化新键不可解码旧值。记录真实部署观测分布，不以任意固定等待时长证明一致 |
+| CA07 provider 读取中断、Put 后确认丢失、取消先发生 | 确认失败时 cache.unknown，零自动重写；读取 provider 失败只允许一次经授权的无副作用回源。预取消时宿主调用数 0；正常读写删各一次 |
+| F06 对同一 Id 在租户 A 挂起加载后失效并重发，租户 B 的 provider 局部故障 | 旧 A 无权发布，B 只得 B 数据或明确失败。切换配置版本使新 Schema 的缓存为空，身份复验先于任何命中。两端分别记录声明一致性 |
+
+## M4 发布验收
+
+在 Plan 运行 `python3 eng/ci/schedule.py --module cache` 查阅依赖。将来以独立消费者比较直接读取、冷 miss、命中、同请求重叠、跨请求重叠与容量饱和，分别用 32 B、4 KiB、60 KiB 的值。普通 .NET、NativeAOT、NetWasm、.NET 12 WASI 记录每项错误码、帧字节、等待者释放、实际宿主次数、p95、峰值和压缩体积。主包消费不得携带 KV、SharpFlare 或编译器。CA01–08 的时序、计数、包闭包与平台资格放 `artifacts/framework/<sha>/cache/M4/`。F06 的双租户状态与复验计数在联合用例单独归档。迁移只切新 Schema，旧读者独立过期，回滚恢复旧命名空间并重新核验权限和版本。
+
+## 上游行为与实施映射
+
+唯一主参照为 dotnet/extensions 11.1.0 的 Microsoft.Extensions.Caching.Hybrid。由 [DefaultHybridCache.GetOrCreateStampedeState](https://github.com/dotnet/extensions/blob/ec513f282588f3913b27da41b51bca01c333b3a7/src/Libraries/Microsoft.Extensions.Caching.Hybrid/Internal/DefaultHybridCache.Stampede.cs#L17) 与 [StampedeTests.MultipleCallsShareExecution_NoCancellation](https://github.com/dotnet/extensions/blob/ec513f282588f3913b27da41b51bca01c333b3a7/test/Libraries/Microsoft.Extensions.Caching.Hybrid.Tests/StampedeTests.cs#L121) 固定同键协调及其边界。保留同一实例的加载登记、值所有权和载荷回归方法，按 WASM 调用隔离重新约束共享范围，本地与 KV 端口独立验证。
+
+| 顺序 | 上游源码 | 上游测试 | Kx 落点与差异 | 验收 |
+| --- | --- | --- | --- | --- |
+| 1 | [DefaultHybridCache.GetOrCreateStampedeState](https://github.com/dotnet/extensions/blob/ec513f282588f3913b27da41b51bca01c333b3a7/src/Libraries/Microsoft.Extensions.Caching.Hybrid/Internal/DefaultHybridCache.Stampede.cs#L17) | [StampedeTests.MultipleCallsShareExecution_NoCancellation](https://github.com/dotnet/extensions/blob/ec513f282588f3913b27da41b51bca01c333b3a7/test/Libraries/Microsoft.Extensions.Caching.Hybrid.Tests/StampedeTests.cs#L121) | `PendingLoad.cs` 把同键共享收紧为同一上下文引用、键与 TTL。固定最多 32 个并行加载和每键 32 个附加等待者。 | CA03 同上下文 20 个等待者只调用一次 load，不同上下文不能共用请求 I/O。 |
+| 2 | [DefaultHybridCache.ValidateKey](https://github.com/dotnet/extensions/blob/ec513f282588f3913b27da41b51bca01c333b3a7/src/Libraries/Microsoft.Extensions.Caching.Hybrid/Internal/DefaultHybridCache.cs#L387) | [SizeTests.ValidateSizeLimit_Mutable](https://github.com/dotnet/extensions/blob/ec513f282588f3913b27da41b51bca01c333b3a7/test/Libraries/Microsoft.Extensions.Caching.Hybrid.Tests/SizeTests.cs#L97) | `CacheKey.cs` 先执行授权分区、显式成员顺序及严格 UTF-8 编码，再按实际 ASCII 字节计上限，超限直接拒绝。 | CA01 512 字节允许，513 字节报 cache.key，宿主调用 0 次。 |
+| 3 | [DefaultHybridCache.GetSerializer](https://github.com/dotnet/extensions/blob/ec513f282588f3913b27da41b51bca01c333b3a7/src/Libraries/Microsoft.Extensions.Caching.Hybrid/Internal/DefaultHybridCache.Serialization.cs#L21) | [SerializerTests.RoundTripByteArray](https://github.com/dotnet/extensions/blob/ec513f282588f3913b27da41b51bca01c333b3a7/test/Libraries/Microsoft.Extensions.Caching.Hybrid.Tests/SerializerTests.cs#L29) | `Contracts.cs` 采用显式 ICacheCodec，按三元组静态绑定，拒绝运行时从服务容器查找任意类型。 | CA08 bytes1 与 empty1 分别读到 [0,255] 和非空零长度数组，版本不一致拒绝装配。 |
+| 4 | [HybridCachePayload.Write](https://github.com/dotnet/extensions/blob/ec513f282588f3913b27da41b51bca01c333b3a7/src/Libraries/Microsoft.Extensions.Caching.Hybrid/Internal/HybridCachePayload.cs#L126) | [PayloadTests.V1_FrozenBytes_StillReadable](https://github.com/dotnet/extensions/blob/ec513f282588f3913b27da41b51bca01c333b3a7/test/Libraries/Microsoft.Extensions.Caching.Hybrid.Tests/PayloadTests.cs#L154) | `CacheFrame.cs` 采用固定历史字节回读方法，改用 KXC1 的 20 字节大端头和独立载荷，不读取上游格式。 | CA08 json60 总长 44 字节，物理键 52 字节，96 字节可存，95 报 cache.limit。 |
+| 5 | [HybridCachePayload.TryParse](https://github.com/dotnet/extensions/blob/ec513f282588f3913b27da41b51bca01c333b3a7/src/Libraries/Microsoft.Extensions.Caching.Hybrid/Internal/HybridCachePayload.cs#L227) | [PayloadTests.RoundTrip_TruncatedAtEveryLength_NeverThrows](https://github.com/dotnet/extensions/blob/ec513f282588f3913b27da41b51bca01c333b3a7/test/Libraries/Microsoft.Extensions.Caching.Hybrid.Tests/PayloadTests.cs#L353) | `CacheFrame.cs` 先判帧头，再判有效期，最后完整解码。截断头归 corrupt，不把损坏冒充未命中。 | CA08 截到 0..19 字节 Decode 次数为 0。只截 JSON 尾部且未过期时 Decode 次数为 1。 |
+| 6 | [DefaultHybridCache.SetL1](https://github.com/dotnet/extensions/blob/ec513f282588f3913b27da41b51bca01c333b3a7/src/Libraries/Microsoft.Extensions.Caching.Hybrid/Internal/DefaultHybridCache.L2.cs#L179) | [ExpirationTests.ExpirationRespected](https://github.com/dotnet/extensions/blob/ec513f282588f3913b27da41b51bca01c333b3a7/test/Libraries/Microsoft.Extensions.Caching.Hybrid.Tests/ExpirationTests.cs#L17) | `EntryIndex.cs` 用 LRU 和绝对过期替代隐式两级缓存，读命中和跨位置取值都不延长 TTL。 | CA02 1999 命中，2000 过期。CA06 删除后仍可能读到旧帧，达到内嵌到期时刻必须 miss。 |
+| 7 | [DefaultHybridCache.MutableCacheItem.TryGetValue](https://github.com/dotnet/extensions/blob/ec513f282588f3913b27da41b51bca01c333b3a7/src/Libraries/Microsoft.Extensions.Caching.Hybrid/Internal/DefaultHybridCache.MutableCacheItem.cs#L39) | [StampedeTests.MutableTypesNeverShareFinalTask](https://github.com/dotnet/extensions/blob/ec513f282588f3913b27da41b51bca01c333b3a7/test/Libraries/Microsoft.Extensions.Caching.Hybrid.Tests/StampedeTests.cs#L456) | `MemoryCache.GetOrLoadAsync` 共享私有字节，每个读者独立解码，禁止将同一可变结果交付多个请求。 | CA04 修改第一次命中的对象后，第二个读者仍得到原始值。 |
+| 8 | [DefaultHybridCache.GetOrCreateStampedeState](https://github.com/dotnet/extensions/blob/ec513f282588f3913b27da41b51bca01c333b3a7/src/Libraries/Microsoft.Extensions.Caching.Hybrid/Internal/DefaultHybridCache.Stampede.cs#L17) | [StampedeTests.CompletedOldOperationDoesNotRemoveReplacement](https://github.com/dotnet/extensions/blob/ec513f282588f3913b27da41b51bca01c333b3a7/test/Libraries/Microsoft.Extensions.Caching.Hybrid.Tests/StampedeTests.cs#L82) | `PendingLoad.cs` 为每次加载分配独立登记，`MemoryCache.RemoveAsync` 与显式 Put 撤销旧登记，完成时按引用复核归属。 | CA04 旧 L1 完成后 L2 仍可加入，最后只能读到 L2。F06 不得跨租户回填。 |
+| 9 | [DefaultHybridCache.RemoveAsync](https://github.com/dotnet/extensions/blob/ec513f282588f3913b27da41b51bca01c333b3a7/src/Libraries/Microsoft.Extensions.Caching.Hybrid/Internal/DefaultHybridCache.cs#L281) | [FunctionalTests.RemoveSingleKey](https://github.com/dotnet/extensions/blob/ec513f282588f3913b27da41b51bca01c333b3a7/test/Libraries/Microsoft.Extensions.Caching.Hybrid.Tests/FunctionalTests.cs#L23) | `MemoryCache.RemoveAsync` 只在已确认提交后由组合根驱逐。授权与验证优先于命中短路，驱逐失败不得重放写入。 | CA05 拒绝路径读取次数 0，写失败保留旧值，驱逐失败无业务重放。 |
+| 10 | [DefaultHybridCache.SetDirectL2Async](https://github.com/dotnet/extensions/blob/ec513f282588f3913b27da41b51bca01c333b3a7/src/Libraries/Microsoft.Extensions.Caching.Hybrid/Internal/DefaultHybridCache.L2.cs#L82) | [UnreliableL2Tests.WriteFailureInvisible](https://github.com/dotnet/extensions/blob/ec513f282588f3913b27da41b51bca01c333b3a7/test/Libraries/Microsoft.Extensions.Caching.Hybrid.Tests/UnreliableL2Tests.cs#L23) | `KvCache.PutAsync` 保留字节快照，显式区分未提交和发出后失联，禁止把远端写入失败隐藏为成功。 | CA07 发出后确认丢失为 cache.unknown，自动重写 0 次，预取消不发起 I/O。 |
+
+并行顺序按 1 建立可控时序替身，2–5 依次冻结键与编码，6–8 使用替身并行开发本地索引、读者副本和登记撤销。9 等待本地状态机合并，10 只等待帧规范与 ICfKv。最后合跑 F06。回退时禁用新 Schema 的读写，先恢复旧编码器和键清单，过期或未验证的旧值直接绕过缓存读取权威数据，不跨版本猜测解码。

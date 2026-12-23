@@ -1,0 +1,73 @@
+# Rpc · 固定服务声明与两套传输对照
+
+在 Plan 用 `python3 eng/ci/schedule.py --module rpc` 查看依赖。接口声明与生成器可先行。HTTP、Hub 桥在 M3 接入，使用同一套输入和对照，不互相依赖。以下用例均待执行。
+
+## M1 合同与负例
+
+1. 在 `src/Kx.Rpc/Contracts.cs` 固定三个 Attribute、形状、描述符和 IRpcJson。建立 `tests/Kx.Rpc.Tests/Fixtures/` 的 ICatalog v1、Find、Item、Watch、Change 和两个独立消费程序集。记录 find、submit 和 watch 对应方法名、HTTP 路径、Hub target、JSON、响应形状及错误白名单。
+2. `tests/Kx.Generators.Tests/Features/Rpc/` 先写拒绝用例。泛型方法→KXRPC001，缺末尾 context 或嵌套流→002，非法 major、重复 operation 或重复绑定→003，递归 DTO、GET 集合→004，未引用请求的桥→005，同时指定不同 FieldName 与 JsonPropertyName→006。每种再修复一次验证旧诊断消失，且不会留下不可用的半份客户端。
+3. 对照 [Spring HttpServiceMethodTests](https://github.com/spring-projects/spring-framework/blob/6774ccd8e29d35898ef2fa47073e86ade0fc0501/spring-web/src/test/java/org/springframework/web/service/invoker/HttpServiceMethodTests.java) 的 service、reactorService、typeAndMethodAnnotatedService、multipleAnnotationsAtMethodLevel，分别固化普通任务、流、名称合成及重复元数据的行为。JVM 运行时代理与 RxJava 类型转换不适用。手写 RpcMethod 和类型化 codec 的测试应先于生成器可用。
+
+## M2 主实现
+
+* `src/Kx.Generators/Features/Rpc/` 分为 ContractReader、DtoGraph、CodecEmitter、ClientEmitter、ServerEmitter、SchemaEmitter。按有序 operation 形成值相等模型，单方法变化不得使无关接口重新发射。分别只生成 HTTP、只生成 Hub、同时生成两者。以桥的契约双桩编译，查无重复定义、无反射读取、无隐式 JsonSerializable 生成顺序。两个程序集分别修改空白和同一 DTO 类型，记录增量追踪并复编两端，对应 F07。
+* `CodecTests.cs` 输入 Int64 最小值、最大值、9007199254740993、decimal 1.2300、-0、NaN、字符串中的引号和多字节字符。长整数精确往返且为字符串，金额输出 "1.23"，负零规范化，NaN 拒绝。重名键（含转义后等值）、缺失必需键、null 与空数组、非法 UTF-8、过深节点、1025 项数组与 65537 单元字符串应按契约区分。未知字段跳过仍检查其内部重名。
+* `SnapshotTests.cs` 逐项核对 GET 查询含空格、+、斜杠和汉字的 UTF-8 百分号编码，重复标量、未知键、GET 有正文、POST 带查询必须拒绝。分别导出 OpenAPI 与 TypeScript，断言 operationId 唯一、参数必需性、空返回 204、流媒体类型和 string 大整数，用户 context、身份和凭据引用均不出现。重排声明后输出逐字节一致。[HttpServiceProxyFactoryTests](https://github.com/spring-projects/spring-framework/blob/6774ccd8e29d35898ef2fa47073e86ade0fc0501/spring-web/src/test/java/org/springframework/web/service/invoker/HttpServiceProxyFactoryTests.java) 的 httpExchangeAdapterDecorator 和 requestValuesProcessorAddedAfterBuildDoesNotAffectFactory 对应 channel 装配和已冻结路由不受外部列表变更影响。
+
+## M3 双传输与故障
+
+1. `src/Kx.Rpc.Http/` 与 `src/Kx.Rpc.SignalR/` 各自实现公开 channel 端口和生成代码调用的编码辅助函数。测试放在同名 `tests/<包名>.Tests/`。真实比较放在外部组合应用中，禁止为测试增加两个桥的相互引用。使用无共享服务状态的固定目录，输入 item=7、租户 A，服务返回 Item(7,"月")。HTTP 200 与 Hub Completion 的 DTO 逐字段相同。提交成功 204 与无 result 的 Completion 等价。未知操作 HTTP 404 与 signalr.unknown 均不进入 handler，客户端映射 rpc.unknown，对应 F13。
+2. 把字段 a/b~c 的数组索引 2 设为非法值，确定两个入口在编码前均产生 /a~1b~0c/2 和同一规则码，服务构造数与调用数均 0，对应 F04。用真实批准、拒绝、撤权和授权源离线双桩分别检查 401/403/503 与对应 Hub 错误。传入身份形似合法的附加 JSON 字段不改变已核验的主体。对照 [Spring Messaging InvocableHandlerMethodTests](https://github.com/spring-projects/spring-framework/blob/6774ccd8e29d35898ef2fa47073e86ade0fc0501/spring-messaging/src/test/java/org/springframework/messaging/handler/invocation/reactive/InvocableHandlerMethodTests.java) 的 cannotResolveArg、exceptionInResolvingArg 和 invocationTargetException，分开记录绑定、验证、实际调用失败。
+3. watch 返回 sequence 1..3。对照 SSE 与 Hub 的事件语义，逐项比较 Kind、Value、Cursor。阻塞第 2 项并取消，对应请求体和订阅停止、枚举器与 scope 各释放一次。首帧前异常检查 HTTP problem 与 Hub Completion，第一项后失败检查 SSE 中断与 Hub 错误，已交付值不可撤回。验证 stream 的显式游标与 Last-Event-ID 双传时拒绝。把响应写丢于成功提交之后，调用计数保持 1，禁止自动重发。
+
+## M4 发行与迁移
+
+消费独立 nupkg，运行只引用 Rpc 契约、Rpc.Http 单桥、Rpc.SignalR 单桥、双桥四种组合。生成器关闭时手写注册仍可用。对托管与发布后 NativeAOT、NetWasm、官方 WASI 候选分别记录 DLL 依赖、代码量、增量生成缓存、P95、峰值内存、每次 DTO 编解码分配。与同一手写端点和同协议输入比较，单桥不得带进另一协议。并存 ICatalog 与 ICatalogV2，v1 客户端仍命中旧端点，v2 命中新 target。故意复用旧 major 改必需字段的反例应被公开契约和 schema 差异检查拒绝。归档双向客户端结果、脱敏 wire 语料和实际发布版本，未实测宿主不作兼容声明。
+
+### R-Bytes · 独立核算 JSON 字节与精度
+
+使用 Python 3.11+ 直接核对指定输入。第一组 Change 的规范输出长 59 字节，第二组的 23 字节原始中文输入应生成 26 字节转义输出。这里只用 ASCII 属性名，其他线名的排序以 UTF-16 序数为准。
+
+```python
+import json
+hex59 = ('7b22416d6f756e74223a22312e3233222c224964223a223930303731393932'
+         '3534373430393933222c2254616773223a5b2278222c6e756c6c5d7d')
+data = bytes.fromhex(hex59)
+value = json.loads(data)
+assert len(data) == 59 and value['Tags'] == ['x', None]
+assert int(value['Id']) == 9007199254740993
+assert int(float(value['Id'])) == 9007199254740992
+assert json.dumps(value, separators=(',', ':'), sort_keys=True).encode() == data
+raw = '{"Id":"7","Name":"月"}'.encode()
+escaped = bytes.fromhex('7b224964223a2237222c224e616d65223a225c7536373038227d')
+assert (len(raw), len(escaped)) == (23, 26)
+assert json.loads(raw) == json.loads(escaped)
+print(len(data), len(raw), len(escaped))
+```
+
+分别用无标记 DTO、同次编译 KxJson、已编译引用 KxJson、已打包外部消费程序集执行以下矩阵。第二和第三种记录适配层调用次数，每个顶层 DTO 每次读或写恰好一次。移除单独引用程序集的 JsonCodec 应产生 KXGEN002，禁用当前编译所需的 Serialization 生成应编译失败。检验 Rpc 包自身依赖不随消费方选择改变。
+
+| 替换或输入 | 目标判定 |
+| --- | --- |
+| 对 hex59 将 Id 的字符串换成裸数值、"+7"、"07"、"-0" 或 "9223372036854775808" | 五组分别拒绝，HTTP 400、Hub 同 ID 错误，业务未调用 |
+| Amount 写成 "1.2300"、"123e-2"、"0.00000000000000000000000000001" 或数值 1.23 | 非规范文本、指数、超过小数容量和 wire 类型不符分别拒绝。传入内存 decimal 1.2300 时写出 "1.23" |
+| `{"Id":"7","\u0049d":"8"}`，或未知对象内同键重复 | 解码后重复即 rpc.payload。单独追加未知的有效对象可以跳过 |
+| Watch 的 Cursor 缺失、显式 null、空字符串 | 缺失为 rpc.payload，null 从初始位置读，空串在恢复校验报 streaming.cursor |
+| 以 `EF BB BF` 前缀、`C0 AF` 非法 UTF-8 或未配对的 U+D800 转义作为输入 | 全部拒绝，不产生 U+FFFD 后继续调用 |
+| HTTP 返回 200 HTML、204 有正文、错误体 16385 字节、错误体 status 与 HTTP 不符 | 前两项 rpc.payload，后两项 rpc.remote，Body 都释放一次 |
+| Hub arguments 为包含一段 JSON 字符串的数组，或包含两个对象 | 形状拒绝，禁止二次 JSON 解码和丢弃多余参数 |
+
+## 上游行为与实施映射
+
+唯一主参照为 Spring Framework 的 HTTP Service Clients，锁定提交 `6774ccd8e29d35898ef2fa47073e86ade0fc0501` 的 [HttpServiceMethod 源码](https://github.com/spring-projects/spring-framework/blob/6774ccd8e29d35898ef2fa47073e86ade0fc0501/spring-web/src/main/java/org/springframework/web/service/invoker/HttpServiceMethod.java) 与 [HttpServiceMethodTests 测试](https://github.com/spring-projects/spring-framework/blob/6774ccd8e29d35898ef2fa47073e86ade0fc0501/spring-web/src/test/java/org/springframework/web/service/invoker/HttpServiceMethodTests.java)。采用声明、参数、请求和响应四个边界。静态生成、跨语言数字精度、Hub 绑定和双主版本并存由 Kx 补齐，Java 侧没有等价断言的部分必须使用本页额外语料验证。
+
+| 顺序 | 上游源码 | 上游测试 | Kx 落点与差异 | 验收 |
+| --- | --- | --- | --- | --- |
+| 1 | [HttpServiceProxyFactory.createClient](https://github.com/spring-projects/spring-framework/blob/6774ccd8e29d35898ef2fa47073e86ade0fc0501/spring-web/src/main/java/org/springframework/web/service/invoker/HttpServiceProxyFactory.java#L82)、[createHttpServiceMethod](https://github.com/spring-projects/spring-framework/blob/6774ccd8e29d35898ef2fa47073e86ade0fc0501/spring-web/src/main/java/org/springframework/web/service/invoker/HttpServiceProxyFactory.java#L105) | [HttpServiceProxyFactoryTests.proxyFactoryCustomizer](https://github.com/spring-projects/spring-framework/blob/6774ccd8e29d35898ef2fa47073e86ade0fc0501/spring-web/src/test/java/org/springframework/web/service/invoker/HttpServiceProxyFactoryTests.java#L39) | ContractReader.cs 在编译期读取目标接口和绑定，禁运行时代理，按接口生成一个清单 | F07 仅修改空白时输出字节不变，两消费程序集均可编译 |
+| 2 | [HttpServiceMethod.HttpRequestValuesInitializer.create](https://github.com/spring-projects/spring-framework/blob/6774ccd8e29d35898ef2fa47073e86ade0fc0501/spring-web/src/main/java/org/springframework/web/service/invoker/HttpServiceMethod.java#L183)、[initUrl](https://github.com/spring-projects/spring-framework/blob/6774ccd8e29d35898ef2fa47073e86ade0fc0501/spring-web/src/main/java/org/springframework/web/service/invoker/HttpServiceMethod.java#L229) | [HttpServiceMethodTests.typeAndMethodAnnotatedService](https://github.com/spring-projects/spring-framework/blob/6774ccd8e29d35898ef2fa47073e86ade0fc0501/spring-web/src/test/java/org/springframework/web/service/invoker/HttpServiceMethodTests.java#L189)、[multipleAnnotationsAtMethodLevel](https://github.com/spring-projects/spring-framework/blob/6774ccd8e29d35898ef2fa47073e86ade0fc0501/spring-web/src/test/java/org/springframework/web/service/invoker/HttpServiceMethodTests.java#L241) | ContractReader.cs 和 SchemaEmitter.cs 固定服务、major、操作名，按同一模型输出 HTTP 路径、Hub target、OpenAPI 与 TS | SnapshotTests.cs 中 find 仅有一个 catalog.v1.find，重复操作报 KXRPC003，旧 major 不得改必需字段 |
+| 3 | [HttpServiceMethod.initMethodParameters](https://github.com/spring-projects/spring-framework/blob/6774ccd8e29d35898ef2fa47073e86ade0fc0501/spring-web/src/main/java/org/springframework/web/service/invoker/HttpServiceMethod.java#L99)、[applyArguments](https://github.com/spring-projects/spring-framework/blob/6774ccd8e29d35898ef2fa47073e86ade0fc0501/spring-web/src/main/java/org/springframework/web/service/invoker/HttpServiceMethod.java#L128) | [HttpServiceMethodTests.service](https://github.com/spring-projects/spring-framework/blob/6774ccd8e29d35898ef2fa47073e86ade0fc0501/spring-web/src/test/java/org/springframework/web/service/invoker/HttpServiceMethodTests.java#L71)、[httpRequestValuesProcessor](https://github.com/spring-projects/spring-framework/blob/6774ccd8e29d35898ef2fa47073e86ade0fc0501/spring-web/src/test/java/org/springframework/web/service/invoker/HttpServiceMethodTests.java#L215) | DtoGraph.cs 和 CodecEmitter.cs 生成封闭 DTO 的读取器和写入器，标记类型调用静态 JsonCodec，其他类型用独立 codec，禁止发送 context | R-Bytes 输出依次为 59、23、26 字节，Id=9007199254740993 精确往返，重复键零次服务调用 |
+| 4 | [HttpServiceProxyFactory.Builder.exchangeAdapterDecorator](https://github.com/spring-projects/spring-framework/blob/6774ccd8e29d35898ef2fa47073e86ade0fc0501/spring-web/src/main/java/org/springframework/web/service/invoker/HttpServiceProxyFactory.java#L170)、[build](https://github.com/spring-projects/spring-framework/blob/6774ccd8e29d35898ef2fa47073e86ade0fc0501/spring-web/src/main/java/org/springframework/web/service/invoker/HttpServiceProxyFactory.java#L234) | [HttpServiceProxyFactoryTests.httpExchangeAdapterDecorator](https://github.com/spring-projects/spring-framework/blob/6774ccd8e29d35898ef2fa47073e86ade0fc0501/spring-web/src/test/java/org/springframework/web/service/invoker/HttpServiceProxyFactoryTests.java#L28)、[requestValuesProcessorAddedAfterBuildDoesNotAffectFactory](https://github.com/spring-projects/spring-framework/blob/6774ccd8e29d35898ef2fa47073e86ade0fc0501/spring-web/src/test/java/org/springframework/web/service/invoker/HttpServiceProxyFactoryTests.java#L51) | ClientEmitter.cs 固化对 IRpcHttpChannel 与 IRpcHubChannel 的直接调用，绑定后的请求元数据不随外部列表变动 | SnapshotTests.cs 中单桥编译无对侧依赖，F13 未知操作统一 rpc.unknown |
+| 5 | [HttpServiceMethod.invoke](https://github.com/spring-projects/spring-framework/blob/6774ccd8e29d35898ef2fa47073e86ade0fc0501/spring-web/src/main/java/org/springframework/web/service/invoker/HttpServiceMethod.java#L121)、[ExchangeResponseFunction.create](https://github.com/spring-projects/spring-framework/blob/6774ccd8e29d35898ef2fa47073e86ade0fc0501/spring-web/src/main/java/org/springframework/web/service/invoker/HttpServiceMethod.java#L397) | [HttpServiceMethodTests.service](https://github.com/spring-projects/spring-framework/blob/6774ccd8e29d35898ef2fa47073e86ade0fc0501/spring-web/src/test/java/org/springframework/web/service/invoker/HttpServiceMethodTests.java#L71) | ServerEmitter.cs 生成 Routes 和 Methods，授权通过再验证并解析服务槽，分别保留 204 和无 result 的 Completion | F04 失败路径同为 /a~1b~0c/2 且服务构造 0 次，F13 成功返回相同的 Item(7,"月") |
+| 6 | [HttpServiceMethod.ReactorExchangeResponseFunction.create](https://github.com/spring-projects/spring-framework/blob/6774ccd8e29d35898ef2fa47073e86ade0fc0501/spring-web/src/main/java/org/springframework/web/service/invoker/HttpServiceMethod.java#L484)、[initBodyFunction](https://github.com/spring-projects/spring-framework/blob/6774ccd8e29d35898ef2fa47073e86ade0fc0501/spring-web/src/main/java/org/springframework/web/service/invoker/HttpServiceMethod.java#L568) | [HttpServiceMethodTests.reactorService](https://github.com/spring-projects/spring-framework/blob/6774ccd8e29d35898ef2fa47073e86ade0fc0501/spring-web/src/test/java/org/springframework/web/service/invoker/HttpServiceMethodTests.java#L96) | ClientEmitter.cs 的 WatchAsync 和 ServerEmitter.cs 一次只交付一个事件，区分正文流与 Hub StreamItem，释放覆盖整个枚举 | F13 的 watch 对照中第 2 项阻塞时取消，仅交付第 1 项，枚举器与 scope 各释放 1 次 |
+
+先做第 1 步，第 2、3 步并行产生操作表与 DTO 图。第 4、5 步可由不同执行者用同一份快照并行完成，两者合入后做第 6 步并复跑 E03、E07。编码、声明或 wire 变动破坏旧客户端时，将客户端、服务器及对应 schema 一并回退到最后通过的同一 major 产物。保留旧 target 和路径，未确认结果的写请求不重发。
