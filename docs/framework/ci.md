@@ -20,7 +20,7 @@
 
 ```text
 [paths]
-docs/framework/sqlite.md, docs/framework/reliability.md, docs/framework/gates.tsv, docs/sqlite/acceptance/vectors.json -> outbox
+docs/framework/sqlite.md, docs/framework/reliability.md, docs/framework/data.md, docs/framework/repositories.md, docs/framework/gates.tsv, docs/sqlite/acceptance/vectors.json -> outbox
 docs/framework/*, README.md, CURRENT-PHASE.md, docs/sqlite/implementation-graph.json -> framework
 LICENSE, .gitignore, .gitattributes, eng/ci/LICENSE, docs/*.md -> prose
 eng/ci/README.md, README.md, CURRENT-PHASE.md, docs/sqlite/*.md -> graph
@@ -50,6 +50,14 @@ outbox = python3 eng/ci/outbox.py
 vectors = python3 eng/ci/vectors.py
 ```
 
+### DX01 应用入口的机器检查
+
+[应用表](experience.tsv) 按 F 的 owner 逐一绑定首个消费用例。对 minimal 固定 app，另五种取同名切片。执行 `python3 eng/ci/schedule.py --experience repositories`，断言 data、data、RP04 以及入口、变体和结果三项非空且互异。`brief.py` 仅附该模块行。故意删除行、把 web 改配 app、用别的模块用例代替或复制变体作断言，必须失败。表中模板名仅用于确定业务夹具，Python 不执行产品 CLI。
+
+给 Boot 增加领域引用、让数据主包直接接桥、删仓库的 Data 依赖，分别失败。去掉 E11 的 F30 或交换 E13 首项，虽有其他场景覆盖仍须失败。E10、E11、E13 要 F29@R，E02、E11、E12 要 F09@M、F17@M。测试撤销 SQ-TX 时重新打开 Data 的集成和两条数据库流程，保持 Core 的独立结论。
+
+变更 data.md 和 repositories.md 时除 framework 还触发 outbox。DA08 的 `shop_controls()` 用两个文件库分别重跑有无行数保护的批次，每次关闭重开。固定 A 库存 (1,2)、B (7,1)，首批多取一行 03、02、01，返回 03、02，以 02 继续得 01、o1。去掉保护，陈旧版本更新影响零行却产生 o2 及事件。恢复保护后再用新库重跑。人工制造事件唯一键冲突，订单和库存必须一同回滚。该检查只验证本地 SQLite 断言的区分能力。
+
 ## M3 F27 故障注入与跨仓复核
 
 * 在 Plan 核对实施表每行的连续顺序、源码和测试的完整提交与行链接、落点及验收首个编号或用例名。将源码改为可变分支、拿掉测试行号、删除表格中间行、给验收换上不存在的编号均须失败。只检查引用结构。源码语义仍由上游对照审查确认。
@@ -58,12 +66,12 @@ vectors = python3 eng/ci/vectors.py
 
 * 真实 Git 夹具将一条变更从 core.md 更名到 sqlite.md，必须同时选两侧，旧模块丢失导致目录清单失败。复原并拆成两文件真实内容修改后选择并集，清单通过。另用多提交 push、首推、含空格与汉字、删除和错误 head 验证边界。
 * 在 Plan 对 [锁](design.lock.json) 的内存副本删一个路径、把 gates.tsv 摘要换成全零，分别失败。用旧版 Design 对象替换完整提交值后，`--design` 校验拒绝内容不符。污染同级工作目录不改变 Git 对象读数。
-* 调度单测从空集开始，首次独立启动所有 M1。仅接受 sqlite.M1 后 SQ-BUILD、SQ-CI、SQ-SURFACE、SQ-ORACLE 均可启动，后三项暂不可结案。传入孤立的 core.M4、SQ-ORACLE 或 F01 必须失败。重复加入可结案集合直至覆盖 176 项，无剩余节点。调度演算不登记完成状态。
+* 调度单测从空集开始，首次独立启动所有 M1。仅接受 sqlite.M1 后 SQ-BUILD、SQ-CI、SQ-SURFACE、SQ-ORACLE 均可启动，后三项暂不可结案。传入孤立的 core.M4、SQ-ORACLE 或 F01 必须失败。重复加入可结案集合直至覆盖 195 项，无剩余节点。调度演算不登记完成状态。
 * 并行单测让两个检查互相等候，一个返回 1，另一个成功。两者都必须写完独立结果，入口最终失败。对 verification.py 注入 missing、skipped、cancelled、failure、额外 job 与格式错误，均不得给出通过。
 
 ### F27 确定性输入
 
-- Design 的锁定路径必须恰为 28 个模块对应的同名 md、README.md、packages.tsv、gates.tsv、flows.tsv。模块全集从门的唯一 owner 列与两仓独立声明的 MODULES 交叉验证。跨仓从固定 Git 对象重新枚举，缺页、多页、嵌套同名文件和表字节变化均失败。Plan 的 acceptance.tsv 独立核对 28 组目标，F10 末尾 C 改成 B 在此失败。E09 的 105→106 仅改共享 gates.tsv 的 F01 stimulus，旧锁拒绝。
+- Design 的锁定路径必须恰为 31 个模块对应的同名 md、README.md、packages.tsv、gates.tsv、flows.tsv。模块全集从门的唯一 owner 列与两仓独立声明的 MODULES 交叉验证。跨仓从固定 Git 对象重新枚举，缺页、多页、嵌套同名文件和表字节变化均失败。Plan 的 acceptance.tsv 独立核对 31 组目标，F10 末尾 C 改成 B 在此失败。E09 的 105→106 仅改共享 gates.tsv 的 F01 stimulus，旧锁拒绝。
 - 独立 CI 实施包附完整调度边、最早波次及撤回对照。每个节点的验收前置为 start 与 extra 的并集。下一轮取前置均已完成的全部节点，编号排序，与登记顺序无关。SQ-ORACLE 的验收前置为 sqlite.M1、SQ-CI、SQ-SURFACE，单独通过 SQ-BUILD 不能签收。撤销 SQ-TX 保留 integration.M3 与 harness.M3 的替身结果，撤销实际运行的 F20、F24。
 - 本地 Outbox 使用 item(tenant 主键,v)、intent(tenant,id 联合主键)、guard(ok 非空且 CHECK=1)、audit(tenant,v)，仅 AFTER UPDATE 写 audit。每步独立 BEGIN IMMEDIATE，按 tenant、版本更新后立即写 guard(changes())，再插 intent、清 guard 并提交，任一错误回滚整步。顺序是 A/1/e、A/1/stale、A/2/e、B/1/e、跳过 guard 的 A/1/phantom。第二步 CHECK 拒绝，第三步主键拒绝。两行 audit 为 A/2、B/2，三个意图 A/e、B/e、A/phantom。另以 9007199254740993 的整数及十进制文本转 INTEGER 对照浮点失真。REL14 在 SQL 内注入 30099/30100/30101 毫秒与槽版本 6/7，只有到期前且版本一致可以提交。删除时间条件的变体在等号处产生额外写入。
 

@@ -6,7 +6,7 @@
 
 * 先在两个文档 checkout 跑 `python3 eng/ci/run.py --all`，再在 Plan 跑 `python3 eng/ci/graph.py --design ../Design --ready`，对 [SQ-PORTS](../sqlite/tasks/SQ-PORTS.md) 跑 `python3 eng/ci/matrix.py --design ../Design --packet SQ-PORTS`。校验 25,679 条运行时记录和工具、手册合计 31,732 个审查项，117 项行为、64 条资格和 U01–U10 均有归属。任一漂移停止汇总，不能直接重算摘要。
 * M1 冻结后 SQ-SURFACE、SQ-ORACLE、SQ-BUILD 与 SQ-CI 可并行准备。七项目白名单只限 SQLite 子图。Kx.Sqlite 由 SQ-CORE 建立，Kx.Sqlite.Generator 与 Kx.Sqlite.Tool 分别由 SQ-GEN 和 SQ-SCHEMA 交付，Kx.Sqlite.Local 归 SQ-LOCAL，Kx.Sqlite.Cloudflare 由 SQ-D1、SQ-DO 分文件拥有，Kx.Cloudflare.Abstractions 归 SQ-PORTS，Kx.Cloudflare.SharpFlare 归 SQ-BRIDGE。SQ-BUILD 通过即派 SQ-PORTS、SQ-CORE、SQ-SCHEMA 与 SQ-PACKAGE，按图等待各自验收依赖。两份独立端口实现重放 P01–P06，故意泄露 SDK 类型或反向引用 Sqlite 均应失败。SQ-PORTS 的 API 与夹具摘要交给平台团队，禁止重复施工。
-* 新建 `Framework/ParityTests.cs` 和 `Framework/CommitTests.cs`，先冻结下述 S1–S6 反例及预期，不生成待测结果来填期望。SQ-* 各自的源码和原始验收仍由包表独占。
+* 新建 `Framework/ParityTests.cs` 和 `Framework/CommitTests.cs`，先冻结下述 S1–S6 反例及预期，不生成待测结果来填期望。同时冻结 S7 的订单迁移、复合键与手写期望及 S8 的外部回执。SQ-* 各自的源码和原始验收仍由包表独占。
 
 M1 的交付是快照、端口输入和手写反例，可独立冻结。无须等待 SQ-BUILD 或主包运行。
 
@@ -46,9 +46,27 @@ M1 的交付是快照、端口输入和手写反例，可独立冻结。无须�
 3. 将旧消费者故意改成要求两列的 SELECT * 位置映射，增加 rev 后必须在放行前检出度数变化。还原原始旧制品的显式列查询并复测，不能直接删除 rev。记录旧副本恢复后的行数、值和最后提交水位。未证实恢复能力的宿主不宣称已具备此升级路径。
 4. 另起仅有 001 的 D1 资源 B，持久写 Pending 后派发 002，卡在回执及提交前终止部署器。两次重启分别读旧前缀、模拟读不可用，累计派发仍为 1。放行原提交，新的 first-primary 读得 [1,2] 和 (1,7,1)，接管者记 Applied 并保留 Unknown，新增 DDL、历史写均为 0。旧代落账、换资源或换绑定接管均失败。独立分支确认回滚且无 rev 后才允许新尝试再派发一次。真实宿主不能控制的提交窗口用受控端口重放，另交安装包实际读回。
 
+### S7 · 独立包与 data 模板使用同一份订单迁移
+
+现有命令为 M1 的文档检查和 Kx 根的 `dotnet run --project eng/Kx.Build -- Verify --projects hello`。后者只验证 Hello。以下两套产品工具待交付，验收不调用全局工具。
+
+1. SQ-SCHEMA 用 [订单夹具](repositories.md) 六列 STRICT 表和索引，按 Design 原文存为 UTF-8 LF 的 `migrations/001.sql`。空包缓存中只还原 Kx.Sqlite.Tool。运行 `dotnet kx-sqlite snapshot --migrations migrations --out schema/orders.kxsqlite.json`，重复导出逐字节相同，再追加 `--check` 退出 0。分别改注释、删除输出，检查退出 2、目录无新写入。混用 --database 与 --migrations 退出 1。用独立前缀目录生成快照时保持相同文件名 orders，避免改变逻辑库 ID。
+2. SQ-GEN 复跑 RP01 的三组选项。SQ-CONSUMER 在原独立安装夹具构建 `dotnet build src/Shop.Schema/Shop.Schema.csproj` 再编译纯 SQL 消费者。只传两个 AdditionalFiles 给 Schema，保留引用程序集、选项、快照、生成文件与最终 DLL 摘要。检查 OrdersKey(string TenantId,string Id)、OrdersDao.FindById、OrdersRecord.Version 为 long。手工预置 A/o1/u1/new 和 B/o1/u2/paid，版本均 1、创建时间 1000。DAO 按全键及手写 DSL 带双谓词读 A 只得第一行。单列 id 负控得两行，调用单列唯一查找应编译失败。删除配对快照、只开 DAO、迁移重命名 buyer_id 后刷新，分别验证 KXSG002、KXSG005 和旧访问点编译失败。原夹具不引入框架包。
+3. 联合验收由 [Boot BT08](boot.md)、[Data DA01](data.md) 和 [Repositories RP01](repositories.md) 复用上述字节。新根运行 `dotnet kx new Shop --starter data`，进入 Shop，执行 `dotnet tool restore`、步骤 1 的只读检查、`dotnet kx build` 和 `dotnet kx test-slice data`。从编译日志核实 Schema 的引用程序集先于 Shop 生成，Shop 无快照输入。故意把表放回同轮生成，报 KXREPOSITORIES002。恢复引用后无需清缓存即可重建。验证每个 SQL 类型只有一份，仓库实现恰一份。
+4. 模板临时库先执行 001，启用 DAO 的联合变体先改选项并重新构建。切片通过 App.OrderRepository(scope) 插入 A/o1 并读取，使用同会话 DSL 复读，三次各一条业务语句。另开同步事务，以子会话新建仓库，更新到 paid、版本 2，事务内读回再抛错。关闭所有句柄后让步骤 2 的独立程序重开同一文件，DAO 仍读 new、版本 1。另跑反例去掉抛错，确认能检出错误提交。禁用 DAO 时用显式 DSL 重开。切片结束删临时库。联合验收在框架外层完成，不反向阻塞 SQ-ACCEPT。
+
+2026-12-23 在 SDK 11.0.101 将两个仅回显参数的 net11.0 工具打包到独立本地源，用同一 `.config/dotnet-tools.json` 还原。实测 `dotnet kx-sqlite snapshot … --check` 进入 kx-sqlite，`dotnet kx new Shop --starter data`、`build`、`test-slice data`、`db inspect` 均进入 dotnet-kx。另用 Python SQLite 3.55.0 执行上述 DDL 和双租户数据，table_xinfo 主键次序为 tenant_id、id，事务内 A 为 paid/2，回滚重开为 new/1，单列 id 命中 2 行。这只验证 SDK 分派与 SQL 原语，未运行 Kx 产品命令。
+
+### S8 · 回档不能回滚外部效果
+
+SQ-SERVICES 在 MigrationTests 复制恢复点前的库文件或受控端口状态，另存目标库之外的部署日志和独立回执。SQ-WORKER 单列真实宿主资格。[Data DA10–DA12](data.md) 接手工具与恢复控制面。按 Design 依次执行 inspect、plan、apply、verify；改计划一个字节后仍交原审核摘要，退出 2、execute 为 0。恢复演练在受信驱动登记后运行 `dotnet kx db restore-plan --manifest deploy/orders.json --point 2026-12-23T01:00:00Z --out restore.json`。记录工具触发平台回档次数为 0。
+
+1. 以代际 7、前缀 1、业务键 k 已提交为恢复点。升级到 2，外部已确认事件 e 但本地尚未标记，另有已发未知 q 和入站已确认而恢复点缺失的订单 r。先停写、停 Relay、封存外部证据。由另行授权的恢复流程还原隔离副本，切到 8。先核对恢复点的前缀、投影和水位，保留原部署日志。已应用的 2 在副本中消失不能当作原尝试回滚。重建版本需按新代重新审核，禁止自动补跑。
+2. 两次重启均拒绝代际 7 的租约、书签和缓存。k 不再提交，e 按外部回执核对后只修复本地去重，新增派发为 0。q 无终局、r 缺业务结果时仍隔离。分别删除外部索引、改变请求摘要或撤销权限，禁止因本地无记录重发。补全独立终局、业务水位和授权证明后，按 DA12 检查每次放行。记录实际恢复标识、代际、各类计数与脱敏证据摘要。未实际执行平台恢复时不得用复制文件或替身证明云端 PITR。
+
 ## M4 · 独立发布验收
 
-先完成 SQ-PACKAGE 的六包清单与五包可移植子集，独立消费者、NativeAOT、双端打包 Worker、差分和所有 U01–U10 基线及故障列必须回到同一提交。以 [SQ-ACCEPT](../sqlite/tasks/SQ-ACCEPT.md) 汇总 27 个任务。在 Plan 运行 `python3 eng/ci/schedule.py --module sqlite` 只查文档调度。未来产品验收另行核对摘要与 S1–S6、依赖快照和最后一笔真实提交后的新读结果，输出 `artifacts/framework/<sha>/sqlite/M4/`。发布声明按平台列分开，[WASM](wasm.md) 的替换列或真实云端未通过时不能声明相应兼容。宿主退回上一通过版本，数据库迁移不自动反向执行，失败资源隔离并从旧指纹恢复后再接流量。
+先完成 SQ-PACKAGE 的六包清单与五包可移植子集，独立消费者、NativeAOT、双端打包 Worker、差分和所有 U01–U10 基线及故障列必须回到同一提交。以 [SQ-ACCEPT](../sqlite/tasks/SQ-ACCEPT.md) 汇总 27 个任务。在 Plan 运行 `python3 eng/ci/schedule.py --module sqlite` 只查文档调度。未来产品验收另行核对摘要与 S1–S8 的 SQL 部分、依赖快照和最后一笔真实提交后的新读结果，输出 `artifacts/framework/<sha>/sqlite/M4/`。发布声明按平台列分开，[WASM](wasm.md) 的替换列或真实云端未通过时不能声明相应兼容。宿主退回上一通过版本，数据库迁移不自动反向执行，失败资源隔离并从旧指纹恢复后再接流量。
 
 ### U01–U10 与新框架的交接
 
@@ -70,5 +88,7 @@ M1 的交付是快照、端口输入和手写反例，可独立冻结。无须�
 | 6 | [D1DatabaseSession.getBookmark](https://github.com/cloudflare/workerd/blob/d5599301371e2e0bc7232da1371eacdffb5c7d5f/src/cloudflare/internal/d1-api.ts#L258-L336) | [testD1ApiWithSessionsOldTokensSkipped](https://github.com/cloudflare/workerd/blob/d5599301371e2e0bc7232da1371eacdffb5c7d5f/src/cloudflare/internal/test/d1/d1-api-test-with-sessions.js#L114) | `Kx.Sqlite.Cloudflare/D1/` 保留 opaque bookmark，借用同一 session 串行提交，阻止异步交叠。 | S4 同一 session 第二次并发提交被拒绝，迟到响应不覆盖新书签。 |
 | 7 | [D1DatabaseSession.batch](https://github.com/cloudflare/workerd/blob/d5599301371e2e0bc7232da1371eacdffb5c7d5f/src/cloudflare/internal/d1-api.ts#L285-L323) | [testD1ApiQueriesHappyPath 的 batch](https://github.com/cloudflare/workerd/blob/d5599301371e2e0bc7232da1371eacdffb5c7d5f/src/cloudflare/internal/test/d1/d1-api-test-common.js#L303) | `Framework/CommitTests.cs` 增加零行写入、紧邻守卫和唯一冲突，外部消费者另验 Reliability 的 CHECK 中止。 | S5 / F09 无保护时留下事件，受保护时无孤儿，过期版本时三张可靠性表无新增。 |
 | 8 | [SqlStorage::wrapSqlValue](https://github.com/cloudflare/workerd/blob/d5599301371e2e0bc7232da1371eacdffb5c7d5f/src/workerd/api/sql.c%2B%2B#L141-L159) | [SerializeParameters_SafeVsUnsafeIntegers_Preserves64BitPrecision](https://github.com/sebastienros/SharpFlare/blob/88b9809fc8d9d5eebc8f53dede2d2a9756c38941/tests/SharpFlare.Tests/SqlParameterSerializerTests.cs#L42) | `Framework/ParityTests.cs` 将参数测试扩到双向读写，按 ordinal 提取已验证的十进制文本，拒绝丢精度的 Number。 | S6 两端保留 8 个标签，文本等于 9007199254740993，失真的数值不得作为成功结果。 |
+| 9 | [JooqAutoConfiguration 的连接与事务提供者](https://github.com/spring-projects/spring-boot/blob/4f153f065644f55e201867b43911c63b482cc8ea/module/spring-boot-jooq/src/main/java/org/springframework/boot/jooq/autoconfigure/JooqAutoConfiguration.java#L68-L98) | [JooqTestIntegrationTests 的 DSL、数据源和切片排除](https://github.com/spring-projects/spring-boot/blob/4f153f065644f55e201867b43911c63b482cc8ea/module/spring-boot-jooq-test/src/test/java/org/springframework/boot/jooq/test/autoconfigure/JooqTestIntegrationTests.java#L47-L63) | 在步骤 1、2 后分别以独立 Local 与 Scoped 工厂绑定相同表。显式事务回滚后跨连接读取。 | S7 / BT08 比对 DAO、仓库、DSL 的字段与租户，按安装清单排除上层泄漏。 |
+| 10 | [FlywayMigrationInitializer 的策略调用](https://github.com/spring-projects/spring-boot/blob/4f153f065644f55e201867b43911c63b482cc8ea/module/spring-boot-flyway/src/main/java/org/springframework/boot/flyway/autoconfigure/FlywayMigrationInitializer.java#L50-L57) | [customFlywayMigrationStrategy](https://github.com/spring-projects/spring-boot/blob/4f153f065644f55e201867b43911c63b482cc8ea/module/spring-boot-flyway/src/test/java/org/springframework/boot/flyway/autoconfigure/FlywayAutoConfigurationTests.java#L441-L449) | 仅借鉴策略替换。驱动由部署清单选择，应用启动及查询不触发迁移。外部核对是 Kx 新增用例。 | S8 / DA12 核对授权、代际、外部回执和零重发，单列平台恢复证明。 |
 
 第 1 步输出供 2 使用；3、4 在 SQ-API 可用后和 2 并行。5、6 可并行验证独立端口；7 依赖 6 和 SQ-TX，8 汇合 2、5、6。该映射只展开重点路径，全部 27 个包仍按原图开工和验收。若新宿主行为偏离，关闭受影响能力并退回旧适配器，禁止降级为多次数据库请求。

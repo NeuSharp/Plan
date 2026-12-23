@@ -25,7 +25,11 @@ class Brief(unittest.TestCase):
         self.assertNotIn("sqlite", inputs["execution"])
         self.assertEqual(inputs["ci"], [])
         self.assertEqual(inputs["wasm"], ["cloudflare", "sqlite", "streaming", "testing"])
-        self.assertEqual(len(inputs), 28)
+        self.assertEqual(inputs["boot"], ["core", "generators"])
+        self.assertEqual(inputs["data"], ["analyzers", "boot", "core", "reliability", "sqlite"])
+        self.assertEqual(inputs["repositories"], ["core", "data", "generators", "sqlite"])
+        self.assertTrue({"data", "repositories"} <= set(inputs["analyzers"]))
+        self.assertEqual(len(inputs), 31)
         for consumer, names in inputs.items():
             self.assertNotIn(consumer, names)
 
@@ -58,10 +62,12 @@ class Brief(unittest.TestCase):
         self.assertNotIn(b"Never", files["dependencies/core.md"])
         self.assertIn(b"F25", files["Plan.md"])
         self.assertNotIn(b"F24", files["Plan.md"])
+        self.assertIn(b"dotnet kx test-slice ai", files["Plan.md"])
+        self.assertNotIn(b"RP04", files["Plan.md"])
 
     def test_frozen_dispatch_oracle(self):
         self.assertEqual(self.finish["SQ-ORACLE"], {"sqlite.M1", "SQ-CI", "SQ-SURFACE"})
-        expected = "3b73f4b8dc3bfeb1cc3596535af17fb99dfc0a0489dbfa4aab0a7bb4168ece08"
+        expected = "15934bbca339d57eaf5298796b1eaa0e7d6cc2e4b0344bd6a481426ce8ade7f8"
         sheet = b.ci_oracle(self.start, self.finish)
         self.assertEqual(sha256(sheet.encode()).hexdigest(), expected)
         packages, refs, gates = self.data

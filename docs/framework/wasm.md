@@ -53,6 +53,13 @@
 
 回退夹具先断开候选入口，恢复旧 wasm、JS、绑定清单和包锁整套，再以旧实例之外的新实例运行 W1、W3 和受影响模块只读验证。只替换 wasm 但保留候选 JS 必须在调用前失败。启动成功后对未决操作按原键核对，不触发第二次写入。每次记录环境键、输入与证据摘要以及旧部署恢复结果。
 
+### W7 · 同一订单在三套 Worker 产物中运行
+
+1. M1 在 `tests/wasm/consumers/Shop/` 从 worker starter 生成应用。分别记录 Business 目录逐文件摘要、实际 Compile 项、角色及包引用。只允许宿主配置、SDK、入口适配器和平台依赖有差别。先用托管 app、worker 切片运行 [CF16](cloudflare.md)，记录 A 读 o1 长度 3、B 缺失、取消无串扰。托管通过后仍须对每个发布列重放。
+2. M2 按 W1/W2 使用独立项目及锁。N 用 net10.0-netwasm、Release，N+ 仅覆盖全局编译器版本并核对实际命中，W 验证 net12.0-wasi 的正式宿主资产。检查 build/worker 下 shim.mjs、sharpflare-manifest.json、实际模块、匹配的运行支持文件和导入签名。只有 fetch，无 queue、scheduled、tail 或 DO。缺失 wasm、残留上一列脚本、把桌面替身打进生产包、擅自改业务源码四个反例均禁止部署。保留 W 公开包阻塞，即使 N 的清单完整也不替换。
+3. M3 每个可运行列使用独立本地状态目录，在隔离夹具预置 A/orders/o1。由已发布入口发起授权后的查询。检查请求最终值、A/B 真实键、活动句柄数回零和事件释放次序，替换一次绑定槽后旧代不能访问。再为通过创建资格的独立候选运行 [P9](providers.md)，只读版本不发测试写。原生 JavaScript 对照不计入任一 C# 列。
+4. M4 用 W6 判定器核对本地原件、上传候选与远端实物，部署记录只取同一原件。云端在隔离资源重跑只读检查与获准操作，确认响应、直接端口基准、桥调用数、峰值及压缩后总大小。模拟回退到上一完整身份后再读 o1，确认未重发写、未跨目标复用证据。缺远端证据只保留本地结果。
+
 ## 上游行为与实施映射
 
 唯一主参照为 SharpFlare 0.2.1 的 [GenerateSharpFlareWorkerTask](https://github.com/sebastienros/SharpFlare/blob/88b9809fc8d9d5eebc8f53dede2d2a9756c38941/src/SharpFlare.Sdk/Tasks/GenerateSharpFlareWorkerTask.cs) 与 [任务回归套件](https://github.com/sebastienros/SharpFlare/blob/88b9809fc8d9d5eebc8f53dede2d2a9756c38941/tests/SharpFlare.Tests/GenerateSharpFlareWorkerTaskTests.cs)。沿用其两条入口和产物检查，增加实际选中 DLL、异步结算和独立消费者验证。生成成功不能覆盖公开包缺失 WASI 资产的阻塞记录。
@@ -66,5 +73,8 @@
 | 5 | [SqlParameterSerializer.SerializeParameters](https://github.com/sebastienros/SharpFlare/blob/88b9809fc8d9d5eebc8f53dede2d2a9756c38941/src/SharpFlare/Internal/SqlParameterSerializer.cs#L14) | [SerializeParameters_SafeVsUnsafeIntegers_Preserves64BitPrecision](https://github.com/sebastienros/SharpFlare/blob/88b9809fc8d9d5eebc8f53dede2d2a9756c38941/tests/SharpFlare.Tests/SqlParameterSerializerTests.cs#L42) | `tests/wasm/interop/` 从输入编码扩到真实 SQL 投影回读，追加切片和非有限数值。 | W4 精确回读 2^53+1 或在有损路径拒绝，NaN 不发送。 |
 | 6 | [SharpFlareWasiBridge.DurableObjectFetch](https://github.com/sebastienros/SharpFlare/blob/88b9809fc8d9d5eebc8f53dede2d2a9756c38941/src/SharpFlare/Internal/SharpFlareWasiBridge.cs#L215) | [testDurableObjectWorker](https://github.com/sebastienros/SharpFlare/blob/88b9809fc8d9d5eebc8f53dede2d2a9756c38941/tests/run-integration-tests.mjs#L290) | `tests/wasm/worker/` 复用真实宿主入口，增加代号校验、强制重建和中断读取。 | W5 旧句柄零访问，背压时未结算读至多 1，重建后仅读已提交状态。 |
 | 7 | [ExtractWasmExportNames](https://github.com/sebastienros/SharpFlare/blob/88b9809fc8d9d5eebc8f53dede2d2a9756c38941/src/SharpFlare.Sdk/Tasks/GenerateSharpFlareWorkerTask.cs#L414) | [CollectSharpFlareWasmExportsTask_ExtractsOnlyDefinedSharpFlareFunctions](https://github.com/sebastienros/SharpFlare/blob/88b9809fc8d9d5eebc8f53dede2d2a9756c38941/tests/SharpFlare.Tests/GenerateSharpFlareWorkerTaskTests.cs#L327) | `tests/wasm/assets/` 除导出名外核对 import、函数签名和 JS 文件集，按能力键独立判定。 | W6 / F26 缺导入、错参数、错结果和残留旧脚本均阻断，测试写入 0 次。 |
+| 8 | [GenerateSharpFlareWorkerTask.Execute](https://github.com/sebastienros/SharpFlare/blob/88b9809fc8d9d5eebc8f53dede2d2a9756c38941/src/SharpFlare.Sdk/Tasks/GenerateSharpFlareWorkerTask.cs#L41-L75) 和[输出清单](https://github.com/sebastienros/SharpFlare/blob/88b9809fc8d9d5eebc8f53dede2d2a9756c38941/src/SharpFlare.Sdk/Tasks/GenerateSharpFlareWorkerTask.cs#L120-L147) | [Execute_FetchOnly](https://github.com/sebastienros/SharpFlare/blob/88b9809fc8d9d5eebc8f53dede2d2a9756c38941/tests/SharpFlare.Tests/GenerateSharpFlareWorkerTaskTests.cs#L160-L180)、[Execute_MissingWasmFile](https://github.com/sebastienros/SharpFlare/blob/88b9809fc8d9d5eebc8f53dede2d2a9756c38941/tests/SharpFlare.Tests/GenerateSharpFlareWorkerTaskTests.cs#L218-L228) | 编译相同 Business 输入，发布检查实际清单和能力，拒绝用旧 shim 补缺 | W7 仅 fetch，缺模块时部署次数 0，A 查长度 3 且 B 缺失 |
 
 第 1 步固定输入后，2、3、4、5 可并行。第 6 步逐列等待 2–5 相应正例，第 7 步封存每列的通过或拒绝记录。失败列回退至最后已通过的完整工具清单，已停止支持的列保留阻塞状态，不跨列重发写入。
+
+第 8 步先独立验证模板声明和负例，基础端口完成后再运行真实消费切片。原生对照与发布的 Worker 产物单独留证。

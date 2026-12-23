@@ -8,11 +8,15 @@
 - `Contracts.cs`、`AtomicWriter.cs` 定义冻结写集。REL01 测试原请求、响应、Effect 提交后篡改，回读不变。两次 Put 同键、17 个意图、超限字节、空租户、版本递增越界和回调抛错均零提交。`src/Kx.Analyzers/Features/Reliability/` 及配套测试覆盖 async void、捕获 writer 到字段、嵌套 Commit 的 001..003 诊断。
 - `OperationStoreTests.cs` 用独立内存模型先给 REL02，100 个并发同租户同键同请求仅 1 个 Committed，99 个 Duplicate，回调次数允许 1..100，业务行版本只增一次；换正文 Conflict，换授权租户或消费者名独立提交。并发取消后不得泄漏写者。
 
+- REL17 在 `Features/Messaging/CommittedListenerTests.cs` 单独编译 Inventory，核对三个独立消费名、两个 External 目标、一个 stock 输入。加 AfterCommitTo 后新增一个 Frame 目标。重复 consumer、错误 writer、异步方法各编译一次，分别 KXMESSAGING001、002、002。Sqlite 版本仅在显式引用叶包时成立。普通 Inbox 条件为 false 后重投，操作记录 1、业务写入 0、谓词 1、Ack 2。
+
 ## M2 主实现
 
 - `AtomicStore.cs` 用模型完成操作表、写集、守卫与强读核对。叶包 `SqliteJournal.cs`、`SchemaV1.cs`、`GuardedBatch.cs` 同时按 M1 接口准备，待 SQ-TX 后在 M3 实库复跑。REL03 调用 stage 后、提交时、提交后解码、外层 DO 输出门失败四点中断。核对业务行、操作表、意图、触发器计数和 guard 清空。未知结果不得自动发布或重做业务。
 - `OutboxRelay.cs`、`InboxHandler.cs` 使用手动时钟。REL04 第 1..8 次 NotSubmitted 可重试按 1、2、4、8、16、32、64 秒延期后 Dead，永久失败直接 Dead。REL05 两个 Pump 对同一行抢占，恰好一个获得；30 秒到期后新租约落库，旧租约回调必须 0 行更新。REL06 非幂等接收端发送后断线转 NeedsReview，ResolveAsync 错误 fence 和 Unknown 证明均拒绝。以同名键在另一个租户预置 Done。ReadReviewFenceAsync 只向有权限的原租户核对者返回当前版本，未授权零查库，无关租户读 null。两名核对者持同一 fence，依次交换获胜顺序，首笔证明 Accepted 后确认丢失，第二笔 ResolveAsync 报 reliability.stale。重启 LookupAsync 回读首笔回复，ReadReviewFenceAsync 返回 null，kx_resolution 只有一行，外部派送计数不变。撤销写许可后即使持正确版本也禁止提交。
 - REL07 收到 A 成功、B 故障、C 重复 A，期望 Ack、Retry、Ack 且仅一次 A 的业务提交。发送成功后本进程退出，接收方重投时验证 Inbox。未知结果先核对操作表，不依赖进程内去重。
+
+- REL18 在 `CommittedEventsTests.cs` 按 bin.7 生成两个不同键，核实 `3_evt5_bin.713_events.ledger` 的完整帧 Id。操作查重后推进时钟，再次 Open(7) 返回原响应，库存 1、意图 2。变更请求字节返回 Conflict，新增意图 0。把第二个订阅写入做成超限，库存、意图和操作全为 0。只通过普通 PublishAsync 的对照意图数为 0。
 
 ## M3 集成故障与已做的存储差分
 
@@ -48,9 +52,67 @@ REL10 往返 SQL NULL、空 BLOB、单字节 00、00ff、文本 '00ff' 以及 2^
 - REL12 在 `OutboxRelayTests.cs` 把可复用目标设 t=100、去重 61000ms。第一次 Unknown，1100 再领，第二次明确永久 NotSubmitted，期望 NeedsReview 而非 Dead，人工提交只覆盖第二次的证明无效。改窗口为 31000ms 时下一租约正好抵达 31100，首轮即停止自动重发。取消、超长回复 32769、Accepted 附错误、Leased 到期各单独走一次，检查无证据不会直接变为成功或明确未发。
 - REL13 在 `RelayLookupTests.cs` 验证三种未决码、Done 的 null 与空回复、死亡记录的最终码。把租约截止设 30100，30100 与 30101 的旧持有者回写皆零行。另让第一行取得租约后在发出前过期，PumpAsync 返回 1，物理发送 0 次。32 个旧版键预检拒绝后全部仅顺延 30000，下一轮立即领到第 33 行，前 32 行 attempt、fence 与首次有效期均不变。给长期 Inbox 目标传 long.MaxValue，持久截止为 253402300799999。模拟重启后撤销去重能力，历史 Unknown 不再派发。对照 Analyzer 协议元数据与 REL01。
 
+- REL19 用 jobs 持久切片和 worker 的队列入口对照本地订阅和 Frame 外发。一项完成，另一项收到提交后断线，核对原帧、同键 Inbox 和独立完成状态。撤销准入后本轮领取与业务调用均为 0，恢复授权才续派。保留旧绑定重启，缺旧处理器不得把意图转 Done。给从未部署过 Inbox 的目标注入 Unknown，应停在 NeedsReview。
+- REL20 在应用消费项目将同一命令分别经 ISqliteAtomicWriter 和 Data 的 IWriteSet 桥运行。用同一时间与隔离数据库对比四个 Effect 字段、响应、操作键和业务版本。业务 CAS 为零时两条路径均无孤立意图。负控把发布改为第二事务并在中间中断，校验必须发现业务已提交而事件数为 0。另在同一写集用只读父行 EXISTS 限制子项 INSERT SELECT、UPDATE 和 DELETE，三个动作独立建库。父行同租户可见时各直接影响一行，缺失、软删或只存在于另一租户时影响零行，整组业务、意图与本次操作记录均不提交。跨库、多个写目标或不明副作用在派发前拒绝，负控拆成父预读后裸写须检出。此用例不使两个运行包彼此引用。
+
+### REL21 · 本机进程退出与双订阅重放
+
+2026-12-23 实测 Python 3.15.3 和 SQLite 3.55.0，本地文件使用 WAL、synchronous=FULL。计数按订单、意图、Inbox、实际业务写入、Done 排列。生产事务提交前退出为 `0/0/0/0/0`，重做并在提交后退出为 `1/2/0/0/0`，stock 接收事务提交后、标 Done 前退出为 `1/2/1/1/0`。重开处理全部未完成项得到 `1/2/2/2/2`，取消收件去重的负控得到 `1/2/0/3/2`。两个目标均显示完成时仍可能多执行一次。该实验只验证进程退出时 SQLite 事务和去重效果，未模拟断电、网络、租约、D1、DO 或 Kx 运行时。
+
+在空临时目录把下列内容保存为 proof.py 后执行 `python3 proof.py`。子进程退出码 23 是故障注入。重跑另用空目录。
+
+```python
+import sqlite3, sys, os, subprocess
+P=sys.argv[3] if len(sys.argv)>1 else None
+def open_db():
+    c=sqlite3.connect(P,isolation_level=None)
+    c.execute('PRAGMA synchronous=FULL')
+    return c
+def cut(label):
+    if len(sys.argv)>1 and sys.argv[1]==label: os._exit(23)
+def produce(c):
+    c.execute('BEGIN IMMEDIATE')
+    c.execute("INSERT INTO orders VALUES (7)")
+    c.execute("INSERT INTO effects VALUES ('stock',0),('mail',0)")
+    cut('before')
+    c.execute('COMMIT')
+    cut('after')
+def consume(c,k,guard):
+    c.execute('BEGIN IMMEDIATE')
+    if not guard or c.execute("INSERT OR IGNORE INTO inbox VALUES (?)",(k,)).rowcount:
+        c.execute("INSERT INTO writes VALUES (?)",(k,))
+    c.execute('COMMIT')
+    cut('delivered')
+    c.execute('UPDATE effects SET done=1 WHERE k=?',(k,))
+if len(sys.argv)>1:
+    c=open_db()
+    if sys.argv[1]=='delivered': consume(c,'stock',int(sys.argv[2]))
+    else: produce(c)
+    sys.exit(2)
+print(sys.version.split()[0], sqlite3.sqlite_version)
+for guard in (1,0):
+    P=f'proof-{guard}.db'
+    assert not os.path.exists(P)
+    c=open_db()
+    c.executescript('PRAGMA journal_mode=WAL; CREATE TABLE orders(id INTEGER PRIMARY KEY); CREATE TABLE effects(k TEXT PRIMARY KEY,done INT); CREATE TABLE inbox(k TEXT PRIMARY KEY); CREATE TABLE writes(k TEXT);')
+    c.close()
+    for mode in ('before','after','delivered'):
+        assert subprocess.run([sys.executable,__file__,mode,str(guard),P]).returncode==23
+        c=open_db()
+        def counts(): return tuple(c.execute('SELECT count(*) FROM '+t).fetchone()[0] for t in ('orders','effects','inbox','writes','effects WHERE done=1'))
+        print(guard,mode,counts())
+        if mode=='delivered':
+            for k, in c.execute('SELECT k FROM effects WHERE done=0 ORDER BY k').fetchall(): consume(c,k,guard)
+            print(guard,'replayed',counts())
+            assert counts()==(1,2,2*guard,3-guard,2)
+        c.close()
+```
+
 ## M4 发布验收
 
 独立安装两个包，最小可靠包不引入 SQL。NativeAOT、NetWasm 和 .NET 12 WASI 分轨重放主包模型与对应已验证宿主。以 1/8/16 个变更及 1%/50% 重复率对比直接手写事务，记录每次 batch 数、持有的缓冲字节、失败回收、每秒有效提交和 p99。每次 Commit 写入最多一批，零误投与零过期写入为硬门槛。
+
+- 将 REL17 的队列入口纳入 `dotnet kx test-slice worker`，REL18–REL21 的持久行为纳入 `dotnet kx test-slice jobs`。REL21 的精简模型单列，产品测试须在真实 Journal 上复放相同三个中断点。交付各目标状态、核对次数、操作及业务行计数，禁止仅以全批 Done 判定。
 
 ## 文档校验
 
@@ -75,5 +137,6 @@ REL10 往返 SQL NULL、空 BLOB、单字节 00、00ff、文本 '00ff' 以及 2^
 | 5 | [DefaultEventPublicationRegistry.java · markFailedOrAbandoned](https://github.com/spring-projects/spring-modulith/blob/9115f1d89ff292f97c2d5db7f771d3611af9834b/spring-modulith-events/spring-modulith-events-core/src/main/java/org/springframework/modulith/events/core/DefaultEventPublicationRegistry.java#L459) | [DefaultEventPublicationRegistryUnitTests.java · marksPublicationAsAbandonedWhenAbandonPolicyApplies](https://github.com/spring-projects/spring-modulith/blob/9115f1d89ff292f97c2d5db7f771d3611af9834b/spring-modulith-events/spring-modulith-events-core/src/test/java/org/springframework/modulith/events/core/DefaultEventPublicationRegistryUnitTests.java#L142) | `OutboxRelay.cs` 按明确未提交和未知效果分流，后者禁止无幂等重投，ResolveAsync 要求当前栅栏。 | REL04 第 8 次明确失败进入 Dead，REL06 未确认进入 NeedsReview。 |
 | 6 | [JdbcEventPublicationRepositoryV2.java · markCompleted](https://github.com/spring-projects/spring-modulith/blob/9115f1d89ff292f97c2d5db7f771d3611af9834b/spring-modulith-events/spring-modulith-events-jdbc/src/main/java/org/springframework/modulith/events/jdbc/JdbcEventPublicationRepositoryV2.java#L320) | [JdbcEventPublicationRepositoryV2IntegrationTests.java · doesNotResubmitCompletedPublication](https://github.com/spring-projects/spring-modulith/blob/9115f1d89ff292f97c2d5db7f771d3611af9834b/spring-modulith-events/spring-modulith-events-jdbc/src/test/java/org/springframework/modulith/events/jdbc/JdbcEventPublicationRepositoryV2IntegrationTests.java#L665) | `InboxHandler.cs` 独立提交消费效果与去重结果，成功后才 Ack。 | REL07 顺序为 Ack、Retry、Ack，REL09 与 F17 重启两次仍只消费一次。 |
 | 7 | [JdbcEventPublicationRepositoryV2.java · findIncompletePublications](https://github.com/spring-projects/spring-modulith/blob/9115f1d89ff292f97c2d5db7f771d3611af9834b/spring-modulith-events/spring-modulith-events-jdbc/src/main/java/org/springframework/modulith/events/jdbc/JdbcEventPublicationRepositoryV2.java#L474) | [JdbcEventPublicationRepositoryV2IntegrationTests.java · shouldSilentlyIgnoreNotSerializableEvents](https://github.com/spring-projects/spring-modulith/blob/9115f1d89ff292f97c2d5db7f771d3611af9834b/spring-modulith-events/spring-modulith-events-jdbc/src/test/java/org/springframework/modulith/events/jdbc/JdbcEventPublicationRepositoryV2IntegrationTests.java#L233) | `SchemaV1.cs` 保留原始 BLOB，明确拒绝损坏状态，不沿用跳过无法反序列化对象的行为。 | REL10 空 BLOB 与 NULL 可区分，REL11 升级中断后未决行零自动重发。 |
+| 8 | [DefaultEventPublicationRegistry.java · store](https://github.com/spring-projects/spring-modulith/blob/9115f1d89ff292f97c2d5db7f771d3611af9834b/spring-modulith-events/spring-modulith-events-core/src/main/java/org/springframework/modulith/events/core/DefaultEventPublicationRegistry.java#L102) | [DefaultEventPublicationRegistryUnitTests.java · usesCustomClockIfConfigured](https://github.com/spring-projects/spring-modulith/blob/9115f1d89ff292f97c2d5db7f771d3611af9834b/spring-modulith-events/spring-modulith-events-core/src/test/java/org/springframework/modulith/events/core/DefaultEventPublicationRegistryUnitTests.java#L56) | Prepare 一次读取时钟，每个目标独立编码和持久化。 | REL18 两个意图同一时刻、不同键，重投时不改时间。 |
 
 并行顺序为 1 先行，2 和 4 可凭同一记录模型并行，3 接 2，5 接 4，6 和 7 在两条路径汇合后独立验证。回退时停止新租约与迁移，强读操作表、意图表和 schema 版本；仅切回能完整读取现有行的构建。无法证明外部结果时保留待核对状态。

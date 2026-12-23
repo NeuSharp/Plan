@@ -21,8 +21,39 @@ class Schedule(unittest.TestCase):
         while future := s.ready(self.start, self.finish, done)["can_finish"]:
             done.update(future)
         self.assertEqual(done, set(self.finish))
-        self.assertEqual(len(done), 176)
+        self.assertEqual(len(done), 195)
         self.assertFalse({"security.M4", "F01", "sqlite.M4"} & self.finish["core.M4"])
+
+    def test_consumer_routes_cannot_be_lost_or_mixed(self):
+        gates = fw.read_catalog()[2]
+        spec = fw.acceptance(gates, fw.MODULES)
+        routes = fw.experience(gates, spec)
+        self.assertEqual(routes["repositories"]["case"], "RP04")
+        self.assertEqual(routes["repositories"]["starter"], "data")
+        rows = list(routes.values())
+        for mutation in ({"slice": "app"}, {"starter": "ai", "slice": "ai"}, {"case": "RP04"}, {"entry": ""},
+                         {"assertion": routes["http"]["override"]}):
+            changed = [{**r, **mutation} if r["module"] == "http" else r for r in rows]
+            with patch.object(fw, "table", return_value=changed), self.assertRaises(ValueError):
+                fw.experience(gates, spec)
+        with patch.object(fw, "table", return_value=rows[:-1]), self.assertRaises(ValueError):
+            fw.experience(gates, spec)
+
+    def test_application_dependencies_and_independent_proofs(self):
+        self.assertIn("analyzers.M2", self.finish["data.M2"])
+        self.assertIn("boot.M2", self.finish["data.M4"])
+        self.assertTrue({"SQ-GEN", "generators.M2", "data.M2"} <= self.finish["repositories.M2"])
+        affected = set(s.invalidated(self.finish, {"SQ-TX"}))
+        self.assertTrue({"data.M3", "E11", "E12"} <= affected)
+        self.assertNotIn("core.M4", affected)
+        gates = fw.read_catalog()[2]
+        packets = s.scenario_packets(gates, fw.acceptance(gates, fw.MODULES))
+        for key in ("E10", "E11", "E13"):
+            self.assertIn("F29@R", packets[key]["runs"]["N"])
+        for key in ("E11", "E12"):
+            proofs = packets[key]["runs"]["W"]
+            self.assertTrue({"F09@M", "F17@M", "F30@C"} <= set(proofs))
+            self.assertEqual(s.missing_proofs(packets[key], "W", set(proofs) - {"F09@M"}), ["F09@M"])
 
     def test_ready_is_not_accepted(self):
         done = {"sqlite.M1"}
@@ -40,7 +71,7 @@ class Schedule(unittest.TestCase):
     def test_every_gate_has_a_runnable_assignment(self):
         gates = fw.read_catalog()[2]
         entries = fw.acceptance(gates, fw.MODULES)
-        self.assertEqual(len(entries), 28)
+        self.assertEqual(len(entries), 31)
         packet = s.gate_packet("F24", gates, self.start, self.finish)
         self.assertIn("HA-10", packet["cases"])
         self.assertEqual(packet["path"], "tests/framework/F24/ResumeConfirmedTests.cs")

@@ -1,0 +1,32 @@
+module	starter	slice	case	entry	override	assertion
+core	minimal	app	C13	给两个订单请求的 OpenScope 传入同一个资源槽和不同门面	改用同名新槽或省略请求输入	同域两次读到原门面，跨域不共享，未注入时报 core.input_missing
+aop	minimal	app	A15	接入 IFind 代理及 Positive 步骤查询订单 42	手写等价管道并依次改用编号 0 和预取消令牌	两条路径都返回 42，非法编号报 orders.invalid_id，取消保留原令牌，后两次目标调用均为 0
+configuration	minimal	app	CFG10	在 Shop 声明 UseSettings 并从 App.Settings 读取 Limit	显式用同键 IConfigSource 覆盖分层输入	读到 6，旧工厂构造 0 次，同一作用域只捕获一次快照
+validation	minimal	app	VAL09	为 ISubmit 登记 SubmitInput 和两个外部检查器	倒序登记 check.20 与 check.10，再让 10 拒绝	合法顺序为本地、10、20、目标，10 拒绝后 20 和目标均执行 0 次
+security	minimal	app	SEC10	显式接入 IDocuments.Read 并以 u/A 读取资源 r	将两项许可中的一项改为 Abstain	双许可只调用目标一次，任一弃权均不开域且不调用目标
+cache	minimal	app	CA11	接入 Prices 声明和缓存编解码器，经 App.Prices 重复读取价格	用同键 ICache 替代默认实现并切换租户	默认缓存构造 0 次，同租户命中只解码，换租户多一次目标调用
+generators	minimal	app	G14	在 App 声明指向同一服务的两个导出并构建	交换默认与显式声明的顺序，再删除显式项	两个导出复用同一槽，重排生成字节不变，删除后恢复默认项
+analyzers	minimal	app	N13	编译订单请求完成后释放 KxScope 的入口	先丢弃 DisposeAsync 返回值，再改成 await CloseAsync	首次唯一 KXANA006 且 NoWarn 无效，修复后该诊断为 0
+sqlite	data	data	S7	从订单迁移生成快照，先编译 Shop.Schema，再经仓库写入 A/o1	事务内更新至 paid 版本 2 后抛错，换独立 DAO 重开	重开仍读 new 版本 1，去掉抛错的负例能检出错误提交
+cloudflare	worker	worker	CF16	显式绑定 receipts 只读槽，经 App.Receipts 查询两个事件的 o1	让两事件使用独立 Runtime 端口，再将 OBJECTS 换为 KV	租户 A 读到长度 3，B 缺失，错误类型在实际派发前拒绝
+providers	worker	worker	P9	接入 ObjectClient.CreateBytesAsync 对 orders/o1 条件创建	用不同值竞争同一键，另模拟提交后丢回执	竞争只得一次 Committed 和一次 PreconditionFailed，丢回执返回 Unknown 且不重发
+http	web	web	H-Orders	登记 OrdersController 并查询 GET /orders/7 的 term	替换业务存储，追加第二个同名查询参数	合法输入绑定编号 7 和月+ x，重复 term 返回 400
+rpc	web	web	R-Orders	接入 IOrderService 生成代理，通过 HTTP 查单及提交订单	注入计数 channel，再将查询响应改为 200 空体	正常查询 200、提交 204，各开域一次，空体不得返回默认对象且释放一次
+signalr	web	web	H17	显式装配 OrdersHub，握手后带调用编号发送 orders.submit	用空白 Note 或数字 Id 替换合法订单字段	合法调用只回一次无结果 Completion，两种非法调用均不构造控制器
+streaming	web	web	S-Orders	用 StreamPump.Events 投影订单序列并经 HTTP 订阅	替换为可计数仓库并挂住首写，第二次读取时断开	首写等待时只拉一次，断开后无第三次读取，源与作用域各释放一次
+messaging	worker	worker	MSG18	登记 Counted 和 Stock，经 App.Counts 完成收发并发布本地事件	仅替换外层宿主、时钟与 ID，省去 Stock 显式导出	接收域和订阅域各构造并释放一次，登记与执行记录均无消息正文
+reliability	worker	worker	REL18	用 Inventory 替换 Stock 并接入两项提交后订阅，调用 Open(7, context)	推进时钟后同键重放，再改请求字节	重复操作返回原响应，库存为 1、意图为 2，异载荷 Conflict 且无新增意图
+resilience	minimal	app	RS14	声明 IPricesClient 具名策略，注入可控时钟和抖动源	覆盖 Options 为两次尝试，首轮未提交、次轮确认	返回 7，两次计时各 300ms，只等待一次 10ms
+execution	jobs	jobs	EX27	显式加入 Health 和 Load，经 JobTable 安装后由 App.Jobs 启动批次	只换事件资源，关闭宿主后重开同库重复启动	101 项按三页和一次 finish 推进，重复启动不新增行
+integration	worker	worker	IN20	显式接入 Supply 路由，依次提交货架号 0、7、255	替换 IConnector，再移除一项未命中目的地	0 被过滤，7 发往 shelf，100 发往 bulk，缺目的地时拒绝就绪
+diagnostics	minimal	app	DG-08	在 App 导出 Telemetry，给业务调用装配观测会话	先不配 exporter，再仅配 exporter 和无键 ID 源	禁用时不取 ID，缺 span 专用源时报 diagnostics.missing_ids，业务和导出均为 0 次
+usage	minimal	app	US-09	接入 UsageClient，以 orders 别名记录两段共 18 个事件并核对账单	重放全部事件，再以普通写入身份读取管理员报价	重放返回 18 个 Duplicate，管理员读到估算 30、开票 35、差额 5，普通写入者被拒绝
+ai	ai	ai	AI-16	经 App.SalesChat 的 AsAsync<Quote> 读取购物车小计	脚本模型将整数 Total 改为字符串或增加 Price	合法小计为 6 且解码一次，非法回复报 ai.protocol 且业务解码 0 次
+harness	ai	ai	HA-15	调用 App.CartAssistant 的 AskAsync 查询两件各三分的总价	换作用域后以旧修订 0 再问一次	首答为 6、修订为 1，模型两次、工具及追加各一次，旧修订冲突且调用数不增加
+testing	ai	ai	T10	交替运行 ai、app、ai 切片，经项目引用访问内部 App 并复核生产构建	撤去 KxSlice 后编译同一测试调用	切片可访问，生产无测试友元，未授权访问报 CS0122
+wasm	worker	worker	W7	以相同订单业务源码分别构建 N、N+、W 的 Worker 候选	删除模块或混入上一列脚本，分列复测已发布入口	错误产物拒绝部署，可运行列独立验证 A 读 3、B 缺失，缺证列仍未验证
+ci	minimal	app	DX01	在文档检查中核对各模块的模板、切片和业务用例	在内存副本删除一行或将 app 配给 web 模板	缺模块或模板与切片不匹配均被拒绝，恢复完整清单后通过
+serialization	web	web	J-Orders	在订单入口显式使用 OrderDraft.JsonCodec 读写金额和长整型编号	移除标记比较字节，再传入数字 Id 或转义重名键	两种声明的正文相同，非法输入不进入业务方法
+boot	minimal	app	BT03	启动 Shop 并检查 StandardStarter 的时钟选择	以无键 LocalClock 覆盖后删除，再引入第二个有效默认项	覆盖时默认构造 0 次，删除后恢复默认，两个有效默认项报 KXBOOT003
+data	data	data	DA06	显式绑定可靠提交端口，经 IDataWork.CommitAsync 保存订单写集	同键同请求提交两次，再模拟提交回执断线	先 Committed 后 Duplicate，失联时 Unknown，核对取回原响应且不重复执行
+repositories	data	data	RP04	用订单仓库的 Top3、Count 和 Exists 查询租户 A 的订单	在独立计数夹具去掉业务谓词外层括号	正常只见 o1、o2、o3 且总数 3，负例总数 5，检出软删和租户边界失效

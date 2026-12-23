@@ -34,9 +34,18 @@ RS13 在 `AdmissionTests.cs` 单测在线替换。旧实例 Concurrency=PerTenan
 - RS10 在 `RetryLoopTests.cs` 使用 t=0、TotalMs=3000、StableKey=k，证明截止为 3000 则回调 0 次，改 3001 后第一次 Unknown、下一次 NotSubmitted 且不再重试，最终仍 Unknown。改第二次为已确认成功，返回原值并只记一次成功。将证明在退避期撤销，第二次调用计数 0。四参构造器即使提供 k 也必须拒绝 ProviderKey。
 - RS11 `AdmissionTests.cs` 让释放槽、排队 100ms 和总限 100ms 同刻发生，等待者回调 0 次、NotSubmitted、timeout，仍在运行者释放后 Active=Waiting=0。同刻父取消改为抛父令牌。RS12 `BreakerTests.cs` 用 RS04 的迟到成功验证 Sampled=Failed=1，接着及时永久拒绝计数不变。抖动返回 exclusiveUpperBound、非法观察值、成功携重试头分别断言拒绝及无第二次发送。
 
+### RS14 具名策略与代理切片
+
+从 [Boot](boot.md) 的 minimal 工程开始，将本切片放入 `tests/app/Program.cs`。按需加入领域包与受控替身，使用 `dotnet kx build`、`dotnet kx explain --format json`、`dotnet kx test-slice app` 检查实际注册、覆盖和运行结果。仅切片构建启用测试替身，单独验证生产构建不含替身。
+
+1. M1 在 `src/Kx.Resilience/Attributes.cs` 固定方法签名。空项目实现 Design 的 IPricesClient，注入可控 timer、clock、jitter。`tests/Kx.Generators.Tests/Features/Boot/ResilienceTests.cs` 去掉 UseService 或 KxReplaySafe、换 ProviderKey、直接返回 Task<int>、增加第二层策略均报 KXBOOT005，缺 timer 报 KXDI001。
+2. M2 由 `src/Kx.Generators/Features/Boot/Resilience.cs` 注册具名管道，`Features/Aop/` 生成异步步骤。先去掉 Options 工厂，连续瞬态失败应调用 3 次；恢复默认根工厂后仅 2 次，固定 jitter=10，首轮 NotSubmitted、第二轮 Confirmed 返回 7，记录两次 Arm 各 300ms、一次等待 10ms、一个成功样本。切为 prod 根显式配置 1 次，不得继续读 default 工厂。
+3. M3 在 `Composition/PricingTests.cs` 验证同 host 两个 scope 使用同一窗口，独立 host 全零。把窗口和下限设 1，失败打开后下一调用直接抛 resilience.open，不能变成 aop.missing_next。到期只准一次探针，成功关闭。Never 配置两次时启动失败，改为 1 后 Unknown 只发一次。退避取消、在线替换、重建按 RS03、RS13 重放。对比手写 RunAsync 与代理的短路表现。
+4. M4 为下述矩阵增加 RS14 的逐尝试预算、实际目标调用数和策略归属。另跑 [五次调用](validation.md#五个模块的本地对照实验)，两次加载共三次尝试。该对照未运行真实退避或计时器。
+
 ## M4 发布验收
 
-归档 RS01–13 的时序、计数和错误证据。从实际 NuGet 分别消费单次、全策略两个程序，对比直调完成值、同步抛错、异步完成、退避取消与 8 个并发请求，NativeAOT、NetWasm、.NET 12 WASI 分轨记录 p50/p99、每次所分配对象与 CPU、排队峰值、压缩尺寸。10000 次拒绝后无遗留等待者、没有后台任务、无超预算新尝试，运行时依赖中不允许 Polly、ASP.NET Core 或宿主 SDK。
+归档 RS01–14 的时序、计数和错误证据。从实际 NuGet 分别消费单次、全策略两个程序，对比直调完成值、同步抛错、异步完成、退避取消与 8 个并发请求，NativeAOT、NetWasm、.NET 12 WASI 分轨记录 p50/p99、每次所分配对象与 CPU、排队峰值、压缩尺寸。10000 次拒绝后无遗留等待者、没有后台任务、无超预算新尝试，运行时依赖中不允许 Polly、ASP.NET Core 或宿主 SDK。
 
 ## 文档校验
 
@@ -44,7 +53,9 @@ RS13 在 `AdmissionTests.cs` 单测在线替换。旧实例 Concurrency=PerTenan
 
 ## 上游行为与实施映射
 
-唯一主参照为 Polly 8.9.1 与 main 提交 `2f2627dd1dc7e28d3112aef375ad55f4152c45fb` 的 [RetryResilienceStrategy.cs · ExecuteCore](https://github.com/App-vNext/Polly/blob/2f2627dd1dc7e28d3112aef375ad55f4152c45fb/src/Polly.Core/Retry/RetryResilienceStrategy.cs#L46) 和 [RetryResilienceStrategyTests.cs · ExecuteAsync_CanceledDuringDelay_EnsureNotExecutedAgain](https://github.com/App-vNext/Polly/blob/2f2627dd1dc7e28d3112aef375ad55f4152c45fb/test/Polly.Core.Tests/Retry/RetryResilienceStrategyTests.cs#L142)。采用执行前分类、延迟取消与结果处理顺序。Kx 在调用前明确重放安全性与父预算，在同一实例内计算窗口，避免隐式后台调度。以下阈值、租户和未知写入判定由本模块补充。
+运行时主参照为 Polly 8.9.1 与 main 提交 `2f2627dd1dc7e28d3112aef375ad55f4152c45fb` 的 [RetryResilienceStrategy.cs · ExecuteCore](https://github.com/App-vNext/Polly/blob/2f2627dd1dc7e28d3112aef375ad55f4152c45fb/src/Polly.Core/Retry/RetryResilienceStrategy.cs#L46) 和 [RetryResilienceStrategyTests.cs · ExecuteAsync_CanceledDuringDelay_EnsureNotExecutedAgain](https://github.com/App-vNext/Polly/blob/2f2627dd1dc7e28d3112aef375ad55f4152c45fb/test/Polly.Core.Tests/Retry/RetryResilienceStrategyTests.cs#L142)。采用执行前分类、延迟取消与结果处理顺序。Kx 在调用前明确重放安全性与父预算，在同一实例内计算窗口，避免隐式后台调度。以下阈值、租户和未知写入判定由本模块补充。
+
+方法与装配入口另核对[Resilience4j 的 Spring 配置](https://resilience4j.readme.io/docs/getting-started-3)，对应 RS14。
 
 | 顺序 | 上游源码 | 上游测试 | Kx 落点与差异 | 验收 |
 | --- | --- | --- | --- | --- |
@@ -55,5 +66,6 @@ RS13 在 `AdmissionTests.cs` 单测在线替换。旧实例 Concurrency=PerTenan
 | 5 | [CircuitStateController.cs · OnActionPreExecuteAsync](https://github.com/App-vNext/Polly/blob/2f2627dd1dc7e28d3112aef375ad55f4152c45fb/src/Polly.Core/CircuitBreaker/Controller/CircuitStateController.cs#L128) | [CircuitStateControllerTests.cs · Flow_Closed_HalfOpen_Open_HalfOpen_Closed](https://github.com/App-vNext/Polly/blob/2f2627dd1dc7e28d3112aef375ad55f4152c45fb/test/Polly.Core.Tests/CircuitBreaker/Controller/CircuitStateControllerTests.cs#L630) | `Breaker.cs` 采用惰性半开与单探针，按逻辑调用计样本，切换代数屏蔽迟到结果。 | RS05 达 50% 后打开，第 30000ms 只放一人，成功清零。 |
 | 6 | [RateLimiterResilienceStrategy.cs · ExecuteCore](https://github.com/App-vNext/Polly/blob/2f2627dd1dc7e28d3112aef375ad55f4152c45fb/src/Polly.RateLimiting/RateLimiterResilienceStrategy.cs#L41) | [RateLimiterResilienceStrategyTests.cs · Execute_LeaseRejected](https://github.com/App-vNext/Polly/blob/2f2627dd1dc7e28d3112aef375ad55f4152c45fb/test/Polly.RateLimiting.Tests/RateLimiterResilienceStrategyTests.cs#L42) | `Admission.cs` 将外部限流租约改写为有界租户 FIFO 和轮转准入，所有结束方式归还同一槽。 | RS06 B1 先于 A3，Active、Waiting 与定时器注册全部归零。 |
 | 7 | [CircuitStateController.cs · Dispose](https://github.com/App-vNext/Polly/blob/2f2627dd1dc7e28d3112aef375ad55f4152c45fb/src/Polly.Core/CircuitBreaker/Controller/CircuitStateController.cs#L253) | [CircuitStateControllerTests.cs · Disposed_EnsureThrows](https://github.com/App-vNext/Polly/blob/2f2627dd1dc7e28d3112aef375ad55f4152c45fb/test/Polly.Core.Tests/CircuitBreaker/Controller/CircuitStateControllerTests.cs#L164) | `ResiliencePipeline.StopAccepting` 摘除等待项，Inspect 只暴露进程内快照，重启时清空实例态，外部写入仍需独立核对。 | RS08 另一实例不变，RS09 新实例计数全零，RS13 / F18 在线切换保留在途，未知非幂等调用不重发。 |
+| 8 | [RetryAspect.retryAroundAdvice](https://github.com/resilience4j/resilience4j/blob/f1c3be8e79d09c70d457b2f89c3f89d03f1b5720/resilience4j-spring6/src/main/java/io/github/resilience4j/spring6/retry/configure/RetryAspect.java#L104-L119) | [RetryConfigurationSpringTest.testAllCircuitBreakerConfigurationBeansOverridden](https://github.com/resilience4j/resilience4j/blob/f1c3be8e79d09c70d457b2f89c3f89d03f1b5720/resilience4j-spring6/src/test/java/io/github/resilience4j/spring6/retry/configure/RetryConfigurationSpringTest.java#L52-L88) | 具名策略取自闭合装配图，方法只接一个重试所有者，用户 Options 覆盖默认。 | RS14 默认最多三次，显式两次，开路后零次。 |
 
 第 1 步冻结计数口径，第 2/4/5/6 步并行。第 3 步在 2 与 4 完成后联合验证，再汇合至 7。回退先停止新请求进入旧实例，等在途回调真正结束后释放资源；恢复旧配置也必须保持已知不安全写入只调用一次，旧等待队列不恢复。

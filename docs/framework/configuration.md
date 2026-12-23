@@ -53,13 +53,24 @@ CFG04 另设 deadline=100。固定时钟 99 时发布成功，移到 100 再刷�
 
 CFG08 另从活动版本 7 同时准备 8 与 9，在控制面临界区外挂起 8。先切 9，再恢复 8，断言 8 为 stale、成功切流仅 1 次。7 的在途请求只借旧环境，新请求只借 9。10 切换前故障仍用 9，修复后以 10 发布反向映射内容。再模拟条件替换成功但回执丢失，下一发布须先读回活动版本，禁止重复切流。
 
+### CFG10 分环境启动和强类型注入
+
+从 [Boot](boot.md) 的 minimal 工程开始，将本切片放入 `tests/app/Program.cs`。按需加入领域包与受控替身，使用 `dotnet kx build`、`dotnet kx explain --format json`、`dotnet kx test-slice app` 检查实际注册、覆盖和运行结果。仅切片构建启用测试替身，单独验证生产构建不含替身。
+
+1. M1 在 `src/Kx.Configuration/ConfigProfiles.cs`、`Attributes.cs` 固定 Select、UseSettings。用 Design 的 Shop 在空 SDK 工程只写根、类型、时钟和输入工厂。删除工厂时 default 得 Revision=1、Limit=2。对非法 profile、重复项、构造后改输入数组分别断言 ArgumentException、ArgumentException、值不变。
+2. M2 在 `src/Kx.Generators/Features/Boot/Settings.cs` 展开依赖、预热和 Scoped 槽。用 `tests/Kx.Generators.Tests/Features/Boot/SettingsTests.cs` 在两个独立构建中分别编译 default/prod 根，断言 2/3，同键环境覆盖后均为 5。另加同键 IConfigSource 返回 6，旧工厂构造数 0。误拼 prdo 在 Select 报 configuration.input，缺源非默认根、两个源、前缀重复分别 KXDI001、KXDI002、KXBOOT006；破坏 Binder 时不发射消费它的根。
+3. M3 在独立消费者 `Composition/ShopStartupTests.cs` 接入计数源。在同一 scope 分别用 Settings、SettingsSlot 和构造注入读取，引用相等，Capture 一次。版本 7→8 后另一 scope 得 8。9 的格式错误与越界校验分别为 configuration.format 与 invalid，保留 8，10 修正后新读者才切换。冷启动直接给坏值，业务构造与对外开放各 0。再以手装 Store 重放，确保无 Boot、Validation 时仍可独立消费。
+4. M4 在下述目标矩阵附 CFG10 的生成代码差异、快照引用关系和有效注册来源，不归档值。额外运行 [策略消费实验](validation.md#五个模块的本地对照实验) 的分层输入对照。该实验只模拟选层和失败前不赋值。
+
 ## M4 独立消费与放行
 
-在 Plan 运行 `python3 eng/ci/schedule.py --module configuration` 查阅任务和依赖。以下均为将来的验收要求。以手写/生成的相同消费者运行普通 .NET、NativeAOT、NetWasm 与独立 .NET 12 WASI 探针，按目标报告。1/64/256 个字段对比绑定分配、Capture p95、生成增量时间和压缩体积。热读一万次宿主调用数为 0。最小消费包不得携带 CF、Validation、Roslyn。把 CFG01–09 实际值与错误码、诊断位置、版本时序、包依赖和宿主矩阵存入 `artifacts/framework/<sha>/configuration/M4/`。新配置键只允许带兼容默认值，删除、重命名、转换规则变化先升级配置版本，在独立部署中回放旧样本并阻止混用。
+在 Plan 运行 `python3 eng/ci/schedule.py --module configuration` 查阅任务和依赖。以下均为将来的验收要求。以手写/生成的相同消费者运行普通 .NET、NativeAOT、NetWasm 与独立 .NET 12 WASI 探针，按目标报告。1/64/256 个字段对比绑定分配、Capture p95、生成增量时间和压缩体积。热读一万次宿主调用数为 0。最小消费包不得携带 CF、Validation、Roslyn。把 CFG01–10 实际值与错误码、诊断位置、版本时序、包依赖和宿主矩阵存入 `artifacts/framework/<sha>/configuration/M4/`。新配置键只允许带兼容默认值，删除、重命名、转换规则变化先升级配置版本，在独立部署中回放旧样本并阻止混用。
 
 ## 上游行为与实施映射
 
-唯一主参照为 Spring Boot 4.2.1 的配置绑定器。以 [Binder.findProperty](https://github.com/spring-projects/spring-boot/blob/7d86639408f0a37eeb3fddb484b2dc393626a5c9/core/spring-boot/src/main/java/org/springframework/boot/context/properties/bind/Binder.java#L463) 和 [BinderTests.bindToValueWhenMultipleCandidatesShouldReturnFirst](https://github.com/spring-projects/spring-boot/blob/7d86639408f0a37eeb3fddb484b2dc393626a5c9/core/spring-boot/src/test/java/org/springframework/boot/context/properties/bind/BinderTests.java#L136) 核对真实优先级，保留优先源胜出与绑定后校验。对 Worker 采用显式分层输入、构造器生成、单次调用的密钥访问与一次性快照发布。下表的版本竞争和秘密隔离是 Kx 新增约束。
+运行时主参照为 Spring Boot 4.2.1 的配置绑定器。以 [Binder.findProperty](https://github.com/spring-projects/spring-boot/blob/7d86639408f0a37eeb3fddb484b2dc393626a5c9/core/spring-boot/src/main/java/org/springframework/boot/context/properties/bind/Binder.java#L463) 和 [BinderTests.bindToValueWhenMultipleCandidatesShouldReturnFirst](https://github.com/spring-projects/spring-boot/blob/7d86639408f0a37eeb3fddb484b2dc393626a5c9/core/spring-boot/src/test/java/org/springframework/boot/context/properties/bind/BinderTests.java#L136) 核对真实优先级，保留优先源胜出与绑定后校验。对 Worker 采用显式分层输入、构造器生成、单次调用的密钥访问与一次性快照发布。下表的版本竞争和秘密隔离是 Kx 新增约束。
+
+方法与装配入口另核对[Spring Boot 环境选择](https://docs.spring.io/spring-boot/reference/features/profiles.html)，对应 CFG10。
 
 | 顺序 | 上游源码 | 上游测试 | Kx 落点与差异 | 验收 |
 | --- | --- | --- | --- | --- |
@@ -70,5 +81,6 @@ CFG08 另从活动版本 7 同时准备 8 与 9，在控制面临界区外挂起
 | 5 | [Binder.bindProperty](https://github.com/spring-projects/spring-boot/blob/7d86639408f0a37eeb3fddb484b2dc393626a5c9/core/spring-boot/src/main/java/org/springframework/boot/context/properties/bind/Binder.java#L477) | [BinderTests.bindToValueWithPlaceholdersShouldResolve](https://github.com/spring-projects/spring-boot/blob/7d86639408f0a37eeb3fddb484b2dc393626a5c9/core/spring-boot/src/test/java/org/springframework/boot/context/properties/bind/BinderTests.java#L144) | `AppSettingsBinder.Bind` 保留静态标量转换，明令禁用占位符展开。文件适配器先验证线类型，保留重复键证据。 | CFG07 338 字节金样得 9007199254740993，JSON 布尔作为 value 报 input，字符串 `${OTHER}` 原样保留。 |
 | 6 | [ValidationBindHandler.onFinish](https://github.com/spring-projects/spring-boot/blob/7d86639408f0a37eeb3fddb484b2dc393626a5c9/core/spring-boot/src/main/java/org/springframework/boot/context/properties/bind/validation/ValidationBindHandler.java#L95) | [ValidationBindHandlerTests.bindShouldValidateNestedProperties](https://github.com/spring-projects/spring-boot/blob/7d86639408f0a37eeb3fddb484b2dc393626a5c9/core/spring-boot/src/test/java/org/springframework/boot/context/properties/bind/validation/ValidationBindHandlerTests.java#L85) | `ConfigStore.RefreshAsync` 校验整棵候选对象，再在发布段复核 Revision。由 `SnapshotFlags.Enabled` 读取已捕获版本。 | CFG04 4 先发布后 3 报 stale。CFG08 切 9 后禁止再切 8。CFG09 / F03 仅在校验器实际拒绝 8 时通过，旧请求仍看到 7。 |
 | 7 | [ValidationBindHandler.validateAndPush](https://github.com/spring-projects/spring-boot/blob/7d86639408f0a37eeb3fddb484b2dc393626a5c9/core/spring-boot/src/main/java/org/springframework/boot/context/properties/bind/validation/ValidationBindHandler.java#L125) | [ValidationBindHandlerTests.validationErrorsForCamelCaseFieldsShouldContainRejectedValue](https://github.com/spring-projects/spring-boot/blob/7d86639408f0a37eeb3fddb484b2dc393626a5c9/core/spring-boot/src/test/java/org/springframework/boot/context/properties/bind/validation/ValidationBindHandlerTests.java#L192) | `WorkerSecretSource.UseAsync` 与输入绑定分离。拒绝值不能进入错误，回调只在名称和实际绑定同时有效时执行。 | CFG05 合成秘密在错误、日志、证据均为 0 次。CFG06 取消后回调不重放。CFG08 同版仅首个成功，清单冲突读取 0 次。 |
+| 8 | [Profiles.getAccepted](https://github.com/spring-projects/spring-boot/blob/7d86639408f0a37eeb3fddb484b2dc393626a5c9/core/spring-boot/src/main/java/org/springframework/boot/context/config/Profiles.java#L191-L193) | [ProfilesTests.iteratorIteratesAllDefaultProfilesWhenNoActive](https://github.com/spring-projects/spring-boot/blob/7d86639408f0a37eeb3fddb484b2dc393626a5c9/core/spring-boot/src/test/java/org/springframework/boot/context/config/ProfilesTests.java#L258-L265) | ConfigProfiles.Select 按根选择一组覆盖，默认与显式组不叠加。 | CFG10 default、prod、环境覆盖分别得 2、3、5，未知组不启动。 |
 
 并行顺序按 1 固定输入后，以 2–3 实现合并、4–5 实现静态构造、7 建立环境替身，三路独立。6 在两条转换路径同值后合并，真实环境与 F03 按调度图放行。回退时保留当前已验证快照，重新发布旧内容必须使用更大的 Revision。秘密源失败时关闭依赖该秘密的操作，禁止用旧明文顶替。

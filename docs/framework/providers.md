@@ -34,6 +34,34 @@
 
 分别消费 Providers、Providers.Cloudflare、完整 Worker。主包不得携带宿主、HTTP 或 Roslyn。对 0、1、65536、65537、196609 字节和大对象，比较手写 R2 的请求数、跨桥复制、峰值缓冲、吞吐、p95、取消后读取数和遗留租约。要求终止后无新读，无遗留租约，缓冲不得随对象总量增长。将 P1–P8、F11、上游版本、各能力拒绝记录及 [WASM](wasm.md) 工具链矩阵存于 `artifacts/framework/<sha>/providers/M4/`。仅在真实授权测试资源复验条件写、终止与读后可见性后开放对应 Remote 位。失败时清除该位，不静默转向另一提供者。
 
+### P9 · 两个写入者只创建一次订单回执
+
+1. M1 在 `tests/Kx.Providers.Tests/ObjectClientTests.cs` 使用手写 IObjectStore 与 ICreateOnlyObjectStore。M2 在 `src/Kx.Providers/ObjectClient.cs` 复用既有上传泵和分页器。以 0、1、65536、65537 字节的有效切片分别测试写入、读取与越界。末例写入零派发，读取有元数据但零读体、释放一次。缺件为 null，空件非 null。错误 ETag 替换、缺 CreateOnly、无 AbortBeforeCommit、取消与提交结果不明分别沿用 P3、P5、P6，不得出现额外 Head、Put 或 Delete。以错误的先查再写实现作为反例，检查调用序列和最终值。
+2. M3 在 worker 切片用 `ObjectClient.CreateBytesAsync("orders/o1",data,context)` 提交两个不同值，确认 Committed 和 PreconditionFailed 各一次。对首个提交模拟回复丢失，业务只拿到 Unknown，重复派发 0 次，待授权核对后才决定是否发布引用。另以独立的本地 workerd 和隔离云桶测同一键的两个并行事件，各自有独立 RuntimeBindings。换租户不得看到另一方的内容。已有键冲突可能发生在 Begin、Write 或 Complete，分别复跑 P8。
+3. M4 记录 N、N+、W 和已获准云列中的逐次结果。须用编译发布的 R2Store 经真实桥验证条件、背压、保留尾片、取消、竞争和释放。无资格的桥保留读取路径，禁止广告 create_only，回退不得改用覆盖写。
+
+**2026-12-23 原生对照。** Node 24.23.0、Wrangler 4.176.0、workerd 1.20261216.1、compatibility_date 2026-12-01。仅本地运行，不使用云端凭据。在空白 Worker 目录设置 main=main.mjs，r2_buckets 只登记 binding=OBJECTS、bucket_name=p9-orders。使用锁定 Wrangler 的 `dev --local --no-latest --persist-to ./state` 和全新状态目录。下列为可独立复现的最小事件体，先请求 / 再请求 /read。只允许使用专用隔离状态。
+
+```js
+export default { async fetch(request, { OBJECTS: b }) {
+  const key = "A/orders/o1";
+  if (new URL(request.url).pathname === "/read")
+    return Response.json({r2:(await b.head(key))?.size});
+  const flags = [];
+  for (const data of [[0,1,2],[9,8]]) {
+    const result = await b.put(key, Uint8Array.from(data),
+      {onlyIf:{etagDoesNotMatch:"*"}});
+    flags.push(result !== null);
+  }
+  const payload = Array.from(new Uint8Array(await (await b.get(key)).arrayBuffer()));
+  return Response.json({flags,payload,tenantB:!!(await b.head("B/orders/o1"))});
+}};
+```
+
+原订单探针在夹具初始化时清空专用测试键，顺序结果为 flags=[true,false]、payload=[0,1,2]、tenantB=false，下一事件 head.size=3。该检查只证实 B 键缺失，隔离权限仍要由 CF16 验证。
+
+独立对照用新状态目录。分别以对象 onlyIf 和 `onlyIf:new Headers({"If-None-Match":"*"})` 两种形式，对 A/object/0..19、A/header/0..19 各 20 个新键逐键执行 `Promise.all([write(key,[0,1,2]),write(key,[9,8])])`，write 是上面单次 put。两组各 20 次第一方胜、0 次第二方胜、0 次双成或双败，逐键读回不符数均为 0。再对每组新的 empty 键先写空数组，再写 [9,8]，两组均为 true、false、长度 0。下一事件抽查两组 0 号键均为 3，B 分区同名键均缺失。胜方顺序无保证。此处均为同一事件内发起的原生请求，没有测试跨实例竞争、C# 薄桥或流式取消。
+
 ## 上游行为与实施映射
 
 唯一主参照为 workerd v1.20261221.1 的 [R2Bucket](https://github.com/cloudflare/workerd/blob/d5599301371e2e0bc7232da1371eacdffb5c7d5f/src/workerd/api/r2-bucket.c%2B%2B) 和 [R2 绑定测试](https://github.com/cloudflare/workerd/blob/d5599301371e2e0bc7232da1371eacdffb5c7d5f/src/workerd/api/tests/r2-test.js)。采用原生对象、条件与游标语义，租户路由、取消前保留尾片和未知写入保护由 Kx 负责。测试中的假存储只用于协议对照。
@@ -48,5 +76,8 @@
 | 6 | [R2Bucket::put 的条件写](https://github.com/cloudflare/workerd/blob/d5599301371e2e0bc7232da1371eacdffb5c7d5f/src/workerd/api/r2-bucket.c%2B%2B#L837) | [r2-test.js 条件头组合](https://github.com/cloudflare/workerd/blob/d5599301371e2e0bc7232da1371eacdffb5c7d5f/src/workerd/api/tests/r2-test.js#L1101-L1149) | `R2Store.PutAsync` 只用原子条件写，不在缺能力时拼装 HEAD 再 PUT。并发场景在真实宿主另测。 | P6 相同旧 ETag 的双写至多一项提交，读回内容与成功方一致。 |
 | 7 | [r2.js 的 list](https://github.com/cloudflare/workerd/blob/d5599301371e2e0bc7232da1371eacdffb5c7d5f/src/workerd/server/r2/r2.js#L602) | [listingBudgetInBytes](https://github.com/cloudflare/workerd/blob/d5599301371e2e0bc7232da1371eacdffb5c7d5f/src/workerd/server/tests/r2/r2-listing-test.js#L64) | `R2Store.ListAsync` 复用字节预算思想，按 store、前缀和 limit 校验令牌，先整页验证再交付。 | P7 4097 字节游标拒绝，跨前缀项目交付数 0。 |
 | 8 | [R2Bucket::get 的 range 读取](https://github.com/cloudflare/workerd/blob/d5599301371e2e0bc7232da1371eacdffb5c7d5f/src/workerd/api/r2-bucket.c%2B%2B#L773) | [partiallyFilledByobAtLeast](https://github.com/cloudflare/workerd/blob/d5599301371e2e0bc7232da1371eacdffb5c7d5f/src/tests/streams/r2-patterns/r2-consumption.js#L236) | `IObjectBody.ReadAsync` 允许合法短片，EOF 才结算长度。上传端加单字节超长探针。 | P8 范围长 2 实读 1 后 EOF，报 providers.length 并关闭一次。 |
+| 9 | [UnwrappedConditional 的两种输入](https://github.com/cloudflare/workerd/blob/d5599301371e2e0bc7232da1371eacdffb5c7d5f/src/workerd/api/r2-bucket.c++#L1545-L1569)、[put 的条件失败](https://github.com/cloudflare/workerd/blob/d5599301371e2e0bc7232da1371eacdffb5c7d5f/src/workerd/api/r2-bucket.c++#L1088-L1107) | [onlyIfWildcard 请求](https://github.com/cloudflare/workerd/blob/d5599301371e2e0bc7232da1371eacdffb5c7d5f/src/workerd/api/tests/r2-test.js#L1122-L1128)与[通配符断言](https://github.com/cloudflare/workerd/blob/d5599301371e2e0bc7232da1371eacdffb5c7d5f/src/workerd/api/tests/r2-test.js#L483-L497) | ObjectClient 只调用原子 CreateAsync，区分确定拒绝和未知。上游验证字段，本地与远端另测实际提交结果 | P9 两种原生写法各 20 组只有一个成功，薄桥独立复验 |
 
 第 1 步冻结身份隔离，2、3、4 各自独立。5 依赖 3，6 依赖 2 和 3，7 依赖 4，8 依赖 2 和 5。单项回归只撤回相应能力位，未确认写入保留核对记录，不自动切换存储。
+
+第 9 步先独立验证模板声明和负例，基础端口完成后再运行真实消费切片。原生对照与发布的 Worker 产物单独留证。

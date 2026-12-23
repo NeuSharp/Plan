@@ -8,7 +8,7 @@ import re
 import subprocess
 
 from checks import distinct, keys, load, require
-from framework import MODULES, ROOT, acceptance, flows, read_catalog, selected_flows
+from framework import MODULES, ROOT, acceptance, experience, flows, read_catalog, selected_flows
 
 LOCK = ROOT / "design.lock.json"
 SQ = Path("docs/sqlite/implementation-graph.json")
@@ -67,9 +67,11 @@ def schedule(data, packets):
         if module == "sqlite":
             implementation.update({"SQ-PORTS", "SQ-CORE"})
         if module in {"aop", "serialization", "configuration", "validation", "security", "cache", "http", "rpc", "signalr",
-                      "messaging", "execution", "integration", "ai", "harness"}:
+                      "messaging", "execution", "integration", "ai", "harness", "boot", "repositories", "reliability"}:
             implementation.add("generators.M2")
-        if module in {"resilience", "reliability"}:
+        if module == "repositories":
+            implementation.add("SQ-GEN")
+        if module in {"resilience", "reliability", "data"}:
             implementation.add("analyzers.M2")
         add(module + ".M2", {module + ".M1"} | {d + ".M1" for d in direct}, implementation)
         integration = {module + ".M2"} | {d + ".M2" for d in direct | bridges}
@@ -79,6 +81,8 @@ def schedule(data, packets):
             integration.update({"SQ-LOCAL", "SQ-D1", "SQ-DO"})
         if module == "reliability":
             integration.add("SQ-TX")
+        if module == "data":
+            integration.update({"SQ-TX", "reliability.M3", "sqlite.M3"})
         if module == "rpc":
             integration.add("http.M3")  # Http.Sse is a bridge assembled in M3.
         add(module + ".M3", integration)
@@ -87,6 +91,8 @@ def schedule(data, packets):
             release.add("SQ-ACCEPT")
         if module == "cloudflare":
             release.add("SQ-PORTS")
+        if module == "data":
+            release.add("boot.M2")  # CLI dispatch is a consumer proof, never a portable dependency.
         add(module + ".M4", [module + ".M3"], release)
     # Keep SQ start and acceptance dependencies distinct (especially SQ-CI vs SQ-BUILD).
     for p in packets:
@@ -148,9 +154,9 @@ def scenario_packets(gates, spec):
         require(set(required) <= targets, key + " has no complete target matrix")
         additional = [s + "@" + col for s in steps for col in ("R", "M", "B", "C")
                       if (s == "F08" and col in ("R", "M")) or
-                      (s == "F07" and col == "R") or
+                      (s in {"F07", "F29"} and col == "R") or
                       (col in {"B", "C"} and col in supported[s])]
-        if key == "E02":
+        if key in {"E02", "E11", "E12"}:
             additional.extend(["F09@M", "F17@M"])  # Local SQLite, before the Worker comparison.
         for entry in additional:
             gate, target = entry.split("@")
@@ -198,7 +204,7 @@ def verify(modules=MODULES):
     data = read_catalog()
     start, finish = schedule(data, load(SQ)["nodes"])
     scenario_packets(data[2], acceptance(data[2], modules))
-    require(len(start) == 5 * len(MODULES) + 27 + 9, "Incomplete schedule")
+    require(len(start) == 5 * len(MODULES) + 27 + 13, "Incomplete schedule")
     print(f"Verified {len(start)} steps including SQ packets and cross-module gates")
     return start, finish
 
@@ -209,6 +215,7 @@ if __name__ == "__main__":
     parser.add_argument("--pin", help="Refresh the lock from this exact Design revision after review")
     parser.add_argument("--ready", nargs="*", help="Already accepted steps, including prerequisites")
     parser.add_argument("--waves", action="store_true", help="Simulate earliest acceptance groups")
+    parser.add_argument("--experience", choices=sorted(MODULES), help="Starter, slice and application proof")
     parser.add_argument("--module", choices=sorted(MODULES))
     parser.add_argument("--gate", help="Show the assigned consumer, cases, targets and negative control")
     parser.add_argument("--scenario", help="Show target-specific gates and independent proofs")
@@ -263,6 +270,10 @@ if __name__ == "__main__":
             wave += 1
             print(f"{wave:02}", *current)
             done.update(current)
+    if args.experience:
+        gates = read_catalog()[2]
+        print(json.dumps(experience(gates, acceptance(gates, {args.experience}))[args.experience],
+                         indent=2, ensure_ascii=False))
     if args.module:
         m = args.module
         print(f"https://github.com/NeuSharp/Design/blob/{load(LOCK)['commit']}/{ROOT}/{m}.md")

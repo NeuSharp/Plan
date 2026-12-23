@@ -8,17 +8,23 @@ python3 eng/ci/schedule.py --module harness
 
 ## M1 · 状态机契约与反例
 
+**HA-15 / HA-16 对话消费者** 主包冻结 Assistant、Turn 和 Assistant.CommittedTurn。桥另冻 DurableAssistant、IRunRegistry、Registration。空项目以 [KxAgent("cart",1)] 暴露 cart 和 subtotal，固定 run 键 ID 源、脚本计数和独立 store。保留未调用清单和客户端实际可见的消息。
+
 * 固定 `src/Kx.Harness/Contracts.cs`、`tests/Kx.Harness.Tests/Fixtures/` 和 `tests/consumers/Kx.Harness.cs`。主包只依赖 Core、AI、Streaming。先以静态假 Driver 保存每轮的输入、预期 Intent、Event、Snapshot 和未调用名单。首个脚本为用户输入 → prepare → model(Calls) → tool(sum) → prepare → model(Completed) → commit，断言每次只产生一个意图，接受 commit 前不得交付最终结果。
 * HA-01 租户 A/B、主体 a/b、Agent x/y、Session=s 交错写入，八个分区各自只有自己的消息。无身份、过期授权、只换租户或主体的恢复、从另一个 RunId 接续 cursor 都拒绝且无读取泄漏。版本 2 不得解释为 1，旧版本仍有匹配处理器时走旧定义。
 * HA-02 固定历史三轮，其中第二轮含一个工具请求与结果，8 条参考材料。以假策略每条 1 token，将输入空间依次缩到只能放两轮、最后一轮、当前必需项，断言先按逆序丢参考，再整轮删除，永远不拆开调用与结果。把摘要完成前的 Revision 从 5 推进至 6，旧摘要被丢弃。两个同修订的新请求至多一个提交，另一方 harness.conflict 且不重做工具。
 
 ## M2 · 主包独立推进
 
+Assistant.cs 实现 HA-15。首问 s7、修订 0、预算 (2,1,0,2048,2000) 返回 6 和修订 1。两次准备共加载一次，模型两次，工具和追加各一次。换 scope 再问时能读首轮，换主体读不到。携修订 0 的旧请求冲突且调用数不增加。追加 CAS 失败不得交付 6，缺可信计数时拒绝派发。去掉计数器或再套 SDK 循环必须能检出。
+
 1. `AgentMachine.cs`、`FrameStack.cs`、`SnapshotCodec.cs` 负责纯状态转换与 HA-03。模型连续提出两个工具，给第一个成功回执后重启，只剩第二个。第一个回执重放、给错键或把工具结果塞进模型槽报 harness.stale，原快照逐字节不变。给第二个打断点，重启后恢复同一逻辑键；相同输入、相同固定时钟得到相同编码。终态不能再发意图。
 2. `AgentDriver.cs`、`LocalAgent.cs`、`SessionPolicy.cs` 独立实现 HA-02/06。固定 A、B 两个钩子，成功轨迹为 Before A、Before B、工作一次、After B、After A。B 拒绝则无工作，仅 After A，After 抛错不重发。预算 100，可信上界 60、输出预留 20、实测 50+10，剩余 40；未知时剩余 20，实测 61+10 则 harness.overrun。Decisions=1 且工具返回后要二次模型时不得出网。子任务链超过三层、循环 A→B→A、模型增添工具名、过期截止一律拒绝。子帧无父记忆，完成后的文本仅放回原调用槽。
 3. `src/Kx.Generators/Features/Harness/` 和对应 `tests/Kx.Generators.Tests/Features/Harness/` 负责静态注册。重复键、带参数方法触发 KXHARNESS001/002。合法输入与手写注册的输出、顺序、故障一致。改变一个无关工具不得重新发射 AgentTable。主包发布物不包含编译器。
 
 ## M3 · 持久桥与恢复
+
+在 Kx.Harness.Execution/DurableAssistant.cs 实现 HA-16。用 q17 在创建登记后和调度提交返回前分别终止，重建实例以完全相同输入补交，断言同一 JobId、原始 Due、一个作业。换问题复用 q17 报 harness.conflict。断开订阅不影响 Waiting，未知回执进入 NeedsReview 且不再发模型。核对后提交新修订 2，再提交修订 3。重读旧 JobId 必须只给修订 2 的原文。撤权后读会话 0 次，缺已提交记录时报 harness.snapshot。关闭传递项目引用编译桥，禁止桥直接使用 AI 的 Message。主包单测把修订 3 的历史冒充 2，或把末条换为 Tool、空文本、有待执行调用的 Assistant，全部报 harness.snapshot。
 
 * `src/Kx.Harness.Execution/` 下独立写 AgentStep、AgentEffectSink、对象封装和事件读取，配套 `tests/Kx.Harness.Execution.Tests/`、`tests/consumers/Kx.Harness.Execution.cs`。单独关闭传递项目引用（DisableTransitiveProjectReferences=true），核对 Streaming、Messaging 均直接声明。分别移除其中一项，StreamEvent 或 SubmissionState 必须解析失败。接入 Execution 的单步定义和 Reliability 的 Relay，禁止再建租约系统。HA-04 分别在步提交前、提交后发送前、供应商成功后确认前、确认后 Signal 前、Signal 后下一步前强制重启。逐点检查当前检查点、Outbox 行数、租约、对应业务回执和 AgentEvent.Number。只有同键去重能力已登记且未过有效期的操作可安全重投；普通模型或未知工具结果停在 NeedsReview。只收到队列入队确认不得前进一步。
 * HA-05 32767 原文字节加封装恰好内联，32768 原文字节改用引用；读回损坏、对象缺失、身份不符、快照未知版本或缺字段均不产生工具调用。更改程序集版本但保留数据 schema 时可读旧快照。先写对象后事务失败，只留未引用对象；重启读取最后已提交版本，不发射旧写者的事件。模拟外部副作用已发生后调用取消，保留待核对键，禁止再次派发或报告自动撤销。
@@ -64,6 +70,8 @@ python3 eng/ci/schedule.py --module harness
 
 ## M4 · 验收
 
+本地助手由 ai 切片跑 HA-15，持久宿主另组装 jobs 和 ai 所需端口跑 HA-16。记录从空项目到首答、停机恢复和重放的调用数。桥缺失时绝不把本地助手标记为可恢复。
+
 归档 HA-01..14、F24 的提交/发送/确认轨迹、旧版快照回读、公开 API 和两个 NuGet 单独消费结果。核查主包不带 Execution、Reliability、HTTP、SignalR、供应商 SDK 或真实密钥。NativeAOT、NetWasm、.NET 12 WASI 各自重放短循环、16 次决策、32 个工具、3 层子任务和 1 MiB 临界输入。记录峰值、字节量、模型与工具次数、每步互操作和冷恢复时延。离线假模型仅证明编排，真实服务幂等、宿主唤醒和资源消耗另存独立证据。
 
 ## 上游行为与实施映射
@@ -80,6 +88,8 @@ python3 eng/ci/schedule.py --module harness
 | 6 | [CheckpointManagerImpl.CommitCheckpointAsync](https://github.com/microsoft/agent-framework/blob/05e5fe82a560672d6a04d688e294f5d1732daefc/dotnet/src/Microsoft.Agents.AI.Workflows/Checkpointing/CheckpointManagerImpl.cs#L19) / [LookupCheckpointAsync](https://github.com/microsoft/agent-framework/blob/05e5fe82a560672d6a04d688e294f5d1732daefc/dotnet/src/Microsoft.Agents.AI.Workflows/Checkpointing/CheckpointManagerImpl.cs#L26) | [CheckpointResumeTests.Checkpoint_Resume_RespondToPendingRequest_CompletesWithoutDuplicateAsync](https://github.com/microsoft/agent-framework/blob/05e5fe82a560672d6a04d688e294f5d1732daefc/dotnet/tests/Microsoft.Agents.AI.Workflows.UnitTests/CheckpointResumeTests.cs#L493) | AgentStep 先核身份与 schema，恢复后只接受已确认业务回执。检查点与意图同事务 | HA-04、HA-05，断电重启只恢复当前槽，未知结果停住，旧键无第二个效果 |
 | 7 | [StreamingRun.WatchStreamAsync](https://github.com/microsoft/agent-framework/blob/05e5fe82a560672d6a04d688e294f5d1732daefc/dotnet/src/Microsoft.Agents.AI.Workflows/StreamingRun.cs#L76) / [CancelRunAsync](https://github.com/microsoft/agent-framework/blob/05e5fe82a560672d6a04d688e294f5d1732daefc/dotnet/src/Microsoft.Agents.AI.Workflows/StreamingRun.cs#L106)、[ChatClientAgent.CreatePartialResponseMessages](https://github.com/microsoft/agent-framework/blob/05e5fe82a560672d6a04d688e294f5d1732daefc/dotnet/src/Microsoft.Agents.AI/ChatClient/ChatClientAgent.cs#L1091) | [ChatClientAgent_PartialPersistenceOnCancellationTests.RunStreamingAsync_FlagEnabled_RemovesUnmatchedFunctionCallAsync](https://github.com/microsoft/agent-framework/blob/05e5fe82a560672d6a04d688e294f5d1732daefc/dotnet/tests/Microsoft.Agents.AI.UnitTests/ChatClient/ChatClientAgent_PartialPersistenceOnCancellationTests.cs#L118) | AgentFeed.ReadAsync 只读已提交事件。丢弃全部未完成模型片段，观察取消与作业取消分离 | HA-07、F24，断开后重新订阅无重复事件，终态前无未配对消息写入历史 |
 | 8 | [WorkflowSessionCheckpointRecovery.TryPrepare](https://github.com/microsoft/agent-framework/blob/05e5fe82a560672d6a04d688e294f5d1732daefc/dotnet/src/Microsoft.Agents.AI.Workflows/WorkflowSessionCheckpointRecovery.cs#L50) | [CheckpointVersionToleranceTests.Test_Checkpoint_Resumes_AfterAssemblyVersionRewriteAsync](https://github.com/microsoft/agent-framework/blob/05e5fe82a560672d6a04d688e294f5d1732daefc/dotnet/tests/Microsoft.Agents.AI.Workflows.UnitTests/CheckpointVersionToleranceTests.cs#L31) | SnapshotCodec.cs 用显式 schema 和定义白名单，禁止按程序集名构造对象 | HA-05、HA-08、HA-14，兼容数据换程序集可读，旧定义缺失暂停，正文未知字段拒绝 |
+| 9 | [HarnessAgent](https://github.com/microsoft/agent-framework/blob/05e5fe82a560672d6a04d688e294f5d1732daefc/dotnet/src/Microsoft.Agents.AI.Harness/HarnessAgent.cs#L167) | [HarnessAgentTests](https://github.com/microsoft/agent-framework/blob/05e5fe82a560672d6a04d688e294f5d1732daefc/dotnet/tests/Microsoft.Agents.AI.Harness.UnitTests/HarnessAgentTests.cs#L345) | Assistant.cs 在外层装配唯一循环。 | HA-15 两次模型一次工具。 |
+| 10 | [AgentSessionStoreKey](https://github.com/microsoft/agent-framework/blob/05e5fe82a560672d6a04d688e294f5d1732daefc/dotnet/src/Microsoft.Agents.AI.Abstractions/AgentSessionStoreKey.cs#L53) | [AgentSessionStoreKeyTests](https://github.com/microsoft/agent-framework/blob/05e5fe82a560672d6a04d688e294f5d1732daefc/dotnet/tests/Microsoft.Agents.AI.Abstractions.UnitTests/AgentSessionStoreKeyTests.cs#L92) | DurableAssistant.cs 按原运行查已提交轮次。 | HA-16 不串租户或后续轮次。 |
 
 1、2 冻结输入和授权夹具，3、4 与 5 的宿主替身可并行。6 和 7 只通过已提交记录联测，8 重放所有旧样本。以下为 HA-03/04/07 的成功轨迹。固定 HA-08 的身份、时钟、运行与会话，改为 Decisions=2、Calls=1、Depth=0、Tokens=100。每次可信输入上界为 30，最大输出 10，两次实际输入/输出分别为 20/5 与 25/5。时钟不前进。每行是刚持久化的状态，后续回执是下一次推进的唯一输入。键尾 n 对应 `h.<RunId>.n`。预算列为剩余 Decisions、Calls、Tokens，已包含预留。最后两列为已确认会话修订与可交付最终消息数。
 

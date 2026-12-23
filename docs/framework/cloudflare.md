@@ -64,6 +64,13 @@ CF10–CF15 使用不同的凭据句柄，混入 Worker env、执行未注册的
 
 用仅 KV、仅管理清单、仅消息、数据库加 Runtime 四个消费者验证依赖闭包和可达的 JS 导出。按 [WASM](wasm.md) 分列记录每种能力的 BCL、workerd、真实宿主、资源和许可结果。对照手写绑定，记录同样数据的跨桥次数、复制字节、峰值、冷启动、p95 和终止后未释放句柄数。最后一项必须为零。归档 `artifacts/framework/<sha>/cloudflare/M4/` 下的 CF1–CF15、F10、SQ 交接摘要和各入口的独立结论。能力掉级时禁用对应入口并回退先前合格的适配版本，不影响纯管理调用或可移植端口。
 
+### CF16 · 新建 Shop 后的首个 Worker 事件
+
+1. M1 在空白目录运行 `dotnet kx new Shop --starter worker`，进入 Shop 后执行 `dotnet tool restore`、`dotnet kx build`、`dotnet kx test-slice app`、`dotnet kx test-slice worker`。保留真实 App.StartAsync、App.RequestSlot 和 App.Receipts。检查 explain 的对象客户端依赖 request、clock，业务类只见 ObjectClient 和验证过的 KxContext。无绑定打开空 scope 后首次解析必须 core.input_missing。测试切片以外无测试实现。
+2. M2 在 `tests/worker/Slice.csproj` 用 SliceCase.Create("worker","receipts",1) 固定时钟，给两个事件各一个独立 Runtime 端口，使用真实 ProviderMap、R2Store 和业务入口。槽 receipts 只准 r2.head。预置 A/orders/o1 为 [0,1,2]。A 查 o1 为 3，B 查 o1 为 null。A 和 B 交错，挂住 A 再取消，B 仍能完成。验证一次启动、每个已准入事件一个 scope、每次只取一次 bucket。新事件访问旧包装报 cloudflare.expired，旧端口新增调用数 0。替换 IClock 为同键 Singleton，核实标准时钟退让。最后 Complete，等待释放。
+3. M3 在宿主适配测试依次删去 OBJECTS、改成 KV、给相同对象登记两个槽、仅有读取权却调用创建。分别验证缺绑定、类型或身份不符、权限越界在实际派发前拒绝。改以另一已登记的测试 bucket 实例覆盖资源映射，业务源码及 logical key 不变。让单例保存上一事件门面作为负例，应被错代测试捕获。按 P9、W7 再走真实产物，记录桥调用、退回和清理次数。
+4. M4 先部署只读入口，按完整资格另开创建权限。重建 Worker 后只从已持久化对象重读，缺失的绑定不可降级到本地。回退时先停对应操作，等待活动事件清理，再恢复上一个已核验的绑定表及包。宿主集成与部署分别归档，模板切片不能授予真实环境资格。
+
 ## 上游行为与实施映射
 
 唯一主参照为 SharpFlare 0.2.1 的 [CfEnv](https://github.com/sebastienros/SharpFlare/blob/88b9809fc8d9d5eebc8f53dede2d2a9756c38941/src/SharpFlare/CfEnv.cs) 和 [DesktopTestingFakesTests](https://github.com/sebastienros/SharpFlare/blob/88b9809fc8d9d5eebc8f53dede2d2a9756c38941/tests/SharpFlare.Tests/DesktopTestingFakesTests.cs)。保留公开绑定与入口约定，单独施加租约、精确字节及权限检查。仅对 SDK 缺口使用 workerd 的协议用例和 Cloudflare 官方客户端的 REST 形状做补充对照。
@@ -86,7 +93,10 @@ CF10–CF15 使用不同的凭据句柄，混入 Worker env、执行未注册的
 | 14 | [BaseRulesets.list](https://github.com/cloudflare/cloudflare-typescript/blob/a676afa514671711518f0d45421f65f9091d26a2/src/resources/rulesets/rulesets.ts#L151) | [rulesets.test.ts list（skip）](https://github.com/cloudflare/cloudflare-typescript/blob/a676afa514671711518f0d45421f65f9091d26a2/tests/api-resources/rulesets/rulesets.test.ts#L49) | `RulesetsAsync` 仅查 zone，使用原始响应 after，拒绝 SDK 未约束的任意结果形状。 | CF13 WAF 视图两条，未知 phase 保留，循环游标报错。 |
 | 15 | [fetchGraphqlResult](https://github.com/cloudflare/workers-sdk/blob/ba7384c8d0f4706e5e7ef8543994bd258884ee2f/packages/wrangler/src/cfetch/index.ts#L51) | [默认 graphql 端点](https://github.com/cloudflare/workers-sdk/blob/ba7384c8d0f4706e5e7ef8543994bd258884ee2f/packages/wrangler/src/__tests__/fetch-graphql-result.test.ts#L12) | `WorkerAnalytics.ReadAsync` 只允许固定只读查询，补充分窗和部分错误拒绝。 | CF14 三次请求返回两个样本，含 errors 时零交付。 |
 | 16 | [BaseUsage.getAccountUsageV2](https://github.com/cloudflare/cloudflare-typescript/blob/a676afa514671711518f0d45421f65f9091d26a2/src/resources/billing/usage.ts#L110) | [usage.test.ts getAccountUsageV2](https://github.com/cloudflare/cloudflare-typescript/blob/a676afa514671711518f0d45421f65f9091d26a2/tests/api-resources/billing/usage.test.ts#L101) | `UsageAsync` 保留原数字文本，限定获准账户，不映射成本。 | CF15 31 天通过，32 天零派发，大整数文本不变。 |
+| 17 | [CfEnv.GetBucket 与 GetRequiredBinding](https://github.com/sebastienros/SharpFlare/blob/88b9809fc8d9d5eebc8f53dede2d2a9756c38941/src/SharpFlare/CfEnv.cs#L136-L154) | [DesktopTestingFakesTests.FakeCfR2Bucket](https://github.com/sebastienros/SharpFlare/blob/88b9809fc8d9d5eebc8f53dede2d2a9756c38941/tests/SharpFlare.Tests/DesktopTestingFakesTests.cs#L73-L105) | 模板把固定槽的同一 Bucket 引用交给 RuntimeBindings，再按当前租户取得对象客户端，禁止在根缓存 | CF16 取消 A 不影响 B，旧包装新增调用 0 次 |
 
 第 11–16 步在 6 的公共响应验证完成后并行，skip 标记仅指上游样例，所有本地向量均必测。
 
 先做 1。2、3、4、6、8、10 各由独立端口与协议夹具并行推进。5 等 SQ-BRIDGE，7 等 10，9 等 2。某个薄桥失败即关闭其 operation 并保留旧资格列，管理客户端不作为回退路径。
+
+第 17 步先独立验证模板声明和负例，基础端口完成后再运行真实消费切片。原生对照与发布的 Worker 产物单独留证。

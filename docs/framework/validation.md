@@ -39,15 +39,56 @@ VAL02 以 `[ValidateCall] void Put([NotBlank] string @context, [Required] string
 
 在 `ChainTests.cs` 以同一组样本分别直调和接入链，故障点依次放在首属性、Count、首个索引。进入时 now=9、deadline=10。抛出前同时推进到 10 并取消应得原令牌 OperationCanceledException，只推进时钟得 core.deadline_exceeded，两者都不变得 validation.fault、消息 Validation failed、Retryable=false。三例后续 getter、外部检查和业务均 0 次，不能返回 Violation。F04 另注入未停止的访问异常，HTTP 500 无 errors，Hub 仅 signalr.internal，不能伪装为 validation.invalid。换新上下文与有效实例，链通过，外部检查 1 次。
 
+### VAL09 单一校验入口与切片
+
+从 [Boot](boot.md) 的 minimal 工程开始，将本切片放入 `tests/app/Program.cs`。按需加入领域包与受控替身，使用 `dotnet kx build`、`dotnet kx explain --format json`、`dotnet kx test-slice app` 检查实际注册、覆盖和运行结果。仅切片构建启用测试替身，单独验证生产构建不含替身。
+
+1. M1 在空业务项目声明 Design 的 ISubmit 与 SubmitInput。使用 `tests/Kx.Generators.Tests/Features/Boot/ValidationTests.cs` 固化两种路径，漏 Nested、裸参数规则、双挂 Validate 报 KXBOOT005。无 UseService 的独立 ValidateCall 仍只生成 CallValidator。
+2. M2 由 `src/Kx.Generators/Features/Boot/Validation.cs` 建立链与依赖，`Features/Aop/` 发射嵌套步骤。用两个倒序登记的 check.20、check.10 检查器，对 0、1 分别断言仅 local、local→10→20→目标。10 返回无效后 20 和目标均为 0；以同键手写 local 替代，原 local 为 0，两份替代报 KXDI002。
+3. M3 在 `Composition/SubmitTests.cs` 分开跑代理、HTTP、Hub、RPC 两端、手写链。以同 trace 两租户交错进入，验证回调借用的 scope 与入口打开者同引用，外部检查和目标各取同一请求门面，链实例跨域不复用。RPC 双绑定共用一条静态链声明。删除外部检查及显式覆盖后恢复默认入口，回调路径和默认路径的错误顺序一致。入口独占时计数 getter 只读一次、无第二个 Validate 步骤，校验无效不构造服务。DTO 模式得 /Id，调用模式得 /q/Id。检查器抛错得 unavailable，取消待 finally 完成，下一 scope 用新实例成功。禁止把计数值作为原始输入输出。
+4. M4 从已打包的独立项目跑下述矩阵，附 VAL09 生成步骤数、检查顺序、协议投影前的有序路径与值泄露检查。与本地实验分别归档。
+
+### 五个模块的本地对照实验
+
+2026-12-23 在空 net11.0 控制台项目实测（SDK 11.0.101，`dotnet run -c Release`，无包）。CFG10 的简化输入用 `int.Parse(env ?? selected ?? "2", NumberStyles.None, CultureInfo.InvariantCulture)`，default 对应 null，prod 对应 "3"。依次构造不可变记录 (7,default)、(8,prod)，环境改 "5" 单独读得 5。给 9 输入 "x"，构造抛 FormatException，赋值未执行，旧读者与当前版本仍为 7、8。
+
+复现实验可把下段放在启用隐式 using 的 Program.cs。SEC10 观察验证与归还，VAL09 观察 scope 与校验，CA11 观察读与回填，RS14 观察尝试。每行按以上七项输出累计值。
+
+```csharp
+int verify=0, release=0, scopes=0, validate=0, reads=0, fill=0, attempts=0;
+Dictionary<(string,int),int> cache=[];
+async Task<string> Run(bool permit,string tenant,int id) {
+    try { verify++; await Task.Yield(); if (!permit) return "deny"; }
+    finally { await Task.Yield(); release++; }
+    scopes++; validate++;
+    if (id<1) return "/q/Id";
+    reads++;
+    if (cache.TryGetValue((tenant,id),out int value)) return $"hit{value}";
+    for (int attempt=1; attempt<=3; attempt++) {
+        await Task.Yield();
+        if (++attempts==1) continue;
+        cache[(tenant,id)]=++fill;
+        return $"miss{fill}";
+    }
+    throw new Exception();
+}
+foreach (var (p,t,id) in new[]{(false,"A",0),(true,"A",0),(true,"A",7),(true,"A",7),(true,"B",7)})
+    Console.WriteLine($"{await Run(p,t,id)}={verify}/{release}/{scopes}/{validate}/{reads}/{fill}/{attempts}");
+```
+
+实测依次为 `deny=1/1/0/0/0/0/0`、`/q/Id=2/2/1/1/0/0/0`、`miss1=3/3/2/2/1/1/2`、`hit1=4/4/3/3/2/1/2`、`miss2=5/5/4/4/3/2/3`。只核验 C# 逐次控制流、finally 和计数预期。字典、布尔许可和首轮失败均为替身，不覆盖并发、真实身份、版本键、时钟、生成代码、Kx 包或 WASM。产品验收必须重跑同序列和各页故障用例。
+
 ## M4 独立验收
 
-在 Plan 运行 `python3 eng/ci/schedule.py --module validation` 查阅任务和依赖。以下均为将来的验收要求。同一包在独立消费项目跑手工、生成及混合链，普通 .NET、NativeAOT、NetWasm、.NET 12 WASI 逐目标留下强类型调用记录。比较生成代码与直接手写的分配、p95、压缩体积和构建时间。未用传输、配置或编译器不得被根化。保存 VAL01–08 的预期与实际、生成文件摘要、诊断和发布依赖到 `artifacts/framework/<sha>/validation/M4/`。F04 的两端结果单独随联合用例保存。规则顺序、路径及码变化视为公共行为变更，旧消费者重放一致前不作兼容发布。
+在 Plan 运行 `python3 eng/ci/schedule.py --module validation` 查阅任务和依赖。以下均为将来的验收要求。同一包在独立消费项目跑手工、生成及混合链，普通 .NET、NativeAOT、NetWasm、.NET 12 WASI 逐目标留下强类型调用记录。比较生成代码与直接手写的分配、p95、压缩体积和构建时间。未用传输、配置或编译器不得被根化。保存 VAL01–09 的预期与实际、生成文件摘要、诊断和发布依赖到 `artifacts/framework/<sha>/validation/M4/`。F04 的两端结果单独随联合用例保存。规则顺序、路径及码变化视为公共行为变更，旧消费者重放一致前不作兼容发布。
 
 VAL04 基准固定 Payload 的 z="ok"。长度 1、100、1024 各测全 0 和仅首项 10，预期为空或仅 /a~1b~0c/0 的 range，均不截断。仅在 100、1024 把前 33 项置 10，返回索引 0..31 的 range、Truncated=true，计数列表对照中索引 33 及以后读取 0 次。共八格可测，长度 1 的饱和格标为不适用。另以 32、33 个全为 10 的元素核对截断标志 false、true。手写与生成结果一致后才比较性能。
 
 ## 上游行为与实施映射
 
-唯一主参照为 Spring Framework 7.1.1 的 Validator 体系。以 [Validator.forType](https://github.com/spring-projects/spring-framework/blob/e800fef560027f0508e7c82af2115d7efa446e13/spring-context/src/main/java/org/springframework/validation/Validator.java#L151) 和 [ValidatorTests.supportsForType](https://github.com/spring-projects/spring-framework/blob/e800fef560027f0508e7c82af2115d7efa446e13/spring-context/src/test/java/org/springframework/validation/ValidatorTests.java#L27) 锁定精确类型匹配。保留独立验证器、嵌套路径和结果收集，改为显式类型图、确定性预算与可移植的错误投影。DataBinder 的深度检查只用于推导拒绝边界，不自动扩展输入对象。
+运行时主参照为 Spring Framework 7.1.1 的 Validator 体系。以 [Validator.forType](https://github.com/spring-projects/spring-framework/blob/e800fef560027f0508e7c82af2115d7efa446e13/spring-context/src/main/java/org/springframework/validation/Validator.java#L151) 和 [ValidatorTests.supportsForType](https://github.com/spring-projects/spring-framework/blob/e800fef560027f0508e7c82af2115d7efa446e13/spring-context/src/test/java/org/springframework/validation/ValidatorTests.java#L27) 锁定精确类型匹配。保留独立验证器、嵌套路径和结果收集，改为显式类型图、确定性预算与可移植的错误投影。DataBinder 的深度检查只用于推导拒绝边界，不自动扩展输入对象。
+
+方法与装配入口另核对[Spring 方法校验](https://docs.spring.io/spring-framework/reference/core/validation/beanvalidation.html)，对应 VAL09。
 
 | 顺序 | 上游源码 | 上游测试 | Kx 落点与差异 | 验收 |
 | --- | --- | --- | --- | --- |
@@ -58,5 +99,6 @@ VAL04 基准固定 Payload 的 z="ok"。长度 1、100、1024 各测全 0 和仅
 | 5 | [DataBinder.setMaxNestedPathDepth](https://github.com/spring-projects/spring-framework/blob/e800fef560027f0508e7c82af2115d7efa446e13/spring-context/src/main/java/org/springframework/validation/DataBinder.java#L337) | [DataBinderTests.nestedPathDepthExceededDoesNotAutoGrowNestedPath](https://github.com/spring-projects/spring-framework/blob/e800fef560027f0508e7c82af2115d7efa446e13/spring-context/src/test/java/org/springframework/validation/DataBinderTests.java#L2308) | `Features/Validation/Emitter.cs` 在取下一层之前计算剩余预算，列表和总节点另计，不创建子对象。 | VAL04 第 17 段或第 4097 节点得 limit，列表长 1025 时元素读取 0 次。 |
 | 6 | [ValidationUtils.invokeValidator](https://github.com/spring-projects/spring-framework/blob/e800fef560027f0508e7c82af2115d7efa446e13/spring-context/src/main/java/org/springframework/validation/ValidationUtils.java#L44) | [ValidationUtilsTests.invokeValidatorSunnyDay](https://github.com/spring-projects/spring-framework/blob/e800fef560027f0508e7c82af2115d7efa446e13/spring-context/src/test/java/org/springframework/validation/ValidationUtilsTests.java#L50) | `ValidationChain.ValidateAsync` 把同步委托改为本地规则先行和串行异步检查，区分无效输入、检查不可用和停止。 | VAL05 第二个检查失败时调用计数 [1,1,0]，抛错则为 validation.unavailable。 |
 | 7 | [SimpleErrors.rejectValue](https://github.com/spring-projects/spring-framework/blob/e800fef560027f0508e7c82af2115d7efa446e13/spring-context/src/main/java/org/springframework/validation/SimpleErrors.java#L86) | [DataBinderTests.validateObjectWithErrors](https://github.com/spring-projects/spring-framework/blob/e800fef560027f0508e7c82af2115d7efa446e13/spring-context/src/test/java/org/springframework/validation/DataBinderTests.java#L1461) | `ValidationResult.cs` 只持有路径与规则码，错误帧映射留在调用级输出适配器，舍弃上游 rejectedValue。 | VAL06 同 trace 的两份结果分别为 32 项与 1 项，互不交换。F04 HTTP 400、Hub 无 result。VAL07 截断标志仅在内部保留。VAL08 故障不投影字段错误。 |
+| 8 | [MethodValidationAdapter.validateArguments](https://github.com/spring-projects/spring-framework/blob/e800fef560027f0508e7c82af2115d7efa446e13/spring-context/src/main/java/org/springframework/validation/beanvalidation/MethodValidationAdapter.java#L214-L227) | [MethodValidationAdapterTests.validateArguments](https://github.com/spring-projects/spring-framework/blob/e800fef560027f0508e7c82af2115d7efa446e13/spring-context/src/test/java/org/springframework/validation/beanvalidation/MethodValidationAdapterTests.java#L75-L109) | Boot 只选一个验证器，保留参数路径并剔除拒绝值。 | VAL09 调用模式只报 /q/Id，DTO 模式只报 /Id，失败不进目标。 |
 
 并行顺序为先按 1 固定解析模型，再由 2–3、4–5 与 6 分别完成标量、对象图和执行链。在 7 汇总时先用手写 DTO 断言，再替换为生成物并复跑传输合同。回退须同时恢复上一版本的规则、字段名和错误清单。生成器不可用时只允许经过同一组向量验证的显式验证器，缺少规则直接拒绝装配。

@@ -1,5 +1,9 @@
-"""F09/F17 reference control on local SQLite. No Kx, D1 or DO implementation."""
+"""F09/F17 and DA08 reference controls on local SQLite. No Kx, D1 or DO implementation."""
+from contextlib import closing
+from pathlib import Path
 import sqlite3
+from tempfile import TemporaryDirectory
+
 from checks import require
 
 
@@ -61,6 +65,80 @@ def lease_controls(db):
         db.execute("UPDATE lease SET version=1 WHERE id='group'")
 
 
+def seed_shop(db):
+    db.executescript("""
+        CREATE TABLE orders(tenant_id TEXT,id TEXT,buyer_id TEXT,status TEXT,
+                            version INTEGER,created_ms INTEGER,PRIMARY KEY(tenant_id,id)) WITHOUT ROWID;
+        CREATE TABLE stock(tenant_id TEXT PRIMARY KEY,left_count INTEGER,version INTEGER);
+        CREATE TABLE evt(tenant_id TEXT,id TEXT,PRIMARY KEY(tenant_id,id));
+        CREATE TABLE guard(ok INTEGER NOT NULL CHECK(ok=1));
+        INSERT INTO stock VALUES('A',2,1),('B',7,1);
+        INSERT INTO orders VALUES ('A','01','u1','paid',1,100),('A','02','u1','paid',1,100),
+                                  ('A','03','u1','paid',1,100),('B','04','u1','paid',1,101);
+    """)
+
+
+def shop_order(db, key, expected, *, guard=True):
+    with db:
+        db.execute("BEGIN IMMEDIATE")
+        db.execute("UPDATE stock SET left_count=left_count-1,version=version+1 "
+                   "WHERE tenant_id=? AND version=? AND left_count>0", ("A", expected))
+        affected, = db.execute("SELECT changes() AS kx_count_1").fetchone()
+        if guard:
+            db.execute("INSERT INTO guard VALUES(changes())")
+        db.execute("INSERT INTO orders VALUES(?,?,'u1','new',1,99)", ("A", key))
+        db.execute("INSERT INTO evt VALUES(?,?)", ("A", key))
+        db.execute("DELETE FROM guard")
+    return affected
+
+
+def shop_page(db, after=None):
+    sql = "SELECT created_ms,id FROM orders WHERE tenant_id=? AND buyer_id=?"
+    args = ("A", "u1")
+    if after is not None:
+        sql += " AND (created_ms,id)<(?,?)"
+        args += after
+    return db.execute(sql + " ORDER BY created_ms DESC,id DESC LIMIT 3", args).fetchall()
+
+
+def check_shop(db, expected):
+    require(db.execute("SELECT * FROM stock ORDER BY tenant_id").fetchall()
+            == [("A", 1, 2), ("B", 7, 1)], "DA08 stock or tenant drift")
+    require(db.execute("SELECT tenant_id,id FROM evt ORDER BY 1,2").fetchall() == expected,
+            "DA08 unexpected events")
+    require(db.execute("SELECT tenant_id,id FROM orders WHERE status='new' ORDER BY 1,2").fetchall()
+            == expected, "DA08 unexpected orders")
+    require(not db.execute("SELECT 1 FROM guard").fetchone(), "DA08 guard leaked")
+
+
+def shop_controls():
+    """Replay the guarded scenario from scratch after observing the missing-guard failure."""
+    with TemporaryDirectory(prefix="da08-") as directory:
+        for name in ("negative", "clean"):
+            path = Path(directory) / f"{name}.db"
+            with closing(sqlite3.connect(path, isolation_level=None)) as db:
+                seed_shop(db)
+                require(shop_order(db, "o1", 1) == 1, "DA08 first update")
+                try:
+                    shop_order(db, "o2", 1)
+                except sqlite3.IntegrityError as error:
+                    require(error.sqlite_errorname == "SQLITE_CONSTRAINT_CHECK", "DA08 wrong constraint")
+                else:
+                    raise ValueError("DA08 stale order accepted")
+                require(not db.in_transaction, "DA08 failed transaction still active")
+            with closing(sqlite3.connect(path, isolation_level=None)) as db:
+                check_shop(db, [("A", "o1")])
+                first = shop_page(db)
+                require(first == [(100, "03"), (100, "02"), (100, "01")], "DA08 first page")
+                # Page size two. The third row is lookahead, never the cursor.
+                require(shop_page(db, first[1]) == [(100, "01"), (99, "o1")], "DA08 second page")
+                if name == "negative":
+                    require(shop_order(db, "o2", 1, guard=False) == 0, "DA08 negative control")
+            if name == "negative":
+                with closing(sqlite3.connect(path, isolation_level=None)) as db:
+                    check_shop(db, [("A", "o1"), ("A", "o2")])
+
+
 def control():
     db = sqlite3.connect(":memory:", isolation_level=None)
     try:
@@ -95,8 +173,10 @@ def control():
                 and int(float(n)) != n, "Precision sentinel")
     finally:
         db.close()
+    shop_controls()
 
 
 if __name__ == "__main__":
     control()
-    print(f"SQLite {sqlite3.sqlite_version}: verified stale, rollback, tenant, unguarded, lease and precision controls")
+    print(f"Local SQLite {sqlite3.sqlite_version}: verified stale, rollback, tenant, unguarded, "
+          "lease, precision and DA08 Shop controls")

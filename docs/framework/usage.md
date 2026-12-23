@@ -4,11 +4,15 @@
 
 ## M1 · 契约与失败条件
 
+**US-09 / US-10 账户读写入口** 主包先冻结 UsageClient、Review、IUsageSnapshots、IUsageSnapshot，消费者只传 orders 别名。写入和管理员读取使用不同权限，快照桩分别记录打开、读取、释放与取消。
+
 * 在 `src/Kx.Usage/Contracts.cs` 固定公开面，`tests/Kx.Usage.Tests/Fixtures/` 写带金额十进制字符串的跨宿主样本，`tests/consumers/Kx.Usage.cs` 只消费主包。每个向量同时保存输入、排序后键、预期逐段结果、结算差异、异常代码。测试中用桌面 BigInteger 有理数整除作独立对照，不把该依赖放入运行时。
 * US-01 同 Meter/同 EventId 重放 100 次，预期一次 Inserted、99 次 Duplicate；并发改数量或时间所得 usage.conflict，重读原值不变。换账户、同名 SKU 分区和不同维度各自独立。内存容量 2 时插第三键失败，旧键仍可去重。同一 Read 中途写入新键，首次枚举不可见，下一次可见。读取消、乱序、重键和越界均释放一次。
 * US-02 合成账期 [0,2000)，价段 [0,1000)、[1000,2000)。事件 999 和 1000 分别归第一、二段，2000 只归下一期。独立注入单点 (500,101) 归段为 (101,0)。保留 10⁹+1 行点事件的流式对照，逐行恰好归一个价段。以下不同输入分别使用新存储。在 `CollectorTests.cs` 先验宿主采集器，再将输出交给 QuoteAsync。存储事件 d1 覆盖 [500,1500)，子键固定 seg.d1.500.1000、seg.d1.1000.1500。恒速 100 各得 50，恒速 101 在独立场景得 (500,50)、(1000,51)，均 Estimated，重放两个 Duplicate。免 0、单价和 Basis 均 1 时合计 101。实测 40/61 则保持 Measured。无实测也无恒速证据时两个子窗均写 null，两段成本均 null。
 
 ## M2 · 独立实现与数学对照
+
+在 UsageClient.cs 实现 US-09。按 US-04 价表用 RecordAsync 发送 13 次和 5 次，每次 1，全部重放一次得 18 个 Duplicate。ReviewAsync 阈值 30 取得 Reached、30、35、5。同一普通写入身份不得读管理员报价，未知别名零存储访问。开票读取抛错与取消均只释放一次租约，不返回部分 Review。
 
 1. 存储组写 `MemoryUsageStore.cs`、`SnapshotGuard.cs`，覆盖 US-01/02。按键去重必须早于容量检查。定价组独立写 `TariffTable.cs`、`Pricing.cs`、`FixedCost.cs`，以受控 Reader 接入 US-03/04。核对组写 `InvoiceComparison.cs`，覆盖 US-05。
 2. US-03 在同阶下 p=1、b=2，n=1/3/5 依次得 0/2/2；三个数量为 1 的事件合并后为 2。p=long.MaxValue、b=1,000,000、n=1,000,000 应精确返回 long.MaxValue，n 增加 1 则 usage.overflow。用固定种子 23 生成 10,000 组 n、p、b，与 BigInteger 对照全部相等或同为越界。实际消费 9007199254740993 经两端序列化仍精确。
@@ -16,6 +20,8 @@
 4. US-05 上述报价收到开票 37 和更正 -2，核对结果 (30,35,5)，原报价不变。空发票未知，零值行保留零，同币种 0.0000000001 拒绝精度损失。不同币种、重复行、乱序、跨窗口及更正缺原始引用分别测试，禁覆写原票。发票生成前导入器不得发布为已开票记录。
 
 ## M3 · 组合、故障、隔离
+
+US-10 用 TokenObserver 对一次模型调用投影 output=3、input=6、cached=4。丢首写确认，续写时只重复首键，三条齐备前不可发布。打开快照 A 后暂停首读，发布 B 新增另一条 output 与 input_total 组，再恢复。旧报告及指定 A 重算均不变，当前 B 的 input、cached 成本及对应预警均未知。把 input_total 当未命中或再次解析当前指针都须失败。
 
 * F22 按 US-04 记录 e1=(999,13)、e2=(1000,5)。e1 写后丢确认，冷启动时钟已到 1000，原键原时刻重放得 Duplicate。按 US-05 核对开票净额 35，逐段数量 (13,5)、成本 30、Delta=5。改写 e1=(1000,13) 得 usage.conflict，重新报价仍是上述结果。
 * F22 另在测试 Reader 对已去重的 e1 注入错误归段时间 1000。整期仍 18，逐段变为 (0,18)，扣除免费量后成本 5×3+3×6=33，Delta=2。独立对照必须同时检出分段与差额偏离。移除变体重跑仍得 30、5。组合时另跑 AI-06 的逐维度重放，切换 DG-02 的采样、导出状态不得改变原键、原时刻或计价结果。
@@ -46,6 +52,8 @@
 
 ## M4 · 发布与证据
 
+交付 US-09、US-10 的别名、版本、事件和释放计数。手装纯 Usage 与应用接 AI.Usage 分开验证，缺可信来源禁止生成零成本报告。
+
 以下命令在 Plan 中查阅文档依赖与门禁，实际产品测试结果另行归档。
 
 ```sh
@@ -68,5 +76,7 @@ python3 eng/ci/schedule.py --module usage
 | 6 | [formatFloat64ForResponse](https://github.com/opencost/opencost/blob/96c67b0ce4223049ec94b44659123aa7b0f8c1b8/core/pkg/opencost/allocation_json.go#L135) | [TestFormatFloat64ForResponse](https://github.com/opencost/opencost/blob/96c67b0ce4223049ec94b44659123aa7b0f8c1b8/core/pkg/opencost/allocation_json_test.go#L225) | `FixedCost.cs` 不采用上游展示用浮点舍入，商余分解后每段每阶一次取偶。 | US-03 半单位 1/3/5 得 0/2/2；10000 个样本与独立整型对照相同或同为超界。 |
 | 7 | [ParseCurrency](https://github.com/opencost/opencost/blob/96c67b0ce4223049ec94b44659123aa7b0f8c1b8/core/pkg/unit/currency.go#L50)、[NewCloudCost](https://github.com/opencost/opencost/blob/96c67b0ce4223049ec94b44659123aa7b0f8c1b8/core/pkg/opencost/cloudcost.go#L25) | [TestParseCurrency_CaseInsensitiveAllConstants](https://github.com/opencost/opencost/blob/96c67b0ce4223049ec94b44659123aa7b0f8c1b8/core/pkg/unit/currency_test.go#L84) | `InvoiceComparison.cs` 区分估算与开票，拒绝隐式大小写变换和汇率换算，差额按有符号行相加。 | US-05 报价 30、开票 37、更正 -2 得差额 5；币种不同拒绝，空发票保留未知。 |
 | 8 | [Allocation.MarshalJSON](https://github.com/opencost/opencost/blob/96c67b0ce4223049ec94b44659123aa7b0f8c1b8/core/pkg/opencost/allocation_json.go#L146) | [TestAllocation_MarshalJSON](https://github.com/opencost/opencost/blob/96c67b0ce4223049ec94b44659123aa7b0f8c1b8/core/pkg/opencost/allocation_json_test.go#L12) | `UsageWire.Encode` 写版本化有序数组和整数文本。导入器写完影子快照、核对全量后才 CAS 切换。 | US-07 四段长度 99/98/150/116，跨 JS 保留 9007199254740993，差额 -2；影子错一单位阻止发布。 |
+| 9 | [CloudCost](https://github.com/opencost/opencost/blob/96c67b0ce4223049ec94b44659123aa7b0f8c1b8/core/pkg/opencost/cloudcost.go#L640) | [CloudCostTests](https://github.com/opencost/opencost/blob/96c67b0ce4223049ec94b44659123aa7b0f8c1b8/core/pkg/opencost/cloudcost_test.go#L25) | UsageClient.RecordAsync 保留原计量时刻。 | US-09 重放后成本仍为 30。 |
+| 10 | [MemoryRepository](https://github.com/opencost/opencost/blob/96c67b0ce4223049ec94b44659123aa7b0f8c1b8/pkg/cloudcost/memoryrepository.go#L38) | [MemoryRepositoryTests](https://github.com/opencost/opencost/blob/96c67b0ce4223049ec94b44659123aa7b0f8c1b8/pkg/cloudcost/memoryrepository_test.go#L13) | IUsageSnapshot 固定来源窗口和价表。 | US-10 指针变化不影响旧租约。 |
 
 第 1 项冻结后并行推进 2–3 的存储、4–6 的计价与 7 的结算，8 先用固定样本单测，合并后以 F22 重放价格边界和丢失确认。回退仅切回核验通过的读取指针及对应价表。新版本产生的追加记录先按同键无损复制并复核，不能回退的分区暂停切换，保留全部原始行与更正链。

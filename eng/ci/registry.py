@@ -42,6 +42,7 @@ TYPES = {
 }
 REGISTRATIONS = (
     Registration(("docs/framework/sqlite.md", "docs/framework/reliability.md",
+                  "docs/framework/data.md", "docs/framework/repositories.md",
                   "docs/framework/gates.tsv", "docs/sqlite/acceptance/vectors.json"), ("outbox",)),
     Registration(("docs/framework/*", "README.md", "CURRENT-PHASE.md",
                    "docs/sqlite/implementation-graph.json"), ("framework",)),

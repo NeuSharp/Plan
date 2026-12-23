@@ -7,10 +7,15 @@ Kx 的模块目录为 `src/Kx.Messaging/`、`src/Kx.Messaging.Cloudflare/`，测
 - `Contracts.cs`、`Frame.cs` 先冻结 public API 与独立消费快照。MSG01 手写参照帧 `4b5801` 应失败。正例 Id=A、Kind=k、v1、两个空引用、时刻 0、body=ff，完整十六进制 `4b584d01 0141 016b 0001 00 00 0000000000000000 00000001 ff`。逐字节截断、超长前缀、版本 0 和追加尾字节，处理器计数全零。
 - `src/Kx.Generators/Features/Messaging/` 及 `tests/Kx.Generators.Tests/Features/Messaging/` 开 MSG02。重复三元组、错误 codec 分别锁定 KXMESSAGING001/002，旧新版本各注册一次编译成功。同一 ID 重投两次不被本层去重；将结果发成新事件，断言新 ID、父 ID 与原关联 ID。
 
+- MSG14 在 `ListenerGenerationTests.cs` 原样编译 Design 的 Counted 和 Stock。分别只选本地事件、再加输出、再加队列输入。应得 0/1/1 个发送绑定，0/0/1 个接收绑定，事件始终只登记一次。打乱 partial 顺序应逐字节相同。多加 Again 与改 When 为字符串表达式分别只报 KXMESSAGING001、002。移走 Reliability 引用后仍编译。
+
 ## M2 主实现
 
 - `MessageBus.cs` 先整批预编码再提交。MSG03 两条 body 为切片与空数组，SendBatchAsync 返回未完成任务后修改原数组，provider 仍收到原值。空批次 0 次提交，重复 ID、101 条、最后一条超限均 0 次；恰好 120000 字节两帧 1 次，返回顺序与输入一致。
 - `ManualDispatch.cs` 分版本派发，`QueueConsumer.cs` 与 `QueueBus.cs` 放适配包。MSG04 配置 503 有/无错误头、提交后断线、已确认后取消，分别保存可证明的提交状态。无证据均 SubmittedUnknown，无自动重投。MSG05 模拟 A 成功 B 异常 C 未知版本且隔离成功 D 请求 17 秒，按 A/Ack、B/Retry(5)、C/Ack、D/Retry(17) 逐条断言，无重复决定。取消 B 时阻止 C/D 进入处理器，批次失败，A 保留 Ack。
+
+- MSG15 在 `TypedSenderTests.cs` 脚本 ID=A、时钟=10，以 Counted(7) 对照手写 Envelope 和原始十六进制。时钟改为 20 后复发同一 Envelope，两个提交的字节完全一致。第二次模拟断线只见 SubmittedUnknown 和两次总提交。覆写同闭合发送器后只命中替代实现。缺 transport 只阻断外发。
+- MSG16 在 `EventListenerTests.cs` 让顺序值为 20、10、10 的 C、B、A 监听同类型。锁住 A 的 Task，B、C 和发布返回均须等待，放行后记录 A/B/C。同序按签名。令 B 条件为 false 时 A/C，令 B 抛错时 A/B，调用者收到原异常。无订阅正常完成。连续两次发布的域分离，域内共享，异常路径也释放。
 
 ## M3 集成故障
 
@@ -28,9 +33,13 @@ MSG09 将 Design 两个帧分别交原始 codec，以及装配了应用静态 JS
 - MSG11 在 `MessageBusTests.cs` 输入 A/B/C，假传输依次返回 B/Accepted、A/Accepted、B/Accepted、X/Accepted。结果为 A/Accepted、B/SubmittedUnknown、C/SubmittedUnknown，调用一次。Cloudflare 绑定整批抛带 NotSubmitted 的 CfPortException 时三项均 NotSubmitted，普通断线三项均未知。单条仅命中单发方法。
 - MSG12 `QueueConsumerTests.cs` 将第二条 Attempts 设 0、重复第一条宿主 ID、换到未经核验的共享队列，三次整批均零处理零结算。将 MSG01 最后五字节换成 00000000，长度 24、空 Body 可读。换未知 Kind 或坏 DTO 分别核对 unknown_kind 与 malformed。使隔离端遇同一来源同一回执不同原帧，期望只保留首份、第二次 Retry(5)。释放第一条作用域时抛异常不允许 Ack。
 
+- MSG17 驱动 QueueConsumer 输入 Bin=0、7、坏长度、7。第 1 条过滤并 Ack，第 2 条发布 1 次后 Ack，第 3 条隔离确认后 Ack，第 4 条通知故障 Retry(5)。验证拒绝来源不会先执行谓词，取消后不访问剩余项。将第 2 条原帧换回执重投，非持久计数增至 2，另跑 REL17 对照。
+
 ## M4 发布验收
 
 独立恢复两份包，纯 Messaging 消费者不得引用 Cloudflare、数据库或生成器程序集。手写与生成分发重放同一帧。NetWasm 与 .NET 12 WASI 分轨发布，比较 1/10/100 条每条 256 字节的手写直连对照、编码分配峰值、每批提交次数、每秒消息数和失败批 p99。门槛为每批 1 次提交，最多 1 个在处理条目，结束无挂起作用域，未使用的 codec 不进入最小 Worker。
+
+- MSG18 用 `dotnet kx test-slice worker` 编译 `tests/worker/Slice.csproj`，只替换外层宿主、时钟和 ID。通过 App.StartAsync、host.OpenScope、App.Counts(scope) 完成一次收发。生产 explain 仅对照绑定来源和依赖。输入键从冻结后的测试登记轨迹核对，过滤和隔离计数从本次测试执行核对，三处均不得包含消息原文。另用 Stock 在接收时发布本地事件，无显式导出 Stock 也能编译，接收域和订阅域各构造一次，两个域均完成释放。单独裁剪本地事件例，产物没有云和数据库程序集。
 
 ## 文档校验
 
@@ -55,5 +64,7 @@ MSG09 将 Design 两个帧分别交原始 codec，以及装配了应用静态 JS
 | 5 | [queue.c++ · retry](https://github.com/cloudflare/workerd/blob/d5599301371e2e0bc7232da1371eacdffb5c7d5f/src/workerd/api/queue.c%2B%2B#L480) | [queue-test.js · queue](https://github.com/cloudflare/workerd/blob/d5599301371e2e0bc7232da1371eacdffb5c7d5f/src/workerd/api/tests/queue-test.js#L80) | `QueueConsumer.RunAsync` 采用逐条延时决定，舍弃示例的批量 Ack，防止后续异常改写既有决定。 | MSG05 A/B/C/D 的结果为 Ack、Retry(5)、Ack、Retry(17)，MSG07 确认异常不二次决定。 |
 | 6 | [queue.c++ · ack](https://github.com/cloudflare/workerd/blob/d5599301371e2e0bc7232da1371eacdffb5c7d5f/src/workerd/api/queue.c%2B%2B#L505) | [queue-test.js · test](https://github.com/cloudflare/workerd/blob/d5599301371e2e0bc7232da1371eacdffb5c7d5f/src/workerd/api/tests/queue-test.js#L109) | `QueueConsumer.cs` 在确认前增加隔离持久化与来源去重，接收方效果由 Inbox 保证。 | MSG06 与 MSG10 同源丢回执只保存一份，F16 重开后仅一条 A 的业务效果。 |
 | 7 | [queue.c++ · QueueEvent](https://github.com/cloudflare/workerd/blob/d5599301371e2e0bc7232da1371eacdffb5c7d5f/src/workerd/api/queue.c%2B%2B#L528) | [queue-metadata-test.js · queue](https://github.com/cloudflare/workerd/blob/d5599301371e2e0bc7232da1371eacdffb5c7d5f/src/workerd/api/tests/queue-metadata-test.js#L8) | `QueueConsumer.cs` 把队列指标与确认状态分离，死信回放由原帧和来源重新判定。 | MSG08 缺指标与正常路径决定相同，死信记录能按 ID 对回原消息。 |
+| 8 | [ApplicationListenerMethodAdapter.java · processEvent](https://github.com/spring-projects/spring-framework/blob/6774ccd8e29d35898ef2fa47073e86ade0fc0501/spring-context/src/main/java/org/springframework/context/event/ApplicationListenerMethodAdapter.java#L256) | [AnnotationDrivenEventListenerTests.java · conditionDoesNotMatch](https://github.com/spring-projects/spring-framework/blob/6774ccd8e29d35898ef2fa47073e86ade0fc0501/spring-context/src/test/java/org/springframework/context/event/AnnotationDrivenEventListenerTests.java#L588) | MessageDispatch 用静态谓词控制单个调用，队列过滤项显式确认。 | MSG17 未命中 0 次业务调用，已确认 1 次。 |
+| 9 | [ApplicationListenerMethodAdapter.java · resolveOrder](https://github.com/spring-projects/spring-framework/blob/6774ccd8e29d35898ef2fa47073e86ade0fc0501/spring-context/src/main/java/org/springframework/context/event/ApplicationListenerMethodAdapter.java#L142) | [AnnotationDrivenEventListenerTests.java · orderedListeners](https://github.com/spring-projects/spring-framework/blob/6774ccd8e29d35898ef2fa47073e86ade0fc0501/spring-context/src/test/java/org/springframework/context/event/AnnotationDrivenEventListenerTests.java#L613) | LocalEvents 在作用域内依序等待，显式比较同序签名。 | MSG16 A 完成前 B 调用次数为 0。 |
 
 第 1 步先冻结帧，2/3 并行，4 接 3，5 接 2，6 与 7 再用同一真实绑定复核。回退时若宿主结果不匹配，停用该绑定，不降级为自动确认；恢复双读消费者后才切回既有发布版本，保留隔离库与 Inbox 的原始键。

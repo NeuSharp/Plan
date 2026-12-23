@@ -4,6 +4,8 @@
 
 ## M1 · 契约、负例和样本
 
+**AI-15 / AI-16 业务入口** 在主包消费者先编译 ChatProfile、ChatClient、ChatPrompt、ChatOutput<T>。准备购物车 Cart、Quote、subtotal 和无网络的 IModelClient，保留完整出站 Request 和 ID 消费顺序。模板与手装使用相同脚本，不能为测试新增运行时包。
+
 * 只写 `src/Kx.AI/` 的 `Contracts.cs`、`Tools.cs`、`Models.cs` 和 `tests/Kx.AI.Tests/` 的消费者、失败样本及 `Fixtures/`。从输入契约逐个生成公开签名快照，主包引用 Core 和 Streaming。五个包分别使用 `src/<包名>/<包名>.csproj`、`tests/<包名>.Tests/`、`tests/consumers/<包名>.cs`。先以具体预期断言复现失败，再实现对应行为。
 * AI-01 伪路由注册 p/m、q/m。选 p/m 后制造 429、首字后断网，分别得 ai.rate_limited、ai.unknown，q 的调用数均为 0。重复注册、冒充已登记模型提高 Window、tools=false 却附声明、MaxOutput=Window+1 应在首个 I/O 前拒绝。服务作用域内客户端未释放，已打开的响应各释放一次。
 * AI-01 / AI-04 冻结主包 ModelRoute、UsageMode 和两桥构造签名。让 Microsoft 与 Cloudflare 桥各自直调和经 Select 调用，同一文本请求带 Window=256、MaxOutput=129。仅批准 128 时 ai.unsupported、发送 0 次，批准 256 时成功、发送 1 次。再把 MaxOutput 降为 8，保留冒充的 Window=256，128 表仍须拒绝，以排除仅校验输出长度的变体。两表各使用该桥合法的同名模型，Cloudflare 取 Design 的唯一文本模型。构造后清空或篡改原表不改变结果。重键、非法 UsageMode 构造失败，空表禁用，换主体报 ai.denied。
@@ -12,12 +14,16 @@
 
 ## M2 · 可并行实现
 
+在 ChatClient.cs 和 ChatPrompt.cs 实现冻结、分支和终结符。AI-15 从一个 profile 构建左右分支，左 Limit(32) 并显式选 subtotal，右保持 128 和空工具。清空原白名单后以右、左顺序发出，检查两组 ID 不同、同一 System、原样保留含花括号的 User。Limit(33) 扩大左分支、冒用 erase、空白输入或换主体均零出网。
+
 1. 主包一组写 `ModelRouter.cs`、`RequestValidator.cs`、`ToolDispatcher.cs`。AI-03 补测拒绝清单外工具、篡改模式、策略撤销、模型伪造授权字段、已声明但未装配的名称。拒绝后调用数均为 0。合法调用 Id=c7、Name=sum、参数 X=2 Y=3，按 operationId=o1 分发一次，Result 的 Id=c7 且 Total=5。工具自身抛错不回传原始异常文本。
 2. 另一组写 `UpdateAssembler.cs`、`TokenAccumulator.cs`。AI-02 交错输入 slot 1 的完整 sum 调用与 slot 0 的两段文本，按 0、1 交付 Message，事件序号无缺口，最后一条 ai.finish(Calls)。仅半段工具参数、缺 slot 0、重复 Id、同 slot 换类型、重复结束、空 EOF 都得 ai.protocol，执行数 0。128 槽通过，129 槽 ai.limit。不同枚举器 token 取消或首项后 Dispose，检查响应释放一次、无后台拉取、无完成项。Microsoft 和 Cloudflare 各自用同一假时钟从 1000 开始，交付首段后、第二次读取前推进到 1001 得 core.deadline_exceeded，第二读 0 次，已得枚举器或响应释放一次。
 3. 适配组按包独立开发。AI-04 `Kx.AI.Microsoft/MicrosoftModelClient.cs` 以已锁定 11.1.0 的 IChatClient 伪实现返回文本、调用、结果、UsageDetails。比较 Complete 与逐条重建的 Reply 值，禁止比较对象引用。相邻更新更换非空 MessageId、角色、AuthorName 应拒绝拼接。借用客户端不 Dispose，无自动工具调用。逐次返回相同 UsageDetails (4,1,1)、(6,2,3)，将受信行从 Snapshot 换到 Delta，最终应分别为 (6,2,3)、(10,3,4)。
 4. AI-06 `TokenAccumulator.cs` 在一次请求中接收累计快照 (10,1,4)、(10,3,4)，由 `ObservedModelClient.cs` 调用 `Kx.AI.Usage/TokenObserver.cs` 一次，最终落 6 未命中、4 命中、3 输出。增量样本 (4,1,1)+(6,2,3) 同结果。未知命中不补 0，溢出、负数和命中超过总输入均拒绝。注入 sink 故障，模型调用次数保持 1，实时通知不自动补发，可靠补录另测。
 
 ## M3 · 协议、故障和宿主
+
+AI-16 在 tests/ai/Slice.csproj 消费导出的 SalesChat。核对 Quote 的整数 schema 显式带 Int32 的 minimum 和 maximum，超界回复在应用解码前失败。AsAsync<Quote> 接收唯一文本 {"Total":6}，解码一次。加入 Price 或将 6 换成字符串，均为 ai.protocol 且业务解码零次。模型返回 Calls 时只产生候选，不触发工具。StreamAsync 创建后不枚举不消耗 ID，首项后中断无最终计量。完整助手路径另验 HA-15。变异为默认公开全部工具或解码失败自动再问应分别失败。
 
 * AI-05 `Kx.AI.Mcp/McpToolCatalog.cs` 用 ModelContextProtocol.Core 2.5.0 与进程内受控 HTTP 服务，抓取去敏 method、id、版本和能力位。验证 server/discover、tools/list 两页、tools/call，一次成功；逐请求具备版本头和三项必需元数据。服务只支持 2025-11-25、缺 tools 能力、循环游标、17 页、重复名、发现后变更 schema、权限切换均不得调用工具。isError、input_required、取消和已发请求断开均不自动重发。两个租户同名工具不得共享目录缓存。
 * AI-01 / CF3 在 ICfAi.RunAsync 和 QueryAsync 两个端口各自注入 CfPortException。cloudflare.rate_limited / NotSubmitted、cloudflare.rate_limited / SubmittedUnknown 分别返回 ai.rate_limited 且 Retryable 为 true、false。供应商断线文本含 429，但 Runtime 只抛 cloudflare.transport / SubmittedUnknown 时映射 ai.unknown、Retryable=false。三例分别只派发一次，零重发、零换路。没有同次 429 的可信宿主证据不得把桩结果记为该宿主通过。
@@ -65,6 +71,8 @@ AI Search 的公共接口与向量检索、工具及 MCP 各自独立。M1 在 `
 
 ## M4 · 消费者与发布
 
+在空目录从 ai starter 构建，再跑 app 和 ai 两个切片，保留 AI-15、AI-16 的请求、计数和裁剪结果。单包消费者不得因类型化回复隐式引入 JSON 反射、Harness 或 Boot。
+
 以下命令在 Plan 中查阅文档依赖与门禁，实际产品测试结果另行归档。
 
 ```sh
@@ -93,6 +101,8 @@ python3 eng/ci/schedule.py --module ai
 | 11 | [InstanceSearchParams 与检索选项](https://github.com/cloudflare/cloudflare-typescript/blob/a676afa514671711518f0d45421f65f9091d26a2/src/resources/aisearch/namespaces/instances/instances.ts#L4113-L4232) | [instances.test.ts · search 可选参数](https://github.com/cloudflare/cloudflare-typescript/blob/a676afa514671711518f0d45421f65f9091d26a2/tests/api-resources/aisearch/namespaces/instances/instances.test.ts#L384-L416) | `SearchCodec.cs` 只发送单条 user 消息和固定 hybrid 选项，按类型约束拒绝 SDK 测试里同时出现的 messages 与 query。 | AI-11 出站 266 字节，双输入和未批准选项均 0 次实例调用。 |
 | 12 | [InstanceSearchResponse.Chunk](https://github.com/cloudflare/cloudflare-typescript/blob/a676afa514671711518f0d45421f65f9091d26a2/src/resources/aisearch/namespaces/instances/instances.ts#L2663-L2714) | [instances.test.ts · search 响应解包](https://github.com/cloudflare/cloudflare-typescript/blob/a676afa514671711518f0d45421f65f9091d26a2/tests/api-resources/aisearch/namespaces/instances/instances.test.ts#L370-L382) | `CloudflareTextRetriever.cs` 消费 Workers 的原生对象投影，独立检查类型、分数、所有权和上限。SDK 的响应包装测试不保证候选合法。 | AI-11、AI-12 样本 156 字节并按 a、b 返回，混合失败零部分输出。 |
 | 13 | [Instances.search](https://github.com/cloudflare/cloudflare-typescript/blob/a676afa514671711518f0d45421f65f9091d26a2/src/resources/aisearch/namespaces/instances/instances.ts#L276-L287) | [instances.test.ts · 单实例检索](https://github.com/cloudflare/cloudflare-typescript/blob/a676afa514671711518f0d45421f65f9091d26a2/tests/api-resources/aisearch/namespaces/instances/instances.test.ts#L370-L382) | `assets/ai-search-v1.mjs` 固定私有单实例绑定，禁止直接复用 SDK 公开 REST 地址、认证与重试路径。 | AI-10、AI-13 错接或未实测保持关闭，两租户受控查询各 1 次且跨租户片段 0 条。 |
+| 14 | [DefaultChatClientBuilder](https://github.com/spring-projects/spring-ai/blob/1f43782107aecddd1cb164a3bafc8c5cab62c527/spring-ai-client-chat/src/main/java/org/springframework/ai/chat/client/DefaultChatClientBuilder.java#L118) | [DefaultChatClientBuilderTests](https://github.com/spring-projects/spring-ai/blob/1f43782107aecddd1cb164a3bafc8c5cab62c527/spring-ai-client-chat/src/test/java/org/springframework/ai/chat/client/DefaultChatClientBuilderTests.java#L129) | ChatProfile 复制默认值，Limit 只能缩小。 | AI-15 两个分支互不污染。 |
+| 15 | [DefaultChatClient](https://github.com/spring-projects/spring-ai/blob/1f43782107aecddd1cb164a3bafc8c5cab62c527/spring-ai-client-chat/src/main/java/org/springframework/ai/chat/client/DefaultChatClient.java#L112) | [DefaultChatClientTests](https://github.com/spring-projects/spring-ai/blob/1f43782107aecddd1cb164a3bafc8c5cab62c527/spring-ai-client-chat/src/test/java/org/springframework/ai/chat/client/DefaultChatClientTests.java#L111) | ChatPrompt 单次终结，无工具循环。 | AI-16 非法输出无自动修复。 |
 
 第 10 项依据主包文本与向量签名先行冻结，第 11、12 项独立对照请求与响应，第 13 项在二者与 Runtime 绑定都就绪后验收。若桥版本、实例隔离或兼容性回归，立即撤销 `ai.search.text.v1` 注册表，停止新请求，释放已取得响应，切回已验证的服务与编码器组合。没有可用旧版本时继续拒绝，不改走公网、模型或向量服务。
 

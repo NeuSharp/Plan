@@ -55,13 +55,24 @@ empty1      4b58433100000000000003e800000000000007d0
 1. 在 `CompositionTests.cs` 保留 CA08 的 52 字节键，另测 profile_live。对象版本 8 的 A/u 键长 63，末尾追加 313a38。让同一上下文的两人加入一次加载，权威版本为 8，读值替身却返回 (7,70)。两人均得 app.version_conflict，Encode、剩余登记和活动数均 0。KV 显式填充同测，Put=0。再给 (8,80)，一次加载后命中 80。保留版本 7 的键（尾缀 313a37，值 70），Schema 切 2（另登记相符的 v/2 codec）必须 miss，再回到 1 重新取版本 8，只能命中 80。无法取版本时缓存读写为 0。
 2. F06 在本地挂起 A 的版本 7 加载，提交更新后 Remove，按版本 8 重发，最后释放旧加载。旧读者可获 70，旧登记不得发布，后读仅 80。另按 CA04 在同一物理键撤销重发以隔离版本变化的影响。KV 单测旧写迟到，仅要求版本隔离并记录 Eventual。B/u 使用同一逻辑 Id，租户段为 42，按 CA09 注入已发出的读传输失败，授权查询一次只返回 B，自动写 0 次。若在读异常返回前取消父令牌，抛携带原令牌的取消异常，查询 0 次。
 
+### CA11 可声明查询与失效的消费切片
+
+从 [Boot](boot.md) 的 minimal 工程开始，将本切片放入 `tests/app/Program.cs`。按需加入领域包与受控替身，使用 `dotnet kx build`、`dotnet kx explain --format json`、`dotnet kx test-slice app` 检查实际注册、覆盖和运行结果。仅切片构建启用测试替身，单独验证生产构建不含替身。
+
+1. M1 在 `src/Kx.Cache/Attributes.cs` 固定两个方法特性。用空项目编译 Design 的 Prices，一份静态 codec、两个标记，无手写缓存策略。用 `tests/Kx.Generators.Tests/Features/Boot/CacheTests.cs` 验证漏 UseService、未标键、同区域两条读、失效参数不一致、流返回和与显式 Cache 步骤争用均报 KXBOOT005。失效方法移到源码最前不影响生成结果。
+2. M2 在 `src/Kx.Generators/Features/Boot/Cache.cs` 归并区域，在 `Features/Aop/` 合成两条步骤。以可计数 codec 和同键 ICache 替身分别测试默认生成与覆盖。缺提供者 KXDI001、两份同键覆盖 KXDI002，覆盖时默认缓存构造数 0。用 App.Prices 与槽解析同一代理，重复读命中只解码，跨租户、换版本各新增一次目标调用。
+3. M3 在 `Composition/PriceTests.cs` 预填后让 Retire 冲突，旧值保留且 Remove=0；成功时 Remove=1，注入 unknown 后仍只写一次、记录一次，改为新权威版本可恢复。切换到请求级 KV 替身，TTL=59 在调用前拒绝。拒绝授权及校验失败时读取数 0，读取版本不一致时 Put=0。重放 CA09 的在途失效和手写同序列，核对发布者身份。
+4. M4 在下述矩阵保存 CA11 装配图、缓存实例数和目标/失效次数。另跑 [五次调用](validation.md#五个模块的本地对照实验)，三次读、两次回填、同租户命中一次。真实加载协调与帧隔离必须另测。
+
 ## M4 发布验收
 
-在 Plan 运行 `python3 eng/ci/schedule.py --module cache` 查阅依赖。将来以独立消费者比较直接读取、冷 miss、命中、同请求重叠、跨请求重叠与容量饱和，分别用 32 B、4 KiB、60 KiB 的值。普通 .NET、NativeAOT、NetWasm、.NET 12 WASI 记录每项错误码、帧字节、等待者释放、实际宿主次数、p95、峰值和压缩体积。主包消费不得携带 KV、SharpFlare 或编译器。CA01–10 的时序、计数、包闭包与平台资格放 `artifacts/framework/<sha>/cache/M4/`。F06 的双租户状态与复验计数在联合用例单独归档。迁移只切新 Schema，旧读者独立过期，回滚恢复旧命名空间并重新核验权限和版本。
+在 Plan 运行 `python3 eng/ci/schedule.py --module cache` 查阅依赖。将来以独立消费者比较直接读取、冷 miss、命中、同请求重叠、跨请求重叠与容量饱和，分别用 32 B、4 KiB、60 KiB 的值。普通 .NET、NativeAOT、NetWasm、.NET 12 WASI 记录每项错误码、帧字节、等待者释放、实际宿主次数、p95、峰值和压缩体积。主包消费不得携带 KV、SharpFlare 或编译器。CA01–11 的时序、计数、包闭包与平台资格放 `artifacts/framework/<sha>/cache/M4/`。F06 的双租户状态与复验计数在联合用例单独归档。迁移只切新 Schema，旧读者独立过期，回滚恢复旧命名空间并重新核验权限和版本。
 
 ## 上游行为与实施映射
 
-唯一主参照为 dotnet/extensions 11.1.0 的 Microsoft.Extensions.Caching.Hybrid。由 [DefaultHybridCache.GetOrCreateStampedeState](https://github.com/dotnet/extensions/blob/ec513f282588f3913b27da41b51bca01c333b3a7/src/Libraries/Microsoft.Extensions.Caching.Hybrid/Internal/DefaultHybridCache.Stampede.cs#L17) 与 [StampedeTests.MultipleCallsShareExecution_NoCancellation](https://github.com/dotnet/extensions/blob/ec513f282588f3913b27da41b51bca01c333b3a7/test/Libraries/Microsoft.Extensions.Caching.Hybrid.Tests/StampedeTests.cs#L121) 固定同键协调及其边界。保留同一实例的加载登记、值所有权和载荷回归方法，按 WASM 调用隔离重新约束共享范围，本地与 KV 端口独立验证。
+运行时主参照为 dotnet/extensions 11.1.0 的 Microsoft.Extensions.Caching.Hybrid。由 [DefaultHybridCache.GetOrCreateStampedeState](https://github.com/dotnet/extensions/blob/ec513f282588f3913b27da41b51bca01c333b3a7/src/Libraries/Microsoft.Extensions.Caching.Hybrid/Internal/DefaultHybridCache.Stampede.cs#L17) 与 [StampedeTests.MultipleCallsShareExecution_NoCancellation](https://github.com/dotnet/extensions/blob/ec513f282588f3913b27da41b51bca01c333b3a7/test/Libraries/Microsoft.Extensions.Caching.Hybrid.Tests/StampedeTests.cs#L121) 固定同键协调及其边界。保留同一实例的加载登记、值所有权和载荷回归方法，按 WASM 调用隔离重新约束共享范围，本地与 KV 端口独立验证。
+
+方法与装配入口另核对[Spring 声明式缓存](https://docs.spring.io/spring-framework/reference/integration/cache/annotations.html)，对应 CA11。
 
 | 顺序 | 上游源码 | 上游测试 | Kx 落点与差异 | 验收 |
 | --- | --- | --- | --- | --- |
@@ -75,5 +86,6 @@ empty1      4b58433100000000000003e800000000000007d0
 | 8 | [DefaultHybridCache.GetOrCreateStampedeState](https://github.com/dotnet/extensions/blob/ec513f282588f3913b27da41b51bca01c333b3a7/src/Libraries/Microsoft.Extensions.Caching.Hybrid/Internal/DefaultHybridCache.Stampede.cs#L17) | [StampedeTests.CompletedOldOperationDoesNotRemoveReplacement](https://github.com/dotnet/extensions/blob/ec513f282588f3913b27da41b51bca01c333b3a7/test/Libraries/Microsoft.Extensions.Caching.Hybrid.Tests/StampedeTests.cs#L82) | `PendingLoad.cs` 为每次加载分配独立登记，`MemoryCache.RemoveAsync` 与显式 Put 撤销旧登记，完成时按引用复核归属。 | CA04 旧 L1 完成后 L2 仍可加入，最后只能读到 L2。CA10 / F06 版本不符不编码，不得跨租户回填。 |
 | 9 | [DefaultHybridCache.RemoveAsync](https://github.com/dotnet/extensions/blob/ec513f282588f3913b27da41b51bca01c333b3a7/src/Libraries/Microsoft.Extensions.Caching.Hybrid/Internal/DefaultHybridCache.cs#L281) | [FunctionalTests.RemoveSingleKey](https://github.com/dotnet/extensions/blob/ec513f282588f3913b27da41b51bca01c333b3a7/test/Libraries/Microsoft.Extensions.Caching.Hybrid.Tests/FunctionalTests.cs#L23) | `MemoryCache.RemoveAsync` 只在已确认提交后由组合根驱逐。授权与验证优先于命中短路，驱逐失败不得重放写入。 | CA05 拒绝路径读取次数 0，写失败保留旧值，驱逐失败无业务重放。 |
 | 10 | [DefaultHybridCache.SetDirectL2Async](https://github.com/dotnet/extensions/blob/ec513f282588f3913b27da41b51bca01c333b3a7/src/Libraries/Microsoft.Extensions.Caching.Hybrid/Internal/DefaultHybridCache.L2.cs#L82) | [UnreliableL2Tests.WriteFailureInvisible](https://github.com/dotnet/extensions/blob/ec513f282588f3913b27da41b51bca01c333b3a7/test/Libraries/Microsoft.Extensions.Caching.Hybrid.Tests/UnreliableL2Tests.cs#L23) | `KvCache.PutAsync` 保留字节快照，显式区分未提交和发出后失联，禁止把远端写入失败隐藏为成功。 | CA07 发出后确认丢失为 cache.unknown，自动重写 0 次，预取消不发起 I/O。CA09 已确认提交后取消仍成功。 |
+| 11 | [CacheAspectSupport.evaluate](https://github.com/spring-projects/spring-framework/blob/e800fef560027f0508e7c82af2115d7efa446e13/spring-context/src/main/java/org/springframework/cache/interceptor/CacheAspectSupport.java#L545-L590) | [AbstractCacheAnnotationTests.testEvictException](https://github.com/spring-projects/spring-framework/blob/e800fef560027f0508e7c82af2115d7efa446e13/spring-context/src/testFixtures/java/org/springframework/context/testfixture/cache/AbstractCacheAnnotationTests.java#L163-L176) | Aop 代理只在写成功后失效，静态 CacheId 与权威版本限定键。 | CA11 提交失败不删除，确认后失效一次，已提交结果不因失效失败改变。 |
 
 并行顺序按 1 建立可控时序替身，2–5 依次冻结键与编码，6–8 使用替身并行开发本地索引、读者副本和登记撤销。9 等待本地状态机合并，10 只等待帧规范与 ICfKv。最后合跑 F06。回退时禁用新 Schema 的读写，先恢复旧编码器和键清单，过期或未验证的旧值直接绕过缓存读取权威数据，不跨版本猜测解码。

@@ -79,6 +79,36 @@ J07 `VersionRecoveryTests.cs` 在 F28 复跑。v2 为同 TypeId 且新增必填 
 
 收集 59 B、4 KiB、64 KiB、上限附近的分配、峰值、吞吐、p95、压缩增量及 1/32/128 个 DTO 的编译增量。比较同目标手写参考，按 [Testing](testing.md) 的固定判据决定回归。结果随锁、目标、签名、诊断、实际读取字节、最小失败输入存入 `artifacts/framework/<sha>/serialization/M4/`。不支持的目标记阻塞，禁止降级为通用反射。
 
+### J-Orders · 订单同值跨入口
+
+M1 建立无标记、同编译 KxJson、引用已编译 DTO 三个消费项目。M2 在 JsonModel 和领域发射器逐一核对字段顺序、可空性、强类型调用和 schema。标记时只允许一份 OrderDraft.JsonCodec，去掉公开属性报 KXGEN002，不能退回另一套编码。未标记项目无 Serialization 包仍需同字节。把 `"Note":" "` 交给解码器成功，后续验证才报 blank。把 Id 写为数值、Note 缺失或插入转义重名键，均零业务调用。
+
+**已做的 BCL 对照。** 隔离 net11.0 控制台，SDK 11.0.101，无外部包。用以下顶层语句复现。输出 63 字节，第二个键偏移 10。此处只运行 UTF-8 原语，未运行 Kx 生成代码或 WASM。
+
+```csharp
+using System.Buffers;
+using System.Globalization;
+using System.Text;
+using System.Text.Json;
+var b = new ArrayBufferWriter<byte>();
+using (var w = new Utf8JsonWriter(b)) {
+    w.WriteStartObject();
+    w.WriteString("Amount", 1.2300m.ToString("0.############################", CultureInfo.InvariantCulture));
+    w.WriteString("Id", 9007199254740993L.ToString(CultureInfo.InvariantCulture));
+    w.WriteString("Note", "月+");
+    w.WriteEndObject();
+}
+Console.WriteLine(Encoding.UTF8.GetString(b.WrittenSpan));
+Console.WriteLine(b.WrittenCount);
+var r = new Utf8JsonReader("""{"Id":"7","\u0049d":"8"}"""u8);
+var seen = new HashSet<string>(StringComparer.Ordinal);
+while (r.Read())
+    if (r.TokenType == JsonTokenType.PropertyName && !seen.Add(r.GetString()!))
+        Console.WriteLine(r.TokenStartIndex);
+```
+
+M3 在 web 切片把 `{"Amount":"1.23","Id":"9007199254740993","Note":"\u6708\u002B"}` 原样交给 H-Orders、H17、S-Orders、R-Orders。分别比较外壳剥离前后的字节，若再次作为字符串编码必须失败。M4 复跑 F28 原 59 字节夹具，新订单样本独立。为 v2 新增必填字段，先演练双读和旧帧重放，缺少 v1 读者阻止切换，回退保留已写 v2 的读者。
+
 ## 上游行为与实施映射
 
 主参照为 dotnet/runtime v11.0.1 的 System.Text.Json，按固定提交核对 [Utf8JsonReader.cs](https://github.com/dotnet/runtime/blob/ee358105ac01d75539f3b08a5afd8230664af4ff/src/libraries/System.Text.Json/src/System/Text/Json/Reader/Utf8JsonReader.cs)、[读取器测试](https://github.com/dotnet/runtime/blob/ee358105ac01d75539f3b08a5afd8230664af4ff/src/libraries/System.Text.Json/tests/System.Text.Json.Tests/Utf8JsonReaderTests.cs)和[生成测试](https://github.com/dotnet/runtime/blob/ee358105ac01d75539f3b08a5afd8230664af4ff/src/libraries/System.Text.Json/tests/System.Text.Json.SourceGeneration.Tests/JsonSerializerContextTests.cs)。主线改动按 Design 的 Reader/Writer 对照复验。只采用 UTF-8 原语与显式元数据模式，Kx 独自定义重复键、数值和历史版本行为。
@@ -93,5 +123,8 @@ J07 `VersionRecoveryTests.cs` 在 F28 复跑。v2 为同 TypeId 且新增必填 
 | 6 | [`JsonSerializerContext.GetTypeInfo`](https://github.com/dotnet/runtime/blob/ee358105ac01d75539f3b08a5afd8230664af4ff/src/libraries/System.Text.Json/src/System/Text/Json/Serialization/JsonSerializerContext.cs#L108) | [`JsonSerializerContextTests.Converters_AndTypeInfoCreator_NotRooted_WhenMetadataNotPresent`](https://github.com/dotnet/runtime/blob/ee358105ac01d75539f3b08a5afd8230664af4ff/src/libraries/System.Text.Json/tests/System.Text.Json.SourceGeneration.Tests/JsonSerializerContextTests.cs#L150) | JsonDiagnostics.cs 对未登记的类型关闭隐式回退，组合消费者按版本绑定读者 | J06、J07、F28，主包无反射补救，三处正文均为 59 字节，旧消息只由 v1 读者复原 |
 | 7 | [GetString](https://github.com/dotnet/runtime/blob/ee358105ac01d75539f3b08a5afd8230664af4ff/src/libraries/System.Text.Json/src/System/Text/Json/Reader/Utf8JsonReader.TryGet.cs#L27) | [TestingGetStringInvalidUTF16](https://github.com/dotnet/runtime/blob/ee358105ac01d75539f3b08a5afd8230664af4ff/src/libraries/System.Text.Json/tests/System.Text.Json.Tests/Utf8JsonReaderTests.TryGet.cs#L1085) 与 [TestingGetStringInvalidUTF8](https://github.com/dotnet/runtime/blob/ee358105ac01d75539f3b08a5afd8230664af4ff/src/libraries/System.Text.Json/tests/System.Text.Json.Tests/Utf8JsonReaderTests.TryGet.cs#L1105) | JsonEmitter.cs 在已确定字符串类型之后隔离解码错误，未知字段同样校验 | J08，未知孤立高代理项偏移 40，路径为空，构造 0 次 |
 | 8 | [TryGetDouble](https://github.com/dotnet/runtime/blob/ee358105ac01d75539f3b08a5afd8230664af4ff/src/libraries/System.Text.Json/src/System/Text/Json/Reader/Utf8JsonReader.TryGet.cs#L1169) | [TestingTooLargeDoubleConversionToInfinity](https://github.com/dotnet/runtime/blob/ee358105ac01d75539f3b08a5afd8230664af4ff/src/libraries/System.Text.Json/tests/System.Text.Json.Tests/Utf8JsonReaderTests.TryGet.cs#L649) | NumericTests.cs 将上游可表示的非有限结果拒绝在 DTO 外 | J08，已声明 double 的 1e400 失败，零系数下溢保留零 |
+| 9 | [AbstractJacksonHttpMessageConverter.readJavaType](https://github.com/spring-projects/spring-framework/blob/6774ccd8e29d35898ef2fa47073e86ade0fc0501/spring-web/src/main/java/org/springframework/http/converter/AbstractJacksonHttpMessageConverter.java#L325-L359) | [JacksonJsonHttpMessageConverterTests.readValidJsonWithUnknownProperty](https://github.com/spring-projects/spring-framework/blob/6774ccd8e29d35898ef2fa47073e86ade0fc0501/spring-web/src/test/java/org/springframework/http/converter/json/JacksonJsonHttpMessageConverterTests.java#L251-L266) | JsonModel 在编译期选闭合 DTO，未知子树检查后跳过，语法失败不泄露原文 | J-Orders 三种注册路径同一正文，数字 Id 零业务调用 |
 
 1 先冻结声明，2–3 与 4–5 各由读写测试方独立造样，6 在两路通过后接入领域。升级失败先停 v2 写入，恢复双读者与原字节，排查首个差异位置。已写 v2 的分区不能直接切为只读 v1。
+
+第 9 步在基础合同冻结后并行准备夹具，集成后复跑本页业务切片，任何权限、兼容或释放断言失败均阻止该入口发布。

@@ -8,6 +8,8 @@ python3 eng/ci/schedule.py --module diagnostics
 
 ## M1 · 公开面和传播语料
 
+**DG-08 / DG-09 宿主入口** 固定 Observe.RunAsync、Availability、Probes、IReadinessCheck 和 Health。只依赖 Core。用应用夹具映射 Boot 状态、私有 HTTP 入口及授权，测试导出器不向网络发送。
+
 在 `src/Kx.Diagnostics/Contracts.cs` 锁定接口，在 `tests/Kx.Diagnostics.Tests/Fixtures/` 放合成时钟、静态清单、假导出器和以下原始向量。建立 `tests/consumers/Kx.Diagnostics.cs` 只引主包。桥用独立 `src/Kx.Diagnostics.OpenTelemetry/`、同名 .Tests 测试目录及单包消费者。消费者借用同一 IClock 装配 Observation 和 `TelemetryExporter(meter,new OtlpEndpoint(transport),clock)`。冻结 IOtlpEndpoint、IOtlpTransport、OtlpReply、IOtlpBody，测试传输只回放原始状态、媒体类型和可分片正文。
 
 * DG-01 输入 `00-0123456789abcdef0123456789abcdef-0000000000000001-03`，格式化后仅 flags 变为 01。全零 trace/span、大写、多个头、ff 版本、少一位、尾空格都拒绝。换用另一上下文 TraceId 不沿用原 Parent。采样 500 时尾部 7fff 采样、8000 不采样。父级未采样不得提升。采样 0 不产生 Span 或 Log，仍有 Count 和 Duration。
@@ -15,11 +17,17 @@ python3 eng/ci/schedule.py --module diagnostics
 
 ## M2 · 并行实现
 
+DG-08 在消费项目用 [Boot](boot.md) 的 minimal 应用加示例工厂，分别编译空配置、仅 span、仅 exporter、二者齐备四种绑定。全部可生成。前两种返回 DisabledObservation.Instance，NewId 和导出次数均为 0。仅有 exporter 时即使另有无键 IIdSource 也在 App.Telemetry(scope) 报 diagnostics.missing_ids，业务和导出次数为 0。齐备时验证指定源与导出器各被调用，删除可空默认值的负控必须令空配置在编译时暴露 KXDI001。M2 只用声明夹具，真实装配在 M4 消费者验证。
+
+Observe.cs 跑 DG-08。两个嵌套操作 cart.ask 和 model.call，采样 1000，假时钟依次 1000、1001、1003、1005，无 Log。核对内层先结束，六项中两条 Duration 为 2、5，内层父 ID 指向外层。采样 0 只有四项指标，禁用后 ID 消费为 0。内层业务抛错且首批导出失败时原异常不变、业务只调用一次。提前 Flush 使活动调用落 unfinished 的变异必须失败。
+
 1. 在 `Propagation.cs`、`Observation.cs` 做 DG-01，显式传父句柄。以两租户交错 A1、B1、A2、B2 验证各自父链接，活动上下文不依赖调用线程。假时钟 103→100，Duration 保持 0；重复 End 再 Dispose 只发一组指标。超过第 64 个句柄返回空操作，非法 ID 不污染输出。
 2. 独立写 `EntryBuffer.cs`、`FlushSession.cs`，做 DG-02、DG-03。先让单 span 发 254 条合法日志再 End，入队 256，丢弃最后一个 Duration，8 批各 32，报告 Sent=256、Dropped=1、Unknown=0。第二批抛错时 Sent=32、Unknown=32、Dropped=193。取消发生在第二批开始前改为 Sent=32、Unknown=0、Dropped=225；消费顺序与序号逐条比对。
 3. 桥组写 `TelemetryExporter.cs`、`OtlpWriter.cs`、`OtlpEndpoint.cs`。DG-05 用 MeterListener 读取单位和标签，重复构造测试不增加 per-request instrument。用独立 OTLP 接收器解析，核对 1001 毫秒编码为 1001000000 的字符串、父子 ID 一致、Error severityNumber=17。注入部分成功、HTTP 429、异常时当前批标 Unknown，禁止重放已投指标。
 
 ## M3 · 故障、竞态与跨模块
+
+Probes.cs 跑 DG-09。Starting、Ready、Draining、Stopped、Failed 在空检查表时依次返回存活与就绪 HTTP 码 (200,503)、(200,200)、(200,503)、(503,503)、(503,503)。注入暂停检查，Ready 切 Draining 后放行，最终必须 503。独立情形推进 100ms 到截止，报告 unknown，后一检查调用 0 次。检查抛错不泄露文本，Live 永不调用检查。未启用映射不匹配路由，权限拒绝零次探测。模拟把模型纳入存活检测的实现必须失败。
 
 * DG-04 让 Flush 与 End 由两个可控屏障分别先到。End 先到时得到真实结果，Flush 先到时得到一次 unfinished，绝无双重终止。两个 Flush 同时等待，验证一组导出、两个相同报告。流在首项断开时只记录一次取消，落后到达的回调不追加记录。
 * DG-04 / F21 在独立夹具中全采样一个根，业务开始时让 US-01 的新存储写一次 `new Kx.Usage.Observation(new Kx.Usage.Meter("p","a","s","global","request","count"),"e1",1000,1,Kx.Usage.Source.Measured)`，预期 Inserted。之后取消业务令牌并抛出预先保存的 `new OperationCanceledException(canary, businessToken)`，在 catch 内显式 End(Cancelled, 未登记码)。把不同 canary 放入业务异常消息、动态 URL、租户、工具参数、未登记码与导出器异常。主例不调用 Log，队列为 Span、Count、Duration 三项。另起会话用 canary 作未知日志名，验证增加一次 Dropped。
@@ -48,6 +56,8 @@ DG-06 另在 1003 启动 Flush，截止 1004。计数装饰器等待生产 OtlpE
 
 ## M4 · 证据与发布
 
+DG-08 导出启用与禁用各跑一次。DG-09 同时保留宿主状态轨迹、探针响应原文和实际检查次数。计时中断未验证的目标关闭外部检查。
+
 归档 DG-01..07 与 F21 的断言、去敏 OTLP 解析记录、包依赖、API 快照、独立 NuGet 消费、NativeAOT、NetWasm、.NET 12 WASI 的结果。比较关闭、未采样、全采样的同一 10,000 次空调用，记录分配、峰值、延迟和发布体积。空句柄热路径分配必须为 0，导出并发为 1，队列从不超过 256，关闭桥后不得根化 OTel SDK 或日志服务。任何未运行目标单独标记。
 
 ## 上游行为与实施映射
@@ -64,5 +74,7 @@ DG-06 另在 1003 启动 Flush，截止 1004。计数装饰器等待生产 OtlpE
 | 6 | [BatchExportProcessor.OnShutdown](https://github.com/open-telemetry/opentelemetry-dotnet/blob/2563321301c8ddaed308a00add77ecfaaa341bf5/src/OpenTelemetry/BatchExportProcessor.cs#L173) | [CheckOnEndRacingShutdownIsAlwaysRejectedOrWaitedFor](https://github.com/open-telemetry/opentelemetry-dotnet/blob/2563321301c8ddaed308a00add77ecfaaa341bf5/test/OpenTelemetry.Tests/Trace/BatchExportActivityProcessorTests.cs#L274) | `Observation.cs` 的 End 与 Flush 同一线性化点，未关闭句柄按创建顺序强制收尾。 | DG-04 两种屏障顺序都只有一个终态，Flush 先到仅一次 unfinished。 |
 | 7 | [OtlpTraceExporter.Export](https://github.com/open-telemetry/opentelemetry-dotnet/blob/2563321301c8ddaed308a00add77ecfaaa341bf5/src/OpenTelemetry.Exporter.OpenTelemetryProtocol/OtlpTraceExporter.cs#L73) | [ToOtlpResourceSpansTest](https://github.com/open-telemetry/opentelemetry-dotnet/blob/2563321301c8ddaed308a00add77ecfaaa341bf5/test/OpenTelemetry.Exporter.OpenTelemetryProtocol.Tests/OtlpTraceExporterTests.cs#L144) | `OtlpWriter.cs` 采用资源和 scope 层次，改写成静态 OTLP JSON；`TelemetryExporter.cs` 分开计数与时长。 | DG-05、DG-06 1001 ms 写成十进制字符串 1001000000，两个请求体 326、299 字节。 |
 | 8 | [OtlpHttpExportClient.SendExportRequest](https://github.com/open-telemetry/opentelemetry-dotnet/blob/2563321301c8ddaed308a00add77ecfaaa341bf5/src/OpenTelemetry.Exporter.OpenTelemetryProtocol/Implementation/ExportClient/OtlpHttpExportClient.cs#L26) | [SendExportRequest_Timeout_ReturnsRetryableFailureResponse](https://github.com/open-telemetry/opentelemetry-dotnet/blob/2563321301c8ddaed308a00add77ecfaaa341bf5/test/OpenTelemetry.Exporter.OpenTelemetryProtocol.Tests/OtlpHttpExportClientTests.cs#L219) | `OtlpEndpoint.PostAsync` 从传输原始回复校验状态与拒绝数；与上游重试提示分离，本会话不重发部分成功批次。 | DG-03、DG-06 第二个子组拒绝 1 条时整批 Unknown=4、Sent=0，Count 保持 1。 |
+| 9 | [SimpleObservation](https://github.com/micrometer-metrics/micrometer/blob/7febb8c35d04f729f22a222a84af172e6aa3bf0d/micrometer-observation/src/main/java/io/micrometer/observation/SimpleObservation.java#L149) | [ObservationTests](https://github.com/micrometer-metrics/micrometer/blob/7febb8c35d04f729f22a222a84af172e6aa3bf0d/micrometer-observation/src/test/java/io/micrometer/observation/ObservationTests.java#L54) | Observe.RunAsync 显式传父句柄。 | DG-08 禁用无 ID，未采样有指标。 |
+| 10 | [AvailabilityProbesHealthEndpointGroups](https://github.com/spring-projects/spring-boot/blob/7d86639408f0a37eeb3fddb484b2dc393626a5c9/module/spring-boot-health/src/main/java/org/springframework/boot/health/autoconfigure/actuate/endpoint/AvailabilityProbesHealthEndpointGroups.java#L59) | [AvailabilityProbesHealthEndpointGroupsTests](https://github.com/spring-projects/spring-boot/blob/7d86639408f0a37eeb3fddb484b2dc393626a5c9/module/spring-boot-health/src/test/java/org/springframework/boot/health/autoconfigure/actuate/endpoint/AvailabilityProbesHealthEndpointGroupsTests.java#L76) | Probes.cs 分离本地存活与有界就绪。 | DG-09 排空时只拒绝就绪。 |
 
 第 1–2 项冻结 ID 与采样规则，第 3、4 项可并行。第 5–6 项共享竞态夹具，第 7–8 项对照固定字节独立推进，最后运行 F21。升级先排空旧会话并保存原指标单位。若网关不兼容则切回上一版 exporter，保持原采样设置，绝不补发 Unknown 批次；目标无 Metrics 支持时只保留主包和显式 exporter。

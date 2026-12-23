@@ -19,7 +19,7 @@ G13 `ExportShapeTests.cs` 对零项、两项和指定 main 的 `[KxExport("All",
 按 Design 的 Core v1 编译夹具和随附 Core 公开签名在测试项目建 `Fixtures/CoreV1.cs`，缺少对照材料时不能验收。G03、G04 独立运行时以测试程序集 Kx.Core 提供与版本 1 完全同签名的最小槽、作用域缓存和释放夹具。记录每次 resolver.Get 的目标槽，核对边和实际构造，不能以这些结果替代 Core 的所有权证明。F07 换成真实候选 Core 后重跑两项及 C11。签名变化先修夹具和错误向量，再更新所有特性。
 
 - 先实现 `KxGenerator.cs`、`Pipeline/Models.cs`、`Pipeline/HintNames.cs`、`Pipeline/Diagnostics.cs`、`Pipeline/KxOutputs.cs`，再并行开发 `Features/Core/Markers.cs`、`BindingReader.cs`、`Graph.cs`、`SlotEmitter.cs`。驱动只注册特性。特性把符号变成值模型，图阶段输出已解析节点、导出及拓扑顺序，发射阶段只读模型。按 Design 分开位置和内容。生成源通过最终编译和实际执行才算正确。
-- G03 `CompositionTests.cs` 用 edge 和 local 两根，各含键 main、other，两条无键注册 id=b,a，闭合泛型 Order 和 Item，两个顺序 20、10 的装饰器、静态工厂与可选 null。分别检查键选择、列表 a,b、Order/Item 独立、进入 10→20、退出 20→10、未启用 Profile 名字不出现在生成文本。比较手写版的上下文、单例共享、两次 scope 隔离和异步释放次数。变更 id 只影响列表的明确排序。
+- G03 `CompositionTests.cs` 用 edge 和 local 两根，各含键 main、other，两条无键注册 id=b,a，闭合泛型 Order 和 Item，两个顺序 20、10 的装饰器、静态工厂与可选 null。分别检查键选择、列表 a,b、Order/Item 独立、进入 10→20、退出 20→10、未启用 Profile 名字不出现在生成文本。比较手写版的上下文、单例共享、两次 scope 隔离和异步释放次数。变更 id 只影响列表的明确排序。构造器、装饰器和 KxProvide 各接收一次 KxContext。两次开域使用相同 trace、不同身份、令牌和截止，分别断言与当前 scope.Context 同引用，取消其一不影响另一域。检查发射体直传 resolver.Context，无 KxSlot<KxContext> 或对应绑定 id。为该形参加 KxFrom 报 KXDI006，改成单例捕获报 KXDI004，撤回后同轮恢复。
 - G04 `GrowthTests.cs` 为 8、32、128、512 个连续菱形创建同构图。每层左右引用同一前驱，合并点依赖两边，全部 Singleton。预期基础节点 1，加每层 3 个槽和 4 条边，目标调用后每节点仅构造一次。按语法树统计节点及边引用，不得内联展开全部路径。另建未导出大子树，检查不生成其槽。构图深度以显式堆栈处理，4096 节点长链只编译并验证终点回边，不以堆栈溢出作为诊断。
 
 ## M3 增量、故障与组合
@@ -38,15 +38,19 @@ G12 `OutputDependencyTests.cs` 分两组运行。先对 Design 的 App 验证读
 
 独立阶段的 G07 检查 Core/Composition 和当前已接入特性的角色、顺序及输出。G08 核对协议版本、缺失签名和通用冲突，专属诊断只对已登记特性运行。G09 用 DTO 签名夹具验证字段值模型、引用程序集可见性和增量失效。G10 用手写同签名服务和槽夹具验证生成装配的图、槽导出与工厂绑定。分别记录在本模块执行的断言集合。
 
-F07 使用真实领域实现，完整复跑 G03、G04、G07、G08 的领域诊断、G09、G10 和双程序集增量用例。联合验收必须覆盖全部 15 个特性，记录各自的实际输入、角色和消费结果。以下列出完整向量。
+F07 使用真实领域实现，完整复跑 G03、G04、G07、G08 的领域诊断、G09、G10 和双程序集增量用例。联合验收必须覆盖全部 17 个特性，记录各自的实际输入、角色和消费结果。以下列出完整向量。
 
-G07 `FeatureRegistrationTests.cs` 根据 Design 表逐一启用 15 个特性。其中 Core/Composition 为生成器本身交付，Core 的运行时单独验收。其余 14 个领域分别提供能触发每个 Role 的最小声明和同域反例。每轮只安装该领域必需的包及候选插件，比较 `(Module,Role,Owner)` 集合、生成文件名、公开成员和可执行输出。另将全部 15 个特性在同一消费者中启用，输出键集合必须等于独立集合按所有者归一后的并集，每个键仅一次。SQLite 专用插件不进入这 15 项。仅启用一个特性时不允许产生其他模块的服务、路由或导入。对 @assembly 聚合表随机打乱输入顺序 20 次，输出必须保持逐字节一致。
+G07 `FeatureRegistrationTests.cs` 根据 Design 表逐一启用 17 个特性。其中 Core/Composition 为生成器本身交付，Core 的运行时单独验收。其余 16 个领域分别提供能触发每个 Role 的最小声明和同域反例。每轮只安装该领域必需的包及候选插件，比较 `(Module,Role,Owner)` 集合、生成文件名、公开成员和可执行输出。另将全部 17 个特性在同一消费者中启用，输出键集合必须等于独立集合按所有者归一后的并集，每个键仅一次。SQLite 专用插件不进入这 17 项。除声明显式依赖的角色外，单特性测试不允许产生其他模块的服务、路由或导入。对 @assembly 聚合表随机打乱输入顺序 20 次，输出必须保持逐字节一致。
 
 G08 `RuntimeSurfaceTests.cs` 制作公开签名相同但 Kx.Generation 元数据分别缺失、重复、为 2 的程序集，调用侧得到 KXGEN001。值为 1 然后删去槽构造参数 factory、已编译 DTO 的静态 JsonCodec getter 或一个必需的委托形参，均为 KXGEN002。只移除显式请求的 RPC 桥应得到 KXRPC005。再添加无关 public 方法，旧消费者仍通过。缺失的是未使用运行库时不得发不相关的诊断。分别预占导出名、标记 DTO 的 `JsonCodec` 和 `__KxJsonCodec`。前者报 KXDI006，后两者每次只报一条 KXSERIALIZATION005，定位已有成员且不发射冲突根。另构造无领域专属码的重复 hint name，只有此类通用冲突报 KXGEN003，不覆盖已有实现。
 
 G09 `SharedDtoTests.cs` 采用 Design 的 Change DTO。分别在一个程序集和“契约程序集 + 两个消费程序集”运行。输入 Revision=9007199254740993、Label="v"，期望精确 UTF-8 JSON `{"Label":"v","Revision":"9007199254740993"}`，无 BOM、无尾 LF。Serialization 的 JsonCodec 只在契约声明方生成一次。HTTP、Hub 两个客户端同用该编码，不允许为已标记类型再产生字段读取器。将同一消息经用户声明的 ChangeCodec 交 Messaging 和 Cache，拆开各自外层帧后内部 JSON 同字节，读回 long 保持精确。去掉 KxJson，只给 RPC 自有 codec 验收，不再编译依赖已删除静态属性的适配器。另将有 long 的 DTO 用作 AI 工具输入，预期仅 KXAI003。对生成的同一 DTO 只改 NotBlank 验证规则，序列化、缓存和 RPC 字段模型均不应因无关诊断位置变化重发。
 
 G10 `CompositionBridgeTests.cs` 按 ServiceGraph 例子将同一 CatalogSlot 传给 HTTP 与 Hub，记录槽引用、构造次数和身份。访问槽本身不触发构造，授权或验证失败仍为零，两个合法调用各产生一份 scoped 目标和代理。将 Build 首参由 CatalogHandler 改成 ICatalog，只有 KXDI003；改成当前轮生成的 ICatalogProxy 类型则 KXDI005。把该类型仅放回工厂方法体后，在同一轮编译成功。
+
+G14 `CompositionInputTests.cs` 独立组用两个测试生成器，一方发 PostInit 的 Early 和常规的 Later，另一方以 GetTypeByMetadataName 读取。用户体中 new Later()。倒序注册后仍须读到 true、false，最终编译零错误。该对照已在 SDK 11.0.101、Roslyn 5.12.0.0 实测，两次均符合，不代表 Kx 已运行。再用签名夹具分别给同一根追加一个默认项和一个显式项，验证用户胜出、取消输入后回到默认、互换顺序字节不变、两个导出返回同一槽。独立消费者从实际插件包加载，不要求 Boot 或 Repositories 包就绪。联合夹具另按 VAL09 增删同键检查，验证变更只重发受影响的装配和传输签名，删除检查及链导出后复原。
+
+F07 使用 17 个真实特性。Boot 的最小集合包含 Core/Composition，公共根按 UnitKey 合并一次，不能把这一合法依赖计为多余产物。用 BT03 改时钟，用 A15 检查代理，删时钟后撤销 Application 和该根 Composition，其他根不变。另建单独预编译的 Shop.Schema，应用声明 Repository 与两个 RepositoryQuery，执行 IOrderRepositoryImpl 工厂并核对 Implementation 仅一份。无效查询只报 KXREPOSITORIES 领域码，诊断夹具去掉对失败类型的用户调用。把 IOrderRepositoryImpl 放进同编译 KxProvide 参数则 KXDI005。保留手写工厂体时成功。领域标记扩展只更新已有角色，禁止重复发射 MessageDispatch、Routes 或 JobTable。
 
 ## M4 发布验收
 
@@ -66,5 +70,6 @@ G10 `CompositionBridgeTests.cs` 按 ServiceGraph 例子将同一 CatalogSlot 传
 | 6 | [`GeneratorDriver.GetRunResult`](https://github.com/dotnet/roslyn/blob/41e834187be12e62d01cfc2255765abbf8ab36b7/src/Compilers/Core/Portable/SourceGeneration/GeneratorDriver.cs#L183) | [`GeneratorDriverTests.IncrementalGenerator_Can_Add_Comparer_To_Combine_Node`](https://github.com/dotnet/roslyn/blob/41e834187be12e62d01cfc2255765abbf8ab36b7/src/Compilers/CSharp/Test/Semantic/SourceGeneration/GeneratorDriverTests.cs#L2024) | 在 `Pipeline/Models.cs` 按内容比较数组，诊断位置和可发射内容分开追踪。 | G05 只改空白不重发，原错误下移两行准确定位。F07 修改公开字段只更新引用它的绑定。 |
 | 7 | [`GeneratorDriver.SetGeneratorException`](https://github.com/dotnet/roslyn/blob/41e834187be12e62d01cfc2255765abbf8ab36b7/src/Compilers/Core/Portable/SourceGeneration/GeneratorDriver.cs#L578) | [`GeneratorDriverTests.Cancellation_During_Execution_Doesnt_Report_As_Generator_Error`](https://github.com/dotnet/roslyn/blob/41e834187be12e62d01cfc2255765abbf8ab36b7/src/Compilers/CSharp/Test/Semantic/SourceGeneration/GeneratorDriverTests.cs#L734) | 在 `KxGenerator.cs` 透传取消，在 `Pipeline/Diagnostics.cs` 只处理可预期的输入错误。内部异常保持失败。 | G06 三个中断点均无 CS8785，重新执行输出与干净驱动相同。 |
 | 8 | [`GeneratorDriver.RunGeneratorsAndUpdateCompilation`](https://github.com/dotnet/roslyn/blob/41e834187be12e62d01cfc2255765abbf8ab36b7/src/Compilers/Core/Portable/SourceGeneration/GeneratorDriver.cs#L66) | [`GeneratorDriverTests.User_Source_Can_Depend_On_Generated_Source`](https://github.com/dotnet/roslyn/blob/41e834187be12e62d01cfc2255765abbf8ab36b7/src/Compilers/CSharp/Test/Semantic/SourceGeneration/GeneratorDriverTests.cs#L242) | 用 `SharedDtoTests.cs` 和 `CompositionBridgeTests.cs` 区分最终用户编译绑定与生成器读取其他生成产物，后者禁止。 | G09 仅生成一次 JsonCodec，9007199254740993 无损往返。G10 代理只出现在工厂体时编译成功。 |
+| 9 | [BeanRegistrationsAotProcessor.processAheadOfTime](https://github.com/spring-projects/spring-framework/blob/e800fef560027f0508e7c82af2115d7efa446e13/spring-beans/src/main/java/org/springframework/beans/factory/aot/BeanRegistrationsAotProcessor.java#L30) | [注册与别名测试](https://github.com/spring-projects/spring-framework/blob/e800fef560027f0508e7c82af2115d7efa446e13/spring-beans/src/test/java/org/springframework/beans/factory/aot/BeanRegistrationsAotProcessorTests.java#L34-L58) | CompositionPlan 统一规范化原始注册，别名导出复用同一槽。 | G14 交换顺序等价，失效时撤销联动输出。 |
 
 完成第 1–2 步后，图解析与发射（3–4）、名称与失效（5–6）、错误恢复（7）并行。第 8 步先按独立阶段边界验证，真实消费链另在 F07 汇合。若增量结果与全新编译不同，独立阶段退回最后通过本地断言的生成器，联合阶段退回最后通过完整 G05–G13 的生成器与运行库组合。允许以同协议手写装配维持独立消费者，禁止用空输出或反射替代缺失代码。

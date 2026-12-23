@@ -10,7 +10,7 @@
 2. N01 `DescriptorTests.cs` 先比较分析器实际规则表与生成器诊断清单夹具，不得重复 ID 或遗漏 SupportedDiagnostics。故意加入重复项，检查失败。以 pragma 和编译选项分别测试静态 Context 存储 Error 与直接调用 Warning，前者仍出现，后者可精确压制。Warning 作为 Error 时保留原 ID 与位置。删去一条注册后，用必命中的负例识别静默缺失。
 3. `FixtureBuilder.cs` 支持带标记 span 的源、多个语法树、用户文件和生成文件、已编译引用、相同全名不同程序集、别名、中文注释、CRLF/LF 和源文件重排。比较键是路径、UTF-16 源位置、长度、ID、参数，不依赖并发枚举顺序。禁止依靠 grep 文本判断语义。
 
-N11 `ProtocolFixtureTests.cs` 从领域公开声明编译内存引用，按 Design 的 v1 符号表逐项断言程序集身份、AssemblyMetadata、解析到的完整名、元数和签名。缺材料或未命中预定分支均阻断验收。按独立生成器编号清单展开全部保留号段，和六条基础、五条领域金标查重，再按实际登记集合比较描述符。给清单变体额外放入 KXRELIABILITY001，N01 必须失败。各已接入规则都用实际违规复验消息。`stage: SaveAsync` 绑定 async void 方法组时，恰一条 KXRELIABILITY001，位置 SaveAsync，消息 `SaveAsync. Use a synchronous stage.`。只将期望参数改为 CommitAsync 必须检出差异。改为同步方法得到零条。
+N11 `ProtocolFixtureTests.cs` 从领域公开声明编译内存引用，按 Design 的 v1 符号表逐项断言程序集身份、AssemblyMetadata、解析到的完整名、元数和签名。缺材料或未命中预定分支均阻断验收。按独立生成器编号清单展开全部保留号段，和六条基础、八条领域金标查重，再按实际登记集合比较描述符。给清单变体额外放入 KXRELIABILITY001，N01 必须失败。各已接入规则都用实际违规复验消息。`stage: SaveAsync` 绑定 async void 方法组时，恰一条 KXRELIABILITY001，位置 SaveAsync，消息 `SaveAsync. Use a synchronous stage.`。只将期望参数改为 CommitAsync 必须检出差异。改为同步方法得到零条。
 
 ## M2 分规则实现
 
@@ -49,6 +49,22 @@ N08 `VersionAndOwnershipTests.cs` 独立阶段用版本 1 的公开签名夹具�
 
 N10 `DomainOperationTests.cs` 在已接入领域规则的版本 1 夹具运行，F08 换真实包。CommitAsync 的 stage 由具名参数传入 async void 方法组、直接把 writer 装箱存字段、在同一 store 内再次提交，按次只得 KXRELIABILITY001、002、003。修正为普通同步方法、只调用 Put、把第二次提交移至外层 await 之后，各为零。用两个默认 Options 实例嵌套 RunAsync 得 KXRESILIENCE001，内层改成 MaxAttempts=1 清零。Never 回调中先等待 vendor.WriteAsync(req)，若返回 Unknown 再写同一 req 得 KXRESILIENCE002，换成 vendor.LookupAsync(req) 清零。相同源放在标记为自动生成的树中不报告，交换语法树顺序后用户位置不变。Sqlite 叶包缺席时只停用 CommitSqliteAsync 检查，基础提交违规必须仍命中。
 
+N10 的 Data 分支由 Data 在驱动 M2 后实现。只读 Data 的 IDataWork、DataOperation、DataCommit、DataPropagation、IWriteSet、IDataSession 公开声明和 Repositories 的 CRUD 签名，按需提供具名依赖桩。以具名实参传 async void 方法组 SaveAsync、异步 lambda、Transaction 返回装箱的 Task，分别只报 KXDATA001，参数 0 为 SaveAsync、async、Transaction。改成同步且已物化的结果清零。把 w 赋到字段、外部局部变量、存储的闭包中分别命中 KXDATA002。在同步 stage 内调 CommitAsync 或 Transaction 分别只得 KXDATA003。顺序 StageUpdate、StageInsert、StageDelete、Publish 及 Transaction 内合法 Nested 各零条。移除 Repositories 后前三条规则仍须命中。另建同名异程序集夹具保证零误报，真实包由 DA05、DA06 和 F08 复测。
+
+N10 增加 Data 回调来源矩阵。令 work 静态类型为 IDataWork，op 为 DataOperation，reply 为 ReadOnlyMemory<byte>，d 为 dynamic。分别替换 `work.CommitAsync(op, stage, reply)` 和两种 Transaction 的回调实参。每个负例单独编译并确认没有 C# 本身的错误，按 Design 断言 KXDATA001 一条、位置与英文参数。再以 pragma、NoWarn、规则级别 none 复跑，结果不变。
+
+| 输入 | 期望 |
+| --- | --- |
+| 直接 `w => {}`、`static w => {}`、`tx => 1`、同编译非虚同步方法组或局部函数、括号包裹和具名实参重排 | 0 条。以同程序集第二个源码文件提供实现体也通过 |
+| 单赋值局部 v、转发参数、字段、属性、工厂返回、条件选择、组合委托、`new Action<IWriteSet>(Save)`、`(Action<IWriteSet>)Save`、`(Action<IWriteSet>)(object)v`、`(Action<IWriteSet>)d` | 定位实参表达式。即使 v 初始值为合法同步 lambda 也拒绝。Transaction 用对应 Func 类型复跑 |
+| 原同步方法改为引用程序集方法组、抽象或可改派的虚方法组、接口方法组、`v.Invoke` | 定位方法名。引入同签名外部 async void 和外部普通 void 均拒绝 |
+| `w => v(w)`、`w => d.Apply(w)`、`w => SaveAsync(w)`（同编译 async void）、`tx => (object)Task.CompletedTask` | 分别命中转发、动态调用、异步调用、异步返回。同步 `tx => next()` 且 next 返回 int 则 0 条 |
+| `work.CommitAsync(op,d,reply)`、`work.Transaction<int>(d)`、`work?.Transaction<int>(d)` | 每项定位入口名。换成 `d.Transaction<int>(d)` 时成员组为空，0 条并记为未覆盖，禁止当作同步证明 |
+
+同一组以未加载插件、去掉协议元数据及生成文件复跑，N08 的必命中断言应能区分这些未覆盖路径。SDK 11.0.101、Roslyn 5.12.0.0 的独立语义探针已观察到 lambda 和方法组的隐式 DelegateCreation，显式转换与 new 的非隐式节点，局部变量与参数的 LocalReference、ParameterReference。静态 IDataWork 接收者加动态实参时 GetMemberGroup 返回对应入口，包含条件访问；接收者本身为 dynamic 时为空。另以最小仓库签名桩编译 [订单示例](repositories.md) 中的 CommitAsync、Transaction 调用，两项均得到隐式 DelegateCreation，目标 AnonymousFunction 的 IsAsync=false。该探针只检查 Roslyn 操作形状，未执行产品诊断。
+
+N13 `ConsumerBuildTests.cs` 在空项目从候选包直接加载分析器，使用独立 Core、Aop 元数据夹具。按 Design 的两行例子先编译 Wrong，再改为 CloseAsync 并 await，分别得唯一 KXANA006 和零条。尝试 NoWarn 与 pragma 均不得隐藏 006。仅将某一具体调用的 KXANA002 提升为错误，改成接口调用后恢复。真实局部变量名为下划线时不得误报。SDK 11.0.101 自建两个方法的 Roslyn 语义探针已读到 Discard、LocalReference 两种目标。另核对 KXBOOT 和 KXREPOSITORIES 号段不与本插件重复，用 F08 复验真实双插件。
+
 ## M4 发布验收
 
 独立阶段对比无插件与仅安装本分析器候选包的签名夹具。F08 再用真实运行库执行无插件、仅分析器、仅生成器、同时安装两者四种组合。核对每组诊断归属、成功编译的包引用及运行时依赖闭包。5.12.0 与 5.13.0 诊断驱动、固定 SDK 实际安装均需加载，无 AD0001、CS8032、CS9057。将干净项目和 1000 个真实用例的编译时间、峰值内存、回调数、逐文件诊断数分别归档。只改变用户空白时位置跟随、总数不变。相同源和相同生成器设置下，启用分析器前后成功消费者的公开 API 与运行行为一致，发布产物无 Kx.Analyzers 或 Roslyn。WASM 两条链分别检查消费包，不把编译器插件部署进 Worker。报告同时保留未覆盖输入类别和 N02–N07 的反例。
@@ -67,5 +83,6 @@ N10 `DomainOperationTests.cs` 在已接入领域规则的版本 1 夹具运行�
 | 6 | [`AnalyzerDriver.CreateAnalyzerGateMapAsync`](https://github.com/dotnet/roslyn/blob/41e834187be12e62d01cfc2255765abbf8ab36b7/src/Compilers/Core/Portable/DiagnosticAnalyzer/AnalyzerDriver.cs#L2251) | [`DiagnosticAnalyzerTests.TestConcurrentAnalyzer`](https://github.com/dotnet/roslyn/blob/41e834187be12e62d01cfc2255765abbf8ab36b7/src/Compilers/CSharp/Test/Emit3/Diagnostics/DiagnosticAnalyzerTests.cs#L1405) | 在 `Analysis/KnownTypes.cs` 为每次编译独立建立符号表。禁止保存进程级用户符号或串行化所有分析。 | N06 100 个编译交错 10 轮与串行集合一致，零 AD0001，单核不计并发证明。 |
 | 7 | [`AnalyzerDriver.IsInGeneratedCode`](https://github.com/dotnet/roslyn/blob/41e834187be12e62d01cfc2255765abbf8ab36b7/src/Compilers/Core/Portable/DiagnosticAnalyzer/AnalyzerDriver.cs#L1255) | [`DiagnosticAnalyzerTests.TestReportingDiagnosticWithInvalidLocation`](https://github.com/dotnet/roslyn/blob/41e834187be12e62d01cfc2255765abbf8ab36b7/src/Compilers/CSharp/Test/Emit3/Diagnostics/DiagnosticAnalyzerTests.cs#L1007) | 在 `Analysis/Locations.cs` 校验主位置和附加位置所属树，按 UTF-16 计算起点与长度。 | N07 假树和越界负例被识别，中文及 emoji 后的位置与标记精确一致。 |
 | 8 | [`AnalyzerDriver.GetAnalyzerActionsAsync`](https://github.com/dotnet/roslyn/blob/41e834187be12e62d01cfc2255765abbf8ab36b7/src/Compilers/Core/Portable/DiagnosticAnalyzer/AnalyzerDriver.cs#L2043) | [`DiagnosticAnalyzerTests.TestAnalyzerWithNoSupportedDiagnostics`](https://github.com/dotnet/roslyn/blob/41e834187be12e62d01cfc2255765abbf8ab36b7/src/Compilers/CSharp/Test/Emit3/Diagnostics/DiagnosticAnalyzerTests.cs#L1263) | 由 `VersionAndOwnershipTests.cs` 在每个已装载的规则集触发已知错误，防止回调缺席被当成干净编译。 | N11 核对独立签名及消息，N12 四条重发分支命中数 1、0、1、0。N08 版本不符时独立消费者的命中测试失败；双插件路径只有一次 KXGEN001，禁传凭证只报 KXSECURITY004。 |
+| 9 | [AnalyzerDriver](https://github.com/dotnet/roslyn/blob/41e834187be12e62d01cfc2255765abbf8ab36b7/src/Compilers/Core/Portable/DiagnosticAnalyzer/AnalyzerDriver.cs#L960) | [TestReportingNotConfigurableDiagnostic](https://github.com/dotnet/roslyn/blob/41e834187be12e62d01cfc2255765abbf8ab36b7/src/Compilers/CSharp/Test/Emit3/Diagnostics/DiagnosticAnalyzerTests.cs#L1130) | 在实际消费构建验证不可配置错误和可升级警告。 | N13 用 NoWarn 时仍报告释放错误，修复后清零。 |
 
 第 1 步固定描述符后，并行完成第 2–4 步的三组规则与第 5–7 步的分析隔离。第 8 步先完成本地签名夹具，在 F08 复验双插件及领域组合。定位、严重度、版本或并发行为回归时，独立阶段退回通过本地 N01–N12 断言的分析器，联合阶段退回已通过 F08 的插件组合，并重新编译受影响消费者。不得以静默停用分析器或全局压制告警为通过条件。

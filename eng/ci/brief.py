@@ -7,7 +7,7 @@ import re
 import subprocess
 
 from checks import load, require
-from framework import MODULES, ROOT, acceptance, read_catalog
+from framework import MODULES, ROOT, acceptance, experience, read_catalog
 from schedule import LOCK, SQ, STAGES, invalidated, lock_data, ready, schedule, validate_lock
 
 
@@ -15,19 +15,22 @@ from schedule import LOCK, SQ, STAGES, invalidated, lock_data, ready, schedule, 
 PUBLIC = {
     "core": ("公开签名", "上下文的不可变条件", "作用域的调用者责任", "上层复用时不能跨越的边界"),
     "cloudflare": ("包与入口", "可移植签名", "资源与差异处理", "能力清单与入口裁决"),
-    "messaging": ("公开契约", "消费循环与宿主", "可装配入口与主机翻译"),
+    "messaging": ("业务入口 · 发一条消息或通知本地订阅者", "公开契约", "消费循环与宿主", "可装配入口与主机翻译"),
     "streaming": ("发布面与所有权", "拉取、取消与故障优先级", "跨协议的编码与位置"),
-    "http": ("编译与运行边界", "路由和内容决策", "响应状态与错误", "SSE 与 Worker 桥", "编码边界和终止判定", "调用边界和失败收口"),
+    "http": ("从空项目到订单接口 · H-Orders", "编译与运行边界", "路由和内容决策", "响应状态与错误", "SSE 与 Worker 桥", "编码边界和终止判定", "调用边界和失败收口"),
     "signalr": ("公开签名和边界", "连接与调用状态机", "JSON 与 Hub 的双重约束", "客户端、目录和宿主接线"),
-    "reliability": ("公开 API", "装配、提交证据与租约恢复"),
-    "execution": ("公开契约", "入口、转移与恢复裁决"),
+    "reliability": ("业务入口 · 原子收件和提交后通知", "公开 API", "装配、提交证据与租约恢复"),
+    "execution": ("业务入口 · 定时任务和分块作业", "公开契约", "入口、转移与恢复裁决"),
     "resilience": ("公开 API", "装配证明与失败裁决"),
     "usage": ("公开契约", "数据、重放与边界"),
     "testing": ("公开契约与时序规则", "证据分层与性能裁定"),
     "ai": ("公开契约", "从请求到回执的校验责任", "流和失败边界"),
-    "generators": ("特性登记与版本协定", "DI 用户声明 · 只在编译期出现"),
+    "generators": ("应用作者的构建路径", "特性登记与版本协定", "DI 用户声明 · 只在编译期出现"),
     "analyzers": ("驱动契约与规则归属", "首批规则"),
     "sqlite": ("独立包与执行器",),
+    "data": ("用户入口和公开契约", "数据源、装配与资源归属", "事务、恢复与异常"),
+    "repositories": ("公开协议", "写入、审计与原子组合"),
+    "boot": ("CLI 与模板契约", "公开签名"),
     "aop": ("稳定签名", "编译期声明"),
 }
 
@@ -41,8 +44,10 @@ def providers(name, data, finish):
         names.update(("cloudflare", "sqlite", "streaming", "testing"))
     if name == "generators":
         names.add("core")
+    if name == "data":
+        names.add("boot")
     if name == "analyzers":
-        names.update(("core", "generators", "aop", "reliability", "resilience"))
+        names.update(("core", "generators", "aop", "reliability", "resilience", "data", "repositories"))
     result = names - {name}
     require(result <= PUBLIC.keys(), f"Unclassified public input for {name}")
     return sorted(result)
@@ -66,17 +71,21 @@ def public_contract(name, consumer, read):
         text = re.sub(r"(?m)^SQLite 在最后一个业务守卫后.*\n", "", text)
         require("kx_guard" not in text and "RequireWindow" in text, "Atomic surface drift")
     if name == "sqlite":
-        if consumer == "cloudflare":
+        if consumer in {"cloudflare", "data"}:
             binding = read("docs/sqlite/runtime/cloudflare.md")
             begin, end = "### Binding contracts", "## Pinned Worker and entry points"
             require(binding.count(begin) == binding.count(end) == 1, "Worker port headings")
-            text = binding[binding.index(begin):binding.index(end)]
+            ports = binding[binding.index(begin):binding.index(end)]
+            text = ports if consumer == "cloudflare" else text + "\n" + ports
         elif consumer == "wasm":
             upgrades = read("docs/sqlite/contracts/upgrades.tsv")
             require([r.split("\t")[0] for r in upgrades.splitlines()[1:]] ==
                     [f"U{n:02}" for n in range(1, 11)], "Missing host upgrade contract")
             text += "\n```tsv\n" + upgrades.rstrip() + "\n```\n"
-        elif consumer == "reliability":
+        elif consumer == "repositories":
+            text += sections(read("docs/sqlite/api/codegen.md"), ("Consumer workflow", "Type and write policy",
+                                                                    "Deterministic Roslyn output"))
+        if consumer in {"reliability", "data"}:
             text += sections(read("docs/sqlite/runtime/transactions.md"), ("C# entry points", "Batch contract and direct counts"))
     require(text.strip() and text.count("\n```") % 2 == 0, "Incomplete contract " + name)
     return text
@@ -114,7 +123,16 @@ def material(name, data, spec, start, finish, plan, design):
     instructions += edge_sheet(start, finish, [name + "." + s for s in STAGES])
     for key, value in {**entry, **spec[entry["id"]]}.items():
         instructions += f"\n* `{key}`　{value}"
-    instructions += "\n"
+    route = experience(gates, spec)[name]
+    instructions += "\n\n## 应用验收\n\n"
+    instructions += f"`dotnet kx new Shop --starter {route['starter']}` → `cd Shop` → `dotnet tool restore` → "
+    instructions += "`dotnet kx build` → "
+    if route["slice"] != "app":
+        instructions += "`dotnet kx test-slice app` → "
+    instructions += f"`dotnet kx test-slice {route['slice']}` → `dotnet kx explain --format json`。按本页加入用例所需声明。"
+    if name == "ci":
+        instructions += "该命令序列只作输入文本，文档检查仅运行 Python。"
+    instructions += f"\n\n{route['case']} · {route['entry']}\n\n{route['override']}\n\n{route['assertion']}\n"
     if name == "ci":
         instructions += ci_oracle(start, finish)
     design_text = design(f"{ROOT}/{name}.md")
