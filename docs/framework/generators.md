@@ -2,7 +2,7 @@
 
 在 Plan 根目录运行 `python3 eng/ci/schedule.py --module generators` 查看并行前置项。此命令只检查文档与计划。以下为后续实现和证明标准。
 
-本模块独占 `src/Kx.Generators/` 和 `tests/Kx.Generators.Tests/` 中的驱动、共享基础和 `Features/Core/`。各领域分别拥有自己的 `Features/<PascalModule>/` 与同名测试子目录。领域提交只能提供 Register 和测试，不改全局顺序。驱动所有者按模块名 Ordinal 在集成时增补注册调用，未接入前领域测试直接调本特性。SQLite 生成器保持原实现边界。[Core](core.md) 的手写装配独立实施，编译测试先用公开签名夹具。
+本模块独占 `src/Kx.Generators/` 和 `tests/Kx.Generators.Tests/` 中的驱动、共享基础和 `Features/Core/`。各领域分别拥有自己的 `Features/<PascalModule>/` 与同名测试子目录。Scheduler 与 Batch 按 G16 在 Execution 特性的同名子目录交付读取器与测试，其余领域提供 Register 和测试，不改全局顺序。驱动所有者按模块名 Ordinal 在集成时增补注册调用，未接入前领域测试直接调本特性。SQLite 生成器保持原实现边界。[Core](core.md) 的手写装配独立实施，编译测试先用公开签名夹具。
 
 ## M1 合同与负例
 
@@ -14,6 +14,8 @@ G11 `OutputOwnershipTests.cs` 锁定 Design 的三个 hint 样本，给 Demo 改
 
 G13 `ExportShapeTests.cs` 对零项、两项和指定 main 的 `[KxExport("All", typeof(IReadOnlyList<IReader>))]` 逐一编译，每次只报 KXDI006 于导出，整根无产物。改为导出显式 ReaderGroup，构造参数分别为无键列表和标有 KxFrom("main") 的列表。预期空数组、id 为 a,b 的数组、仅 main 的数组，不发集合槽。另将合法标量出口的根名/出口名逐个改为 App/App、ReadSlot/Read、__KxSlots/Read、App/__KxSlots。仅第三组定位根，其余定位导出，各报一次 KXDI006，无 KXGEN003。App/Read 恢复 Read、ReadSlot、一个私有嵌套容器及可由外层访问的 internal 槽字段，最终编译无 CS0542、CS0122。
 
+**G16**　在 `src/Kx.Generators/Pipeline/DtoShape.cs` 冻结 G09 的共享不可变字段模型，先用手写签名验证，四个消费域分别接入。在 `tests/Kx.Generators.Tests/FeatureIsolationTests.cs` 固定空工程、PriceBook 和含无关传递引用的 PriceBook。用最小 Core 公开契约定义无参 PriceBook，Read() 返回 42，Scoped 绑定 price，导出 Quote。库内手写公开门面 `static int Current(KxScope scope) => Prices.Quote(scope).Read()`，Prices 是本库 internal 组合根。下游只调用公开门面。基准集合只含固定标记和预定的一个 Composition，单列 SDK 内置生成器。
+
 ## M2 增量生成与装配
 
 按 Design 的 Core v1 编译夹具和随附 Core 公开签名在测试项目建 `Fixtures/CoreV1.cs`，缺少对照材料时不能验收。G03、G04 独立运行时以测试程序集 Kx.Core 提供与版本 1 完全同签名的最小槽、作用域缓存和释放夹具。记录每次 resolver.Get 的目标槽，核对边和实际构造，不能以这些结果替代 Core 的所有权证明。F07 换成真实候选 Core 后重跑两项及 C11。签名变化先修夹具和错误向量，再更新所有特性。
@@ -21,6 +23,8 @@ G13 `ExportShapeTests.cs` 对零项、两项和指定 main 的 `[KxExport("All",
 - 先实现 `KxGenerator.cs`、`Pipeline/Models.cs`、`Pipeline/HintNames.cs`、`Pipeline/Diagnostics.cs`、`Pipeline/KxOutputs.cs`，再并行开发 `Features/Core/Markers.cs`、`BindingReader.cs`、`Graph.cs`、`SlotEmitter.cs`。驱动只注册特性。特性把符号变成值模型，图阶段输出已解析节点、导出及拓扑顺序，发射阶段只读模型。按 Design 分开位置和内容。生成源通过最终编译和实际执行才算正确。
 - G03 `CompositionTests.cs` 用 edge 和 local 两根，各含键 main、other，两条无键注册 id=b,a，闭合泛型 Order 和 Item，两个顺序 20、10 的装饰器、静态工厂与可选 null。分别检查键选择、列表 a,b、Order/Item 独立、进入 10→20、退出 20→10、未启用 Profile 名字不出现在生成文本。比较手写版的上下文、单例共享、两次 scope 隔离和异步释放次数。变更 id 只影响列表的明确排序。构造器、装饰器和 KxProvide 各接收一次 KxContext。两次开域使用相同 trace、不同身份、令牌和截止，分别断言与当前 scope.Context 同引用，取消其一不影响另一域。检查发射体直传 resolver.Context，无 KxSlot<KxContext> 或对应绑定 id。为该形参加 KxFrom 报 KXDI006，改成单例捕获报 KXDI004，撤回后同轮恢复。
 - G04 `GrowthTests.cs` 为 8、32、128、512 个连续菱形创建同构图。每层左右引用同一前驱，合并点依赖两边，全部 Singleton。预期基础节点 1，加每层 3 个槽和 4 条边，目标调用后每节点仅构造一次。按语法树统计节点及边引用，不得内联展开全部路径。另建未导出大子树，检查不生成其槽。构图深度以显式堆栈处理，4096 节点长链只编译并验证终点回边，不以堆栈溢出作为诊断。
+
+**G16**　实现各候选的延迟签名检查，按本键记录 Read、Bind、Emit。空输入禁止领域签名读取和输出，未触发的模块不能留下单元。测试用两种假领域源对照冲突与失效，撤下唯一声明后其所有角色消失，PriceBook 的内容与 hint 保持。独立 CI 只需已登记特性及其桩。
 
 ## M3 增量、故障与组合
 
@@ -59,9 +63,13 @@ F07 使用 17 个真实特性。Boot 的最小集合包含 Core/Composition，�
 - M3 仅留 Rate 导出。撤回首选演示一条 KXDI002，位置 KxExport，候选 air、road。两个首选也只得一条 KXDI002，定位 road 的 Primary，再将消费者改为只依赖列表仍拒绝。恢复唯一首选并切至 air，Rate 改为 12。加入 Singleton 持有包含 Scoped 的列表仍报 KXDI004。重排文件与标记顺序，比较未改语义的生成源码及报告，均须相同。在同一 driver 重跑，只改首选应只失效该根与其关联报告，另一个根字节不变。独立 M4 用已打包插件和签名夹具，F07 再用真实 Core、Boot，比对标量、列表和报告中的实际 id。
 - 本地 2026-12-24，SDK 11.0.101、Roslyn 5.12.0.0 在 C# 14 和 15 读取两个同类多次标记。显式 Primary=true 对应一个布尔 NamedArgument，未写属性时集合为空。主键与绑定顺序不能取自属性数组下标。该实验没有执行 Kx 生成器。
 
+**G16**　F07 在真实 17 项登记后，按 G07 逐域增加、删除、换错版再恢复。CA11 保留 StandardStarter 的无键时钟与 prices 键的单例 ICacheCodec，单独引用内存实现仍缺缓存绑定，追加显式 UseMemoryCache 后成功，自备同键 ICache 后默认退让。单独 Scheduled 只需 Scheduler 与 Core，引入 Integration.Groups 仍只有本地项，加 DurableSchedules 后同一调度只进持久项。加带 Chunk 的 Job 后仍只发一份 JobTable。RPC 同接口双绑定删一条必需流桥，整接口停发，第二个独立非流接口保持。对每步比较增量重跑和干净编译的角色、诊断与源码。
+
 ## M4 发布验收
 
 `tests/consumers/Kx.Generators.cs` 用签名夹具分别执行无插件手写、仅本插件、与测试分析器并存、与测试生成器并存四组。候选插件必须由实际 NuGet 包加载。与真实 Analyzers 的组合在 F08 验收。SQLite 专用插件独立发布，双方包就绪后另做共存回归，不能作为本模块 M4 或 F07 的前置项。固定 SDK 编译器和 Roslyn 5.13 驱动分别加载。检查无 CS8032、CS9057、CS8785 和缺失 DLL，包中无 lib/runtime 资产，无传递 Roslyn。net10.0、net11.0 消费者发布后检查实际调用、裁剪和模块隔离。当前 NetWasm（N）只运行生成的消费代码。保留每个变异的输入、诊断、源摘要、步骤状态、实际解析次数、峰值分配、冷/热编译时长、生成/压缩字节及工具链版本。不得把锁定源码快照当作包可安装的证据。
+
+**G16**　从独立本地源打包 PriceBook，检查 nuspec、包内路径、`dotnet msbuild <项目> -nologo -t:ResolveLockFileAnalyzers -getItem:Analyzer` 输出中筛选的 Kx 插件及 AssemblyRef。用只安装 PriceBook 的干净下游通过库的传递依赖 Core 创建根和作用域，再调 Current，结果仍为 42，下游无插件、无新增 Kx 生成树。把测试副本 PrivateAssets 改成 none，必须在 nuspec 检出泄漏。记录空输入与单根的生成时间、分配和输出体积，基线按现有性能门执行。
 
 ## 上游行为与实施映射
 
@@ -79,5 +87,6 @@ F07 使用 17 个真实特性。Boot 的最小集合包含 Core/Composition，�
 | 8 | [`GeneratorDriver.RunGeneratorsAndUpdateCompilation`](https://github.com/dotnet/roslyn/blob/41e834187be12e62d01cfc2255765abbf8ab36b7/src/Compilers/Core/Portable/SourceGeneration/GeneratorDriver.cs#L66) | [`GeneratorDriverTests.User_Source_Can_Depend_On_Generated_Source`](https://github.com/dotnet/roslyn/blob/41e834187be12e62d01cfc2255765abbf8ab36b7/src/Compilers/CSharp/Test/Semantic/SourceGeneration/GeneratorDriverTests.cs#L242) | 用 `SharedDtoTests.cs` 和 `CompositionBridgeTests.cs` 区分最终用户编译绑定与生成器读取其他生成产物，后者禁止。 | G09 仅生成一次 JsonCodec，9007199254740993 无损往返。G10 代理只出现在工厂体时编译成功。 |
 | 9 | [BeanRegistrationsAotProcessor.processAheadOfTime](https://github.com/spring-projects/spring-framework/blob/e800fef560027f0508e7c82af2115d7efa446e13/spring-beans/src/main/java/org/springframework/beans/factory/aot/BeanRegistrationsAotProcessor.java#L30) | [注册与别名测试](https://github.com/spring-projects/spring-framework/blob/e800fef560027f0508e7c82af2115d7efa446e13/spring-beans/src/test/java/org/springframework/beans/factory/aot/BeanRegistrationsAotProcessorTests.java#L34-L58) | CompositionPlan 统一规范化原始注册，别名导出复用同一槽。 | G14 交换顺序等价，失效时撤销联动输出。 |
 | 10 | [DefaultListableBeanFactory](https://github.com/spring-projects/spring-framework/blob/e800fef560027f0508e7c82af2115d7efa446e13/spring-beans/src/main/java/org/springframework/beans/factory/support/DefaultListableBeanFactory.java#L2090-L2113) | [DefaultListableBeanFactoryTests](https://github.com/spring-projects/spring-framework/blob/e800fef560027f0508e7c82af2115d7efa446e13/spring-beans/src/test/java/org/springframework/beans/factory/DefaultListableBeanFactoryTests.java#L1835-L1845) | 将首选候选前移到编译期，集合和显式键隔离。 | G15 重复首选稳定定位，换唯一首选只更新受影响的根。 |
+| 11 | [ResolvePackageAssets](https://github.com/dotnet/sdk/blob/2b2b3b81a48ded73d2583c6eb1682ab6a5eb8790/src/Tasks/Microsoft.NET.Build.Tasks/ResolvePackageAssets.cs#L929-L946) | [GivenThatWeWantToUseAnalyzers](https://github.com/dotnet/sdk/blob/2b2b3b81a48ded73d2583c6eb1682ab6a5eb8790/test/Microsoft.NET.Build.Tests/GivenThatWeWantToUseAnalyzers.cs#L328-L344) | 从 SDK 实际选中的生成器资产核对目标和包，而后验证单驱动的领域输入。 | G16 空、单根和组合还原可区分。撤销后无旧产物。 |
 
 完成第 1–2 步后，图解析与发射（3–4）、名称与失效（5–6）、错误恢复（7）并行。第 8 步先按独立阶段边界验证，真实消费链另在 F07 汇合。若增量结果与全新编译不同，独立阶段退回最后通过本地断言的生成器，联合阶段退回最后通过完整 G05–G13 的生成器与运行库组合。允许以同协议手写装配维持独立消费者，禁止用空输出或反射替代缺失代码。

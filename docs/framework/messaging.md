@@ -4,6 +4,9 @@ Kx 的模块目录为 `src/Kx.Messaging/`、`src/Kx.Messaging.Cloudflare/`，测
 
 ## M1 合同与负例
 
+- MSG20 独立消费者只装 Messaging，先禁用生成器，按 Design 的 Counted 发送，输出一份长度为 1 的正文 07，提交 1 次，IIdSource 1 次，核对 Kind、Version、目标、UTC 和回执。再开生成器对比同一固定输入的逐字节帧。用会在构造时抛错的隔离器、接收者与持久端口做负控，三者均不触达。缺目标和错误版本零提交。接单确认丢失只回原 Id 的 SubmittedUnknown。M2 在 `MessageSender.cs` 实现，不从云叶包取工厂。M3 只装本地事件且无 transport 仍可通知，反向只装 sender 无 IQuarantine 仍可提交。M4 对比发布依赖与 AOT 引用，禁止传递引入可靠、集成、SQL 和作业模块。
+- 本地取固定提交 6774ccd8e29d35898ef2fa47073e86ade0fc0501 的 MessageSendingTemplateTests 和 TestMessagePostProcessor，以 spring-messaging 7.1.1 运行 JUnit。最初 10/11，失败项缺 tools.jackson.core.JacksonException。补齐测试类路径的 Jackson core/databind 3.1.3、annotations 2.21 后 11/11。这里只验证 Spring 参照，不能据此为 Kx 引入 JSON 依赖。
+
 - `Contracts.cs`、`Frame.cs` 先冻结 public API 与独立消费快照。MSG01 手写参照帧 `4b5801` 应失败。正例 Id=A、Kind=k、v1、两个空引用、时刻 0、body=ff，完整十六进制 `4b584d01 0141 016b 0001 00 00 0000000000000000 00000001 ff`。逐字节截断、超长前缀、版本 0 和追加尾字节，处理器计数全零。
 - `src/Kx.Generators/Features/Messaging/` 及 `tests/Kx.Generators.Tests/Features/Messaging/` 开 MSG02。重复三元组、错误 codec 分别锁定 KXMESSAGING001/002，旧新版本各注册一次编译成功。同一 ID 重投两次不被本层去重；将结果发成新事件，断言新 ID、父 ID 与原关联 ID。
 

@@ -2,7 +2,7 @@
 
 **从用户任务开始领取。** [需求表](requirements.tsv) 绑定用户、目标、优先级、可观察结果、恢复方式和联合场景。[应用消费表](experience.tsv) 给出最短可运行路径。[实施总表](README.md) 分配阶段、文件与门。[联合验收](acceptance.tsv) 列出全部参与者的回归项。Plan 锁定的 Design 同名页规定产品边界。
 
-`PRD01–PRD31` 是本轮补充的用户结果。每个模块同时保留原有能力、兼容、性能与错误用例。P0 在基础能力进入使用前完成，P1 在启用对应扩展前完成。完整版本要求两组均通过。独立库可以单独通过，不必先交付全部应用。
+`PRD01–PRD39` 是本轮补充的用户结果。每个模块同时保留原有能力、兼容、性能与错误用例。P0 在基础能力进入使用前完成，P1 在启用对应扩展前完成。完整版本要求两组均通过。独立库可以单独通过，不必先交付全部应用。
 
 ## 领取与证据路径
 
@@ -30,7 +30,31 @@ python3 eng/ci/product.py
 | M4 | 模块负责人从归档包干净安装，核验启动、升级、裁剪、版本差异、费用与回退。交出候选清单、用户示例、可修复诊断、迁移说明和已知限制 | 依赖模块没有对应证据时记录独立结果，组合保持未通过 |
 | F 与 E | F 的 owner 负责联合驱动，E 的首个门负责人串起原始输入到最终状态。同一故障必须有修复前的检出和修复后的清洁重跑 | 撤销失败节点及受影响后继，未变化的模块仍独立保留既有结果。不可将旧版本证据改写成新提交 |
 
-空集开始时所有 31 个 M1 可以并行。先交付 [Core](core.md)、编译驱动、分析器与 SDK 签名夹具，SQLite 的 27 个内部任务和宿主原语验证并行展开。上层同时写业务消费者与手工预期。哪个节点可以签收只看 `schedule.py --ready` 给出的依赖和实际结果。`--waves` 是最早可验收顺序的推演，不能代替执行记录。
+空集开始时所有 39 个 M1 可以并行。先交付 [Core](core.md)、编译驱动、分析器与 SDK 签名夹具，SQLite 的 27 个内部任务和宿主原语验证并行展开。上层同时写业务消费者与手工预期。哪个节点可以签收只看 `schedule.py --ready` 给出的依赖和实际结果。`--waves` 是最早可验收顺序的推演，不能代替执行记录。
+
+## 按需安装与功能交接
+
+从一条业务操作选根项目，取 [框架直接引用表](packages.tsv) 的传递闭包。下表省去 `Kx.` 前缀。收到某项传递引用不会启用新行为。应用必须显式登记策略、端口和能力，启动前核对所需的声明与版本。无默认提供者时按领域合同拒绝装配。业务代码不应为了库的拆分增加分派分支。
+
+| 用户任务 | 最小边界 | 单独选择的能力与旧用例交接 |
+| --- | --- | --- |
+| 现有服务接入 | Core 管作用域、调用上下文和资源所有权 | Boot 只在选择静态应用根时使用，Boot.Tool 在工程外运行。Aop 只包围被选入口。C15、BT12、A17 |
+| 规则和输入 | Configuration、Validation、Security 都能分别只依赖 Core | Cloudflare.Configuration 读宿主输入。格式化由消费端决定，身份适配器由宿主提供。CFG12、VAL11、SEC12 |
+| 可替换缓存 | Cache 接定制实现或独立读穿 | Cache.Memory 与 Cloudflare.Cache 分开安装，CA11 内存默认还需应用声明。CA13 核对只装 KV 时无本地实现 |
+| 模型与编译 | Serialization 可独立使用，运行时不引 Roslyn | Generators 与 Analyzers 可各自安装。领域贡献静态特性，SQL 保留专用生成器。J-Isolation、G16、N15 |
+| SQL 与仓库 | Sqlite 可独立构造查询。Data 提供单资源工作单元。Repositories 提供接口和行映射 | 本地或云执行器另选，Data.Reliable 接原子意图。S7、DA08、RP04 保留原合同 |
+| 租户与分片 | 单资源继续用 Data。多目标目录装 Data.Routing | 按键分库分表再装 Data.Sharding。RT01–08、SH01–10 验无回落、表组、批读和整桶迁移。目录不隐式开多个连接 |
+| 跨对象读与部署 | Data.Projection 接收版本化更新，和分片互不依赖 | DA14、RP17、S9 在 E14 汇合。S8、DA10–12 的部署和恢复交给独立 Data.Migrations，BT12 仅转发。E12、E18、E22 保留工具回归 |
+| 平台与存储 | Cloudflare.Runtime、Providers 分别拥有平台端口与对象语义 | 具体适配按需选 Cloudflare.Runtime.SharpFlare 和 Providers.Cloudflare。数据库另走 SQL 端口，管理 API 移交 Cloudflare.Management。CF5、CF10–15 归 F39 |
+| 请求、连接与流 | Http、SignalR、Rpc、Streaming 可分别使用 | Rpc.Http 或 Rpc.SignalR 提供普通调用。流式调用才装 Rpc.Http.Sse 或 Rpc.SignalR.Streaming。F12–F15 仍覆盖取消、断线和双传输 |
+| 事件、恢复与重试 | Messaging 定义信封，Reliability 持有原子记录，Resilience 管重试策略 | 队列桥与 SQL 日志适配按宿主选择。MSG20、REL23、RS16、F17、F18 防止重复重试和提前确认 |
+| 作业与批处理 | Execution 管持久状态和租约。Scheduler、Batch 各自只需 Core | Scheduler.Execution、Batch.Execution 由持久场景显式接入。EX22–27 与 SC01–05、BA01–05 同时保留，EX29 核对扩展提交 |
+| 集成流 | Integration 处理消息路由、变换与拆分 | Integration.Reliable 增加可靠转发，Integration.Groups 增加持久聚合与超时。IN17、IN18、IN25 对照 |
+| 诊断与费用 | Diagnostics 管本地信号，Usage 记录计量 | Diagnostics.Health 不要求导出器，Diagnostics.OpenTelemetry 另装。Usage.Pricing 才处理价格和结算。DG-11、US-12 |
+| 模型与代理 | AI 负责模型协议，Harness 负责会话和工具策略。AI.Retrieval 只需 Core | 云检索与模型供应商分装。AI.Mcp 承接 AI-05，远端调用按 MC01–05。持久会话用 Harness.Execution，异步审批再装 Harness.Approvals。AI-18、HA-18 |
+| 验证与发布 | Testing 只供独立消费者。WASM 和文档 CI 不发行运行库 | T12、W9 和 DX03 分别检查进程、部署与项目引用。文档通过不替代运行环境资格 |
+
+**迁移顺序**　先冻结旧入口的输入、输出、错误与次数，再分离项目和公开接口。每次只替换一个提供者，同一套调用分别跑最小根和扩展根。新旧编号并行保留。撤掉扩展后重建最小根，旧数据、待处理任务和未决提交仍可读且有归属，方可移除旧注册。涉及写权切换的路径先封写、对账、换代后再放行。旧端不得与新端同时宣告写权。
 
 ## 产品评审场景与执行人
 
@@ -61,6 +85,28 @@ python3 eng/ci/product.py
 2. 由获权值班入口按原租户分页查询未决键、显示静态线路、读取作业与会话。并行推进一次作业 revision，防止拼接不同版本。中断观察连接后重新授权。原业务发送、工具执行、模型调用与费用增量均为零。用缺参模板发起独立新请求也必须在出网前失败。
 3. 单独破坏导出器和缓存，对照原错误和原始计数。恢复兼容的处理器与观察入口。只有经独立授权并核实提交状态的恢复命令才能推进，单纯浏览不触发恢复。用原键、版本和快照逐项核账。
 
+### E18 · Routing 负责迁移中的准确选址
+
+1. `tests/framework/E18/BucketMoveTests.cs` 在 A、B 的独立资源上使用 o1。按 SH02 预先算出桶 125，用 MG01 核验目标，再冻结 A 的该桶。按 SH07–10 复制权威行、子项、版本、墓碑和终局记录。部署工具的 M、A 证明独立保存，N 只取对应准入状态。
+2. 在确认前中断，注入旧代写和旧投影帧。对未核验目标的写入次数为零，B 与其路由、原版本不变。删掉 active 判断须产生错误写，漏搬完成记录须暴露重复。恢复核验后只允许一个写端，原命令重放不得二次入账。
+3. 对新版本执行 RP17 水位点读和列表，重投原意图并核销。切换后接过写入的目标不可原地切回，按 SH08 提升代际重新核验。E14 仍单独覆盖无分片时的投影读，另装 Routing 和 Sharding 重放同一 A、B 样本。
+
+### E19 · Scheduler 负责持久导入
+
+`tests/framework/E19/ImportRestartTests.cs` 按 [Execution 的双桥示例](execution.md) 接入 EX22、EX27，用 SC01 的同一到期槽重送两次，SC05 保留一次合法提交。BA01 给 0 至 100，输出加一。分别在第二页提交前和确认丢失后停机。前者恢复位置 50，后者先查证位置 100 才继续。旧持有人不能推进，最终 1 至 101 无重复。把最后一片与超时扫描交换顺序，分别重放 F20 的完成与过期，墓碑下无第二次输出。先写业务、先写检查点和内外双重重试三种故障分别必须被识别。
+
+### E20 · MCP 负责远程工具的一次授权
+
+`tests/framework/E20/ToolApprovalTests.cs` 运行真实客户端和受控传输。冻结全部分页后按 HA-18 批准。重名、变更 schema 或撤权都不能触发调用。对首个工具响应单独返回含 requestState 的 input_required，核对发送记录中 tools/call 仅一次且未向业务报告成功。移除接收端阻断须检出自动续问。对已发断线按原操作查证，未确认不得重发。恢复完整目录并新授权，核对一次成功与脱敏终态。M、A 都要真实 SDK，禁止以模拟器替代。
+
+### E21 · Management 负责管理面隔离
+
+`tests/framework/E21/InventoryIsolationTests.cs` 分目录还原 minimal 和独立运维应用。按 CM01 在首个分页后撤权，仅一次 GET，旧目录不动。另一轮重复游标仅两次 GET。插入越界引用时部署检查拒绝，撤销后从无游标起点重读，完整目录只发布一次。只有运维应用能使用管理授权。对照 Worker 的构建输入，不给它增加管理调用或权限。
+
+### E22 · Migrations 负责工具恢复
+
+`tests/framework/E22/DeploymentRestartTests.cs` 在临时目录安装独立工具。严格按 MG01–06 先审计划，比较重复生成字节。已完成的第一份迁移更改一个注释，预期没有新 DDL。还原后在批次间和确认丢失处分别退出，重启不能把未决当未执行。核对账本、历史和最终结构一致再准入。单独用 BT12 复跑兼容转发。真实 D1 和 DO 调用的应用恢复结果在 E12、E18 收取。
+
 ## 验收与发行
 
 **需求变更。** 先写重现和可观察结果。改变目标用户、优先级、数据归属、运行环境、错误行为或兼容性时，同步两仓 product、需求表、模块合同、主用例与反例。新增工作单元时同步项目依赖和消费路径。运行 `framework.py --impact` 和 `schedule.py --invalidate` 计算影响。锁定新 Design 后重新导出受影响的两页与依赖公开面。共享代码改动不允许用单个示例代替受影响消费者的重跑。
@@ -75,7 +121,7 @@ python3 eng/ci/product.py
 
 [product.py](../../eng/ci/product.py) 默认只输出需求及场景的应交清单。正式核对在干净 Plan 提交执行 `python3 eng/ci/product.py --evidence <目录> --product <候选40位提交>`。它不执行产品、不写入进度、不批准发布。单模块开发不需要准备整套材料。
 
-1. 顶层恰有 `E01.json` 至 `E17.json`、`PRD01.json` 至 `PRD31.json` 与 `artifacts/`。每个 E 按 [CI 清单](ci.md) 的 `scenario,target,build,proofs` 生成。E09 用 D 且 product 为 Plan 提交，其他都用 N、同一产品与同一工具链清单。各自的输入可以不同。Plan 为检出的提交，Design 为当前锁。C、B、M、R 的额外证明按 `schedule.py --scenario` 原样附加。
+1. 顶层恰有 `E01.json` 至 `E22.json`、`PRD01.json` 至 `PRD39.json` 与 `artifacts/`。每个 E 按 [CI 清单](ci.md) 的 `scenario,target,build,proofs` 生成。E09 用 D 且 product 为 Plan 提交，E20、E21、E22 用 M 并附 A，其他用 N。全部产品场景使用同一产品与同一工具链清单。各自的输入可以不同。Plan 为检出的提交，Design 为当前锁。C、B、M、R 的额外证明按 `schedule.py --scenario` 原样附加。
 2. 每个 PRD 只含 `requirement,module,case,gate,scenario,build,observations`。前五项逐字取需求行。build 是该场景的完整构建对象。observations 只含 normal、fault、recovery，三者各为 status 和 evidence 两字段。状态依次为 passed、detected、passed。故障原件必须能指出哪条约束检出了哪个破坏。三份原始记录不得复用同一摘要。
 3. 输入、工具清单和所有 evidence 都使用 64 位小写 SHA-256。`artifacts/<摘要>` 是对应非空原件，禁止用路径跳转或符号链接。原件在生成时去除凭据和个人数据，先脱敏再固定摘要。提交编号只能标明构建来源，不能代替原始观察记录。
 4. 文件核对后由每个 F 负责人审阅原始输入和观察值，E 负责人复核运行顺序、环境、真实部署和业务结果。摘要相同只能说明文件内容一致。原件内容不真实、缺实测环境、缺独立验收或错误用例未被检出时都不得签收。记录最终决定所依据的候选、合同提交、范围、未决事项与审阅人。

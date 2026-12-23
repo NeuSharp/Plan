@@ -2,17 +2,17 @@
 
 F06 的跨模块样本由本模块在 M3 定义，先用受控替身跑通。实际联合验证独立按 [联合用例表](gates.tsv) 和调度图执行，不给主包增加其他参与方的运行时依赖。
 
-只依赖 Core 完成本地实现。KV 等待 ICfKv 契约可消费后独立接入，不能拉入主包。后续测试一律以显式测试时钟及受控完成顺序驱动。
+主包只依赖 Core，内存提供者独立交付。KV 等待 ICfKv 契约可消费后独立接入，不能拉入主包。后续测试一律以显式测试时钟及受控完成顺序驱动。
 
 ## M1 合同与边界样本
 
-1. 由 `src/Kx.Cache/{Contracts,CacheKey,CacheFrame}.cs` 持有 Design 定义的公开签名、物理键和帧。不允许以运行时反射推断类型。建立 `tests/Kx.Cache.Tests/{Keys,Frames,Local,Flights,Composition}Tests.cs`，包含故意返回引用的测试 codec、可计数 loader 和可用屏障。
+1. 由 `src/Kx.Cache/{Contracts,CacheKey,CacheFrame}.cs` 持有 Design 定义的公开签名、物理键和帧。不允许以运行时反射推断类型。建立 `tests/Kx.Cache.Tests/{Keys,Frames}Tests.cs` 和 `tests/Kx.Cache.Memory.Tests/{Local,Flights,Composition}Tests.cs`，包含故意返回引用的测试 codec、可计数 loader 和可用屏障。
 2. CA01 对 Region=profile，TypeId=v，Schema=1，TenantId=A，SubjectId=u，Id=x，默认键精确为 `kx1|profile|v|1|0|41|75|78`。改变租户大小写、主体、类型或 Schema 任一项均 miss。Tenant 键只在同租户跨主体命中。匿名 Subject、空租户 Tenant、带身份 Public 各报 cache.scope。含分隔符和不同 Unicode 组合不碰撞，字段 ["ab","c"] 与 ["a","bc"] 编码不同，null 和空串不同。以 Region 长度调出 512 与 513 字节物理键，后者报 cache.key，底层 0 调用。
 3. CA02 写入时间为 1000，TTL=1，1999 仍命中，2000 为 miss 且删除。另测回拨到 999、溢出、TTL=0、86401，KV 的 59 与 60。总帧长度 65536 可存，65537 报 limit。用独立逐字节向量核对大端时间值、非法魔数、短帧、倒序时间和非法载荷。值 0、false 必须 Found=true，解码空值报 corrupt。
 
 ## M2 本地加载与失效
 
-- `src/Kx.Cache/{MemoryCache,EntryIndex,PendingLoad}.cs` 先实现字节所有权及 LRU，再实现加载登记、加入、替换和 finally 清理。CA03 同一上下文 20 个同键并发读取，仅运行一个 load，结果对象各自独立。两次同租户不同上下文的读取同时遇到未完成加载，各用自己的 load，只有登记者回填。分别令 load 抛错、取消、过期，所有等待者见对应失败，字典与活跃计数归零。第 33 个并行 load、同一上下文不同 TTL 加入在途加载或超过 32 个附加等待者均报 busy。
+- `src/Kx.Cache.Memory/{MemoryCache,EntryIndex,PendingLoad}.cs` 先实现字节所有权及 LRU，再实现加载登记、加入、替换和 finally 清理。CA03 同一上下文 20 个同键并发读取，仅运行一个 load，结果对象各自独立。两次同租户不同上下文的读取同时遇到未完成加载，各用自己的 load，只有登记者回填。分别令 load 抛错、取消、过期，所有等待者见对应失败，字典与活跃计数归零。第 33 个并行 load、同一上下文不同 TTL 加入在途加载或超过 32 个附加等待者均报 busy。
 - 由 `src/Kx.Generators/Features/Cache/` 发射 CacheId 函数，在 `tests/Kx.Generators.Tests/Features/Cache/` 用 [null,"é",false,12] 得到 `-1:2:é1:02:12` 的独立对照，将手工与生成键交叉读写。空清单和不可读属性分别验证 KXCACHE001、002。只调换源码属性次序不改变生成物。
 - CA04 固定先后顺序为启动 L1、Remove、启动 L2、完成 L1、加入 L2、完成 L2。断言 L1 不得覆盖或清除 L2，随后只读到 L2。第二条时序为启动 L1、显式 Put(P)、GetOrLoad、完成 L1、再次读取。两次都得 P，新的加载次数 0，L1 仅交付其原等待者。容量 2 时写 a,b，读 a，写 c，b 被淘汰。字节上限单独触发淘汰，单项过大不得驱逐旧数据。修改第一次命中的 DTO 后再读，数据仍为原值。
 - CA05 组合应用中先填充受保护键，权限或验证失败时缓存读数 0，授权通过命中时目标调用数 0，未命中时目标调用一次并在成功后回填。业务提交失败不得驱逐，已提交后驱逐失败不得重放写入。故障只记载静态类别，不泄露键值。
@@ -59,9 +59,9 @@ empty1      4b58433100000000000003e800000000000007d0
 
 从 [Boot](boot.md) 的 minimal 工程开始，将本切片放入 `tests/app/Program.cs`。按需加入领域包与受控替身，使用 `dotnet kx build`、`dotnet kx explain --format json`、`dotnet kx test-slice app` 检查实际注册、覆盖和运行结果。仅切片构建启用测试替身，单独验证生产构建不含替身。
 
-1. M1 在 `src/Kx.Cache/Attributes.cs` 固定两个方法特性。用空项目编译 Design 的 Prices，一份静态 codec、两个标记，无手写缓存策略。用 `tests/Kx.Generators.Tests/Features/Boot/CacheTests.cs` 验证漏 UseService、未标键、同区域两条读、失效参数不一致、流返回和与显式 Cache 步骤争用均报 KXBOOT005。失效方法移到源码最前不影响生成结果。
+1. M1 在 `src/Kx.Cache/Attributes.cs` 固定两个方法特性。用空项目编译 Design 的 Prices，显式安装 Cache.Memory 并在应用程序集标记 UseMemoryCache，一份静态 codec、两个方法标记，无手写缓存策略。用 `tests/Kx.Generators.Tests/Features/Boot/CacheTests.cs` 验证漏 UseService、未标键、同区域两条读、失效参数不一致、流返回和与显式 Cache 步骤争用均报 KXBOOT005。失效方法移到源码最前不影响生成结果。
 2. M2 在 `src/Kx.Generators/Features/Boot/Cache.cs` 归并区域，在 `Features/Aop/` 合成两条步骤。以可计数 codec 和同键 ICache 替身分别测试默认生成与覆盖。缺提供者 KXDI001、两份同键覆盖 KXDI002，覆盖时默认缓存构造数 0。用 App.Prices 与槽解析同一代理，重复读命中只解码，跨租户、换版本各新增一次目标调用。
-3. M3 在 `Composition/PriceTests.cs` 预填后让 Retire 冲突，旧值保留且 Remove=0；成功时 Remove=1，注入 unknown 后仍只写一次、记录一次，改为新权威版本可恢复。切换到请求级 KV 替身，TTL=59 在调用前拒绝。拒绝授权及校验失败时读取数 0，读取版本不一致时 Put=0。重放 CA09 的在途失效和手写同序列，核对发布者身份。
+3. M3 在 `tests/Kx.Cache.Memory.Tests/Composition/PriceTests.cs` 预填后让 Retire 冲突，旧值保留且 Remove=0；成功时 Remove=1，注入 unknown 后仍只写一次、记录一次，改为新权威版本可恢复。切换到请求级 KV 替身，TTL=59 在调用前拒绝。拒绝授权及校验失败时读取数 0，读取版本不一致时 Put=0。重放 CA09 的在途失效和手写同序列，核对发布者身份。
 4. M4 在下述矩阵保存 CA11 装配图、缓存实例数和目标/失效次数。另跑 [五次调用](validation.md#五个模块的本地对照实验)，三次读、两次回填、同租户命中一次。真实加载协调与帧隔离必须另测。
 
 ### CA12 用读取阶段区分回源和业务失败
@@ -71,6 +71,13 @@ empty1      4b58433100000000000003e800000000000007d0
 3. M3 以带授权的手写 Cache 阶段重复单元向量，入口拒绝时三个计数全部为 0。v7 加载返回 v8 时拒绝回填。Get 之后、load 结束前、Put 发出后依次停止，核对未发操作数和最后一次已发回执。将异常处理扩大到 load 与 Put 作为负控，必须检测出额外调用或错误成功。F06 用同一错序再验租户隔离。E16 再令下游只读请求在派发前命中开启的断路器。即使显示 RS15 的本地参考报价，缓存 Put 仍须为 0。
 
 **2026-12-24 本地对照。** 在隔离的 net11.0 控制台项目使用 SDK 11.0.101，清空 NuGet 源，以 `dotnet build -p:UseAppHost=true -c Release` 构建，直接运行宿主三次，逐字节比较输出一致。把同一个错误分别从查询缓存和业务源抛出，两条路径的业务、回填次数均为 (1,0)，只有前者成功。确认丢失为 (1,1)，损坏、取消均 (0,0)。该实验只检验手写对照的区分能力，产品实现和 NetWasm 仍按本页验收。
+
+### CA13 · 按后端安装，默认值只能由应用激活
+
+1. M1 建立 `tests/consumers/Cache/{Custom,Memory,Kv,Both,Transitive}/`。Custom 仅引用 Cache，用手写 codec 和计数 ICache。对 0、false 与 miss 分别断言 Found、调用数、帧长和到期时间，编译引用 MemoryCache 或 KvCache 均须失败。
+2. M2 在主包 CacheWire.cs 实现三项公用操作，分别独立编译 Memory 与 KV。用 CA08 金样在两实现之间互读 TTL=60 的帧，修改传出字节或在解码后改原数组不影响另一个读者。发送前变更 TypeId，两个后端均报 cache.codec，写入零次。
+3. M3 在上述消费者执行 CA11 覆盖顺序。Both 启用默认并显式覆盖一种区域，其它区域仍用 Memory。只有传递依赖或只加引用未加特性且缺覆盖时均 KXDI001。移除默认标记后仅保留显式 KV，重新编译成功，内存实现构造计数零。重复标记由 C# 编译器拒绝。
+4. M4 按 PK.Cache、PK.Cache.Memory、PK.Cloudflare.Cache 分别检查资产。KV 单独还原和发布均不得携带 Memory 或 SQL。撤销 Memory 后再跑 CA12 和 KV，恢复后重放 CA03、04、09 的重叠故障。
 
 ## M4 发布验收
 
@@ -96,5 +103,6 @@ empty1      4b58433100000000000003e800000000000007d0
 | 10 | [DefaultHybridCache.SetDirectL2Async](https://github.com/dotnet/extensions/blob/ec513f282588f3913b27da41b51bca01c333b3a7/src/Libraries/Microsoft.Extensions.Caching.Hybrid/Internal/DefaultHybridCache.L2.cs#L82) | [UnreliableL2Tests.WriteFailureInvisible](https://github.com/dotnet/extensions/blob/ec513f282588f3913b27da41b51bca01c333b3a7/test/Libraries/Microsoft.Extensions.Caching.Hybrid.Tests/UnreliableL2Tests.cs#L23) | `KvCache.PutAsync` 保留字节快照，显式区分未提交和发出后失联，禁止把远端写入失败隐藏为成功。 | CA07 发出后确认丢失为 cache.unknown，自动重写 0 次，预取消不发起 I/O。CA09 已确认提交后取消仍成功。 |
 | 11 | [CacheAspectSupport.evaluate](https://github.com/spring-projects/spring-framework/blob/e800fef560027f0508e7c82af2115d7efa446e13/spring-context/src/main/java/org/springframework/cache/interceptor/CacheAspectSupport.java#L545-L590) | [AbstractCacheAnnotationTests.testEvictException](https://github.com/spring-projects/spring-framework/blob/e800fef560027f0508e7c82af2115d7efa446e13/spring-context/src/testFixtures/java/org/springframework/context/testfixture/cache/AbstractCacheAnnotationTests.java#L163-L176) | Aop 代理只在写成功后失效，静态 CacheId 与权威版本限定键。 | CA11 提交失败不删除，确认后失效一次，已提交结果不因失效失败改变。 |
 | 12 | [AbstractCacheInvoker](https://github.com/spring-projects/spring-framework/blob/e800fef560027f0508e7c82af2115d7efa446e13/spring-context/src/main/java/org/springframework/cache/interceptor/AbstractCacheInvoker.java#L65) | [CacheErrorHandlerTests](https://github.com/spring-projects/spring-framework/blob/e800fef560027f0508e7c82af2115d7efa446e13/spring-context/src/test/java/org/springframework/cache/interceptor/CacheErrorHandlerTests.java#L77) | 按 Get、目标、Put 分离错误范围。读取瞬态故障可旁路一次，旁路成功不自动回填。 | CA12 同一错误从两个阶段抛出，目标计数均不超过一。 |
+| 13 | [DefaultHybridCache.GetOrCreateStampedeState](https://github.com/dotnet/extensions/blob/ec513f282588f3913b27da41b51bca01c333b3a7/src/Libraries/Microsoft.Extensions.Caching.Hybrid/Internal/DefaultHybridCache.Stampede.cs#L17) | [StampedeTests.MultipleCallsShareExecution_NoCancellation](https://github.com/dotnet/extensions/blob/ec513f282588f3913b27da41b51bca01c333b3a7/test/Libraries/Microsoft.Extensions.Caching.Hybrid.Tests/StampedeTests.cs#L121) | 把合并加载限制在显式内存实例，KV 后端只实现普通读写 | CA13 |
 
 并行顺序按 1 建立可控时序替身，2–5 依次冻结键与编码，6–8 使用替身并行开发本地索引、读者副本和登记撤销。9 等待本地状态机合并，10 只等待帧规范与 ICfKv。最后合跑 F06。回退时禁用新 Schema 的读写，先恢复旧编码器和键清单，过期或未验证的旧值直接绕过缓存读取权威数据，不跨版本猜测解码。

@@ -5,7 +5,7 @@
 ## M1 合同与负例
 
 1. `src/Kx.SignalR/Contracts.cs` 定义 HubCall、HubSession、HubMethod 和宿主端口。独立 `tests/Kx.SignalR.Tests/Fixtures/` 提供脚本时钟、目录、可阻塞输出、可撤销授权、双向调用驱动。建立 records.json 语料，每条同时记录原始 UTF-8 十六进制、输入分块、预期帧、状态及副作用次数。正常回复比较 JSON 结构、字段缺失与 null 差别、末尾单 RS。
-2. `src/Kx.Generators/Features/SignalR/` 与 `tests/Kx.Generators.Tests/Features/SignalR/` 检查声明。输入 Echo/echo 报 KXSIGNALR001，实例方法、非法签名、5 个上传流或目标过长报 KXSIGNALR002。未引用 RPC 时不得生成 RPC 引用。检查用户列表与生成列表的允许操作完全相同。
+2. `src/Kx.Generators/Features/SignalR/` 与 `tests/Kx.Generators.Tests/Features/SignalR/` 检查声明。输入 Echo/echo 报 KXSIGNALR001，未标记 HubController 的实例方法、非法签名、5 个上传流或目标过长报 KXSIGNALR002。未引用 RPC 时不得生成 RPC 引用。检查用户列表与生成列表的允许操作完全相同。
 3. 先写 [HandshakeProtocolTests](https://github.com/dotnet/aspnetcore/blob/eaa350d1b3433cb72cdc1c80529274914e73374e/src/SignalR/common/SignalR.Common/test/Internal/Protocol/HandshakeProtocolTests.cs) 对照。ParsingHandshakeRequestNotCompleteReturnsFalse 对应无 RS 时不应答，ParsingHandshakeRequestMessageSuccessForValidMessageWithMultipleSegments 对应每个字节位置切分。MessagePack、version=2、首条为 Ping 都发握手错误并关闭，业务次数为 0。时钟 14999 毫秒未超时，15000 毫秒超时。
 
 ## M2 主实现与分派
@@ -92,6 +92,13 @@ print((b'{}' + rs + answer).hex())
 **2026-12-24 上游实验。** 使用末表最后一行固定提交的原始文件，GraalVM JDK 25.0.5.1、Spring Framework 7.1.1 的 core、beans、web、messaging，JUnit Console 6.0.3、Mockito 5.23.0 和 AssertJ 3.27.7。以 `javac -parameters` 编译并将输出目录置于依赖之前，加载 mockito-core javaagent 后直接选择对应测试类。文件为 SimpMessagingTemplate.java、StubMessageChannel.java 与 SimpMessagingTemplateTests.java，原始测试 10/10 通过。对照只证明按用户选择目标、报头与参数处理。Kx 的租户校验、撤权、Hub 帧和真实客户端另验。无跳过或失败。此实验未加载产品程序集。
 
 **编译反例。** 在仅登记本模块生成特性的独立夹具里，给合法记录增加一个类型为 `sealed class FormFailure : Exception` 的成员，再替换为 KxException 的外部派生类。两次分别断言 KXSIGNALR004，定位该成员或其所属参数。还原原合同后诊断消失。测试附加引用不进入主包。
+
+### Hub-Isolation · 区分协议帧、业务事件与宿主
+
+1. M1 在 `tests/Kx.SignalR.Tests/IsolationTests.cs` 只装 SignalR 和 Core。用原始 HubMethod 跑 H01、H03 和双向上传，原生逐项发送与取消不要求 Streaming。对照 DefaultHubDispatcher 的调用模式检查，用 type=1 调用流、type=4 调用普通方法各拒绝一次，服务、上传和后续写入计数均为零，协议允许的错误终态独立计数。
+2. M2 给 H17 单独保留 Task 提交方法，用无特性 DTO 和测试准入生成 HubMethods。加返回 IAsyncEnumerable 的实例方法，未装 Streaming 只报 KXGEN002，不得发布残表。恢复后单次 Guard、一次 Yield 和一次 Completion，删去流方法后再次移除 Streaming，普通 target 与契约不变。
+3. M3 仅装 Cloudflare.SignalR、SignalR、Core 与 Runtime 复跑 H09–H12 的套接字替身，再由宿主装 Runtime.SharpFlare 验真实休眠。用第二个同名 target 替代独立的 HubMethod，装配失败且旧表有效。恢复独立名称后只注册一次，不加载 Rpc 或 Http。客户端 SDK 只出现在独立客户端进程。
+4. M4 对 F14 保留模块还原图、官方客户端上下行记录与重连后的授权次数。SDK 11.0.101 以本地空壳包装配单包、Worker 桥、事件映射，分别还原 2、4、3 个包，强引未选的 Streaming、Http、Rpc.SignalR.Streaming 均报 CS0246。包隔离不能替代浏览器和真实休眠证据。
 
 ## 上游行为与实施映射
 

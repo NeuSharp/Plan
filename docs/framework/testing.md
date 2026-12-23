@@ -12,6 +12,8 @@
 * T02 IdTests 构造自 [a,a,b] 后改原数组，读取仍为 a、a、b，Remaining 3→0，第四次失败。空白项与 null 失败。Scenario 重复键、0 序号、非法点、在 before_send 丢回执、负容量在运行前失败，控制组有合法构造。
 * 同批准备变异。Advance 同时回退 elapsed、改成共享 ID 索引、允许两次 Resume 和跳过等待者清理，各须单独令对应测试失败。修复后重放同一输入，避免用产品输出反推期望。
 
+**T12**　在 `tests/Kx.Testing.Tests/ConsumerBoundaryTests.cs` 固定 PriceBook.Tests 和 PriceBook 两个独立 SDK 项目。前者用 Design 的时钟、ID 断言，后者只用 Core。生产项目关闭所有测试友元且不引用测试项目。此步没有 Boot 或其他领域前置。
+
 ## M2 时序和故障
 
 T09 从空目录分别生成 minimal、web、data、worker、jobs、ai，执行 dotnet kx build 和 dotnet kx test-slice app，再逐个执行模板附带切片。空模板共六次 app 和五次领域切片。另按 Design T09 的领域副本分别验证 MSG18、REL17–REL21、IN23、EX27、AI-15、AI-16 和 HA-15，逐份保留显式包引用、运行键和实际调用数。HA-16 保留独立持久宿主记录。M2 只用冻结声明和夹具验证驱动，候选模板的全套实际执行与变异归 M4 及各领域消费者，缺项不得用空模板成绩代签。核对 Design 的生产链、替换边界和预期调用数。离线切片不能读真实凭据。故意让路由绕过校验、仓储不回滚、消息全批确认、任务重复投递或助手漏 commit，每个变异必须单独失败。领域项目自行持有夹具。
@@ -31,6 +33,8 @@ T01/T02 与 Scenario 可并行。T03 ScenarioTests 先放行空计划，再分�
 
   T03/T07 共用单个 a#1 Pause 和可取消业务令牌。只拦业务注册发布，观察成功后调用两次 Resume，依次返回和抛 InvalidOperationException。屏障未开时 AssertComplete 仍须报 a#1 未清理。放开后 await 原 ReachAsync 成功，注册与等待归零，AssertComplete 成功。先发布再恢复也应通过。释放先胜时先取得两次 DisposeAsync 结果任务，开屏障后核对业务任务抛 ObjectDisposedException，再等两次释放完成，只核对快照和内部计数，不用已释放对象验收 AssertComplete。
 * 单独只订阅未到达的 a2，随后释放，观察任务抛 ObjectDisposedException，旧快照为空。预取消的 ReachAsync 不能使观察任务成功。按测试超时退出并报告等待点，不把超时记成故障脚本命中。
+
+**T12**　两目标从仅有 Core、Testing 及 SDK 资产的离线源还原。运行普通消费者得到 p1、剩余 1、墙钟 1005、经过 5。让第二个独立实例从同样输入重新开始。把首项改成 p2 或跳过 Advance，均应非零退出。测试逻辑不依赖测试框架自动发现。
 
 ## M3 隔离、恢复与联测
 
@@ -76,6 +80,8 @@ dotnet build tests/unauthorized
 
 在 `tests/framework/F25/CrashDriver` 由父进程创建新的数据库文件和两个单向管道。子进程先提交 fixture=1，下一事务写 fixture=2。分别在 COMMIT 前和确认提交后发出仅含试验编号与切点的信号并阻塞读取放行令牌。父进程收到信号后终止子进程、等退出，再以新进程打开同一文件，期望读到 1、2；两组各自另开独立文件应无该记录。未收到精确切点、子进程自行成功退出或第二进程复用了连接均判实验无效。重复 10 轮，每轮清理数据库、日志、管道和进程。此处用测试消费者直连 SQLite，不依赖 Kx.Execution 或 Kx.Sqlite。对应工作进程及真实云端按目标单列，只有能确认切断和隔离的目标可通过。T06 对 F27 只检验文档事件记录格式，不能使其等待产品包。
 
+**T12**　测试项目加 PrivateAssets=all 后，检查运行目录仍有 Testing 供其自身使用。故意让生产工程也直接私有引用 Testing，再令测试副本通过辅助项目间接带入，两者均须被生产图检查拦截。删除测试项目后还原生产，核对其包、发布目录和运行结果。F29 只补验有 Boot 的默认 app 切片，T09 领域扩展按各自门验证。
+
 ## M4 独立消费和性能
 
 保留 T09 的每例退出码、计数和资源清理记录，T10 的正负构建日志分开保存。T11 保存宿主、构建拒绝和完成记录证据。F25 在开发机单独核对 T09–T11，F29 使用真实模板和工具重放。普通发布禁止带测试引用。切片成功只证明该用例范围。
@@ -83,6 +89,8 @@ dotnet build tests/unauthorized
 对照空应用与安装测试包的测试应用，核实只有测试端出现 Kx.Testing，用正式应用与带故意错误依赖的应用做正负对照。验证 net10.0 与 net11.0 的消费者、NativeAOT 和当前 NetWasm N 发布后行为。目标不能加载测试设施时，保留宿主外部驱动结果，不能宣称包可在该目标执行。
 
 按 Design 的固定采样方案对比空计划、1 个暂停和 4096 次访问，报告每次分配、峰值等待、取消到释放时间、冷热分位数、最大驻留记录。重复 100 组新场景，关闭后等待与注册均为零。归档 `artifacts/framework/<sha>/testing/M4/` 内签名、依赖、用例清单、轨迹、失败复现、清理证明、原始样本与工具链。只有本包的运行结果计入本模块验收。
+
+**T12**　与原托管、AOT、NetWasm 证据分开保存两目标的空缓存还原图、SDK 编译引用、真实断言及两条泄漏负控。确认测试包只依赖 Core、不携带测试适配器或宿主，测试副本之间不共享状态。禁止用宿主外的测试进程替代目标产物复跑。
 
 ## 上游行为与实施映射
 
@@ -100,5 +108,6 @@ dotnet build tests/unauthorized
 | 8 | [WebMvcTypeExcludeFilter](https://github.com/spring-projects/spring-boot/blob/7d86639408f0a37eeb3fddb484b2dc393626a5c9/module/spring-boot-webmvc-test/src/main/java/org/springframework/boot/webmvc/test/autoconfigure/WebMvcTypeExcludeFilter.java#L89) | [WebMvcTypeExcludeFilterTests](https://github.com/spring-projects/spring-boot/blob/7d86639408f0a37eeb3fddb484b2dc393626a5c9/module/spring-boot-webmvc-test/src/test/java/org/springframework/boot/webmvc/test/autoconfigure/WebMvcTypeExcludeFilterTests.java#L77) | 切片项目在编译期限制额外绑定。 | T10 生产程序集无测试友元。 |
 | 9 | [BeanOverrideBeanFactoryPostProcessor](https://github.com/spring-projects/spring-framework/blob/6774ccd8e29d35898ef2fa47073e86ade0fc0501/spring-test/src/main/java/org/springframework/test/context/bean/override/BeanOverrideBeanFactoryPostProcessor.java#L300-L315) | [replaceBeanByTypeWithoutMatchingBeanFails](https://github.com/spring-projects/spring-framework/blob/6774ccd8e29d35898ef2fa47073e86ade0fc0501/spring-test/src/test/java/org/springframework/test/context/bean/override/BeanOverrideBeanFactoryPostProcessorTests.java#L126-L160) | 将严格替换落在两次静态装配报告的唯一绑定与生命周期上。明确拒绝集合歧义。 | T10 缺失、重复和错服务均不得启动 |
 | 10 | [RunCommand](https://github.com/dotnet/sdk/blob/2b2b3b81a48ded73d2583c6eb1682ab6a5eb8790/src/Tasks/Microsoft.NET.Build.Tasks/targets/Microsoft.NET.Sdk.targets#L1443-L1446) | [It_builds_a_runnable_apphost_by_default](https://github.com/dotnet/sdk/blob/2b2b3b81a48ded73d2583c6eb1682ab6a5eb8790/test/Microsoft.NET.Build.Tests/AppHostTests.cs#L38-L72) | 保持 SDK 默认原生宿主，固定命名并同时核对真实运行输出与子进程返回值。 | T11 错名构建失败，错误退出不得计为成功 |
+| 11 | [WebMvcTypeExcludeFilter](https://github.com/spring-projects/spring-boot/blob/7d86639408f0a37eeb3fddb484b2dc393626a5c9/module/spring-boot-webmvc-test/src/main/java/org/springframework/boot/webmvc/test/autoconfigure/WebMvcTypeExcludeFilter.java#L82-L98) | [WebMvcTypeExcludeFilterTests](https://github.com/spring-projects/spring-boot/blob/7d86639408f0a37eeb3fddb484b2dc393626a5c9/module/spring-boot-webmvc-test/src/test/java/org/springframework/boot/webmvc/test/autoconfigure/WebMvcTypeExcludeFilterTests.java#L57-L75) | 对照指定组件和未选组件的双向断言，普通测试项目只取时钟和 ID 工具。 | T12 自身可使用，撤掉测试后生产工程仍独立。 |
 
 1、2 与 3 只共享时钟契约。4 在资源日志可用后与 5 的进程夹具并行。若控制变体未能使断言失败，撤回该测试驱动生成的所有同版本证据。修复后从空命名空间重放控制与实际场景，不能只重试失败的一例。

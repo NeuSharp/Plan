@@ -50,6 +50,16 @@ def schedule(data, packets):
         start[key] = set(before)
         finish[key] = start[key] | set(extra)
 
+    # A project check is its own consumer test. Never wait for a sibling or whole release.
+    sq = {"Sqlite": {"SQ-CORE"}, "Sqlite.Generator": {"SQ-GEN"}, "Sqlite.Tool": {"SQ-SCHEMA"},
+          "Sqlite.Local": {"SQ-LOCAL"}, "Sqlite.Cloudflare": {"SQ-D1", "SQ-DO"},
+          "Cloudflare.Abstractions": {"SQ-PORTS"}, "Cloudflare.SharpFlare": {"SQ-BRIDGE"},
+          "Data": {"SQ-TX"}, "Reliability.Sqlite": {"SQ-TX"}}
+    for project, row in packages.items():
+        owners = {row["module"]} | {packages[key]["module"] for key in refs[project]}
+        add("PK." + project, {m + ".M1" for m in owners},
+            {"PK." + key for key in refs[project]} | sq.get(project, set()))
+
     for module in sorted(MODULES):
         direct, bridges = set(), set()
         for name, row in packages.items():
@@ -59,16 +69,18 @@ def schedule(data, packets):
             targets.update(packages[r]["module"] for r in refs[name])
         direct.discard(module)
         bridges -= direct | {module}
-        if module == "cloudflare":
-            direct.remove("sqlite")  # Only ports and bridge are required, never the SQL release.
         add(module + ".M1", [])
         implementation = {d + ".M2" for d in direct}
-        if module == "cloudflare":
-            implementation.add("SQ-PORTS")
+        own = {p for p, row in packages.items() if row["module"] == module}
+        primary = {name for name in own if packages[name]["role"] in {"portable", "testing", "service"}}
+        if module in {"ai", "diagnostics", "usage", "cache"}:
+            primary = {p for p in primary if "." not in p}
+        implementation.update("PK." + name for name in primary)
         if module == "sqlite":
             implementation.update({"SQ-PORTS", "SQ-CORE"})
         if module in {"aop", "serialization", "configuration", "validation", "security", "cache", "http", "rpc", "signalr",
-                      "messaging", "execution", "integration", "ai", "harness", "boot", "repositories", "reliability"}:
+                      "messaging", "execution", "integration", "ai", "harness", "boot", "repositories", "reliability",
+                      "scheduler", "batch"}:
             implementation.add("generators.M2")
         if module == "repositories":
             implementation.add("SQ-GEN")
@@ -76,8 +88,11 @@ def schedule(data, packets):
             implementation.add("analyzers.M2")
         add(module + ".M2", {module + ".M1"} | {d + ".M1" for d in direct}, implementation)
         integration = {module + ".M2"} | {d + ".M2" for d in direct | bridges}
-        if module == "cloudflare":
-            integration.add("SQ-BRIDGE")
+        integration.update("PK." + name for name in own)
+        if module == "integration":
+            integration.add("scheduler.M3")
+        if module == "harness":
+            integration.add("execution.M3")
         if module == "sqlite":
             integration.update({"SQ-LOCAL", "SQ-D1", "SQ-DO"})
         if module == "reliability":
@@ -87,13 +102,11 @@ def schedule(data, packets):
         if module == "rpc":
             integration.add("http.M3")  # Http.Sse is a bridge assembled in M3.
         add(module + ".M3", integration)
-        release = {d + ".M4" for d in direct | bridges}
+        release = {"PK." + dep for name in own for dep in refs[name]}
         if module == "sqlite":
             release.add("SQ-ACCEPT")
-        if module == "cloudflare":
-            release.add("SQ-PORTS")
-        if module == "data":
-            release.add("boot.M2")  # CLI dispatch is a consumer proof, never a portable dependency.
+        if module == "migrations":
+            release.update({"PK.Boot.Tool", "PK.Sqlite.Tool"})  # Compatibility invocation in a separate process.
         add(module + ".M4", [module + ".M3"], release)
     # Keep SQ start and acceptance dependencies distinct (especially SQ-CI vs SQ-BUILD).
     for p in packets:
@@ -101,7 +114,13 @@ def schedule(data, packets):
         add(p["id"], before, p["acceptance_dependencies"])
     for gate in gates:
         actors = gate["participants"].split(",")
-        if gate["owner"] == "ci":
+        if gate["id"] == "F31":
+            # RP17 exercises the real read model in a separate joint consumer.
+            add("F31", {m + ".M3" for m in actors} | {"PK.Data.Projection"}, {m + ".M4" for m in actors})
+        elif gate["id"] == "F39":
+            # Compare independent asset inventories. Never install management in a Worker.
+            add("F39", {"management.M3", "PK.Cloudflare.Runtime"}, {"management.M4"})
+        elif gate["owner"] == "ci":
             add(gate["id"], {"ci.M3"}, {"ci.M4"})  # Documents only.
         else:
             add(gate["id"], {m + ".M3" for m in actors}, {m + ".M4" for m in actors})
@@ -138,6 +157,12 @@ def gate_packet(key, gates, start, finish):
             "path": "eng/ci/tests" if key == "F27" else f"tests/framework/{key}/{spec[key]['driver']}Tests.cs",
             "scenarios": selected_flows(flows(gates), [key])}
 
+def primary_target(scenario):
+    if scenario == "E09":
+        return "D"
+    return "M" if scenario in {"E20", "E21", "E22"} else "N"
+
+
 def scenario_packets(gates, spec):
     """Compile obligations per host, keeping build and external probes separate."""
     owners = {g["id"]: g["owner"] for g in gates}
@@ -146,8 +171,9 @@ def scenario_packets(gates, spec):
     result = {}
     for row in flows(gates):
         key, steps = row["id"], row["gates"].split(",")
-        runtime = [s for s in steps if s != "F08"]
-        required = ("D",) if key == "E09" else ("N",)
+        tool_proof = key in {"E12", "E18"}
+        runtime = [s for s in steps if s != "F08" and not (tool_proof and s == "F35")]
+        required = (primary_target(key),)
         if key in {"E01", "E07", "E15"}:
             require({"F07", "F08"} <= set(steps) and (key != "E07" or "F26" in steps), "Incomplete compiler migration")
         else:
@@ -159,7 +185,11 @@ def scenario_packets(gates, spec):
                       (s in {"F07", "F29"} and col == "R") or
                       (s in {"F25", "F29"} and col == "M") or
                       (col in {"B", "C"} and col in supported[s])]
-        if key in {"E02", "E11", "E12", "E14"}:
+        if tool_proof:
+            additional.extend(["F35@M", "F35@A"])
+        if primary_target(key) == "M":
+            additional.extend(s + "@" + col for s in steps for col in ("M", "A"))
+        if key in {"E02", "E11", "E12", "E14", "E18"}:
             additional.extend(["F09@M", "F17@M"])  # Local SQLite, before the Worker comparison.
         for entry in additional:
             gate, target = entry.split("@")
@@ -207,7 +237,7 @@ def verify(modules=MODULES):
     data = read_catalog()
     start, finish = schedule(data, load(SQ)["nodes"])
     scenario_packets(data[2], acceptance(data[2], modules))
-    require(len(start) == 5 * len(MODULES) + 27 + 17, "Incomplete schedule")
+    require(len(start) == 5 * len(MODULES) + 27 + len(flows(data[2])) + len(data[0]), "Incomplete schedule")
     print(f"Verified {len(start)} steps including SQ packets and cross-module gates")
     return start, finish
 
@@ -221,6 +251,7 @@ if __name__ == "__main__":
     parser.add_argument("--requirement", choices=sorted(MODULES), help="Customer need, outcome and evidence")
     parser.add_argument("--experience", choices=sorted(MODULES), help="Starter, slice and application proof")
     parser.add_argument("--module", choices=sorted(MODULES))
+    parser.add_argument("--package", nargs="+", help="Independent project tests and all prerequisites")
     parser.add_argument("--gate", help="Show the assigned consumer, cases, targets and negative control")
     parser.add_argument("--scenario", help="Show target-specific gates and independent proofs")
     parser.add_argument("--target", help="Select one scenario target")
@@ -280,12 +311,23 @@ if __name__ == "__main__":
         row = requirements(gates, {args.requirement}, spec)[args.requirement]
         packet = scenario_packets(gates, spec)[row["scenario"]]
         print(json.dumps({**row, "driver": spec[row["gate"]]["driver"],
-                          "proofs": packet["runs"]["D" if row["scenario"] == "E09" else "N"]},
+                          "proofs": packet["runs"][primary_target(row["scenario"])]},
                          indent=2, ensure_ascii=False))
     if args.experience:
         gates = read_catalog()[2]
         print(json.dumps(experience(gates, acceptance(gates, {args.experience}))[args.experience],
                          indent=2, ensure_ascii=False))
+    if args.package:
+        from boundaries import selection
+        chosen = selection(distinct(args.package, "projects"), read_catalog())
+        prerequisites = {"PK." + p for p in chosen["included"]}
+        for key in reversed(tuple(TopologicalSorter(finish).static_order())):
+            if key in prerequisites:
+                prerequisites.update(finish[key])
+        chosen["steps"] = {k: {"start": sorted(start[k]), "finish": sorted(finish[k])}
+                           for k in sorted(prerequisites)}
+        print(json.dumps(chosen, indent=2))
+
     if args.module:
         m = args.module
         print(f"https://github.com/NeuSharp/Design/blob/{load(LOCK)['commit']}/{ROOT}/{m}.md")

@@ -4,6 +4,9 @@
 
 ## M1 合同与负例
 
+- REL23 用 `CapabilityTests.cs` 单独编译只写 Cell、只收消息、业务写加意图、仅中继四个消费者。M2 在 `EffectTargets.cs` 允许空表，拒绝未知目标。空表写一条 Cell 后 Enqueue 非法目标，业务行、操作行和意图均不能出现。只写 Cell 可成功，入站同帧重复只应用一次，两例构造 Relay、Worker、Scheduler 和 Integration 的次数为零。
+- M3 把生产者与中继分在两个独立事件，写后中断、持久接单但业务未回复、重启再 Pump，按原键和版本核对。撤掉可恢复唤醒时依赖发布的入口拒绝就绪，只写 Cell 或仅入站仍可运行。停止新投后保留旧目标，旧意图未核销前删绑定必须被拒绝。M4 用同一真实库复验无跨库原子承诺，独立安装 Sqlite 叶包不引入 Execution、Scheduler、Batch、Integration 或 Resilience。
+
 - 编译消费者先用同租户的 SqliteJournal 组装 OutboxRelay 与 InboxHandler；M1 只编译叶包声明，M2 将 Journal 换成内存模型，M3 运行同一消费者与真实叶包。检查两程序集各一个 Kx.Generation=1。REL01 另注入 tenantId=A 的存储和 B 上下文，所有方法在首次读写前拒绝，错误为 reliability.invalid。
 - `Contracts.cs`、`AtomicWriter.cs` 定义冻结写集。REL01 测试原请求、响应、Effect 提交后篡改，回读不变。两次 Put 同键、17 个意图、超限字节、空租户、版本递增越界和回调抛错均零提交。`src/Kx.Analyzers/Features/Reliability/` 及配套测试覆盖 async void、捕获 writer 到字段、嵌套 Commit 的 001..003 诊断。
 - `OperationStoreTests.cs` 用独立内存模型先给 REL02，100 个并发同租户同键同请求仅 1 个 Committed，99 个 Duplicate，回调次数允许 1..100，业务行版本只增一次；换正文 Conflict，换授权租户或消费者名独立提交。并发取消后不得泄漏写者。

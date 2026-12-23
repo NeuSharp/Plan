@@ -62,6 +62,13 @@ SEC08 增加双入口对照。用两个不同签名的读取器替身绑定同�
 
 **2026-12-24 本地对照。** 在隔离的 net11.0 控制台项目使用 SDK 11.0.101，清空 NuGet 源，以 `dotnet build -p:UseAppHost=true -c Release` 构建，直接运行宿主三次，逐字节比较输出一致。在 finally 先追加释放标记再通知失败，令观察者抛出异常。已登记和未知两种分支都先见释放，捕获的拒绝仍是原引用。该实验只检验手写对照的区分能力，产品实现和 NetWasm 仍按本页验收。
 
+### SEC12 · 身份来源与执行入口独立替换
+
+1. M1 `tests/consumers/Security/Detached/` 仅引 Security，按 SEC01 的 document.read 规则手写清单。以两个可计数的身份、权限端口运行合法、无凭据、过期三次，业务次数依次为 1、0、0。
+2. M2 一个端口一次只改一项决定，重跑 SEC02 的 9 对结果。保留声明表只换身份实现，核对拒绝分类和顺序。撤掉必需端口，处理器构造次数和凭据读取次数为零。
+3. M3 在不同消费者给同一入口分别配请求和恢复适配器。首调成功后撤销，再恢复时重新核验且零业务调用。只导出 SEC11 静态拒绝码，调用方独立映射外壳。
+4. M4 直接校验主程序集无具体身份 SDK、HTTP、Hub、Job 及日志后端。断开传输仍跑全部决定表。将旧授权放入重放夹具，必须能检出额外业务调用。
+
 ## M4 放行和迁移
 
 在 Plan 运行 `python3 eng/ci/schedule.py --module security` 查阅任务和依赖。以下均为将来的验收要求。独立包消费者在普通 .NET、NativeAOT、当前 NetWasm 上分别执行 SEC01–11，记录纯决策耗时、宿主等待、1/16 项最坏路径、拒绝短路次数、常驻映射条目与压缩体积。无真实 verifier 证据时只认便携包，平台不得宣传受保护入口。证据放 `artifacts/framework/<sha>/security/M4/`，包含诊断位置、规则表版本、决定矩阵、跨租户与恢复时序、脱敏扫描结果及依赖闭包。新入口无策略、旧权限删改或策略放宽都触发跨模块回归，先部署包含新旧操作的显式审核清单再迁移调用方，未知操作始终关闭。
@@ -83,5 +90,6 @@ SEC08 增加双入口对照。用两个不同签名的读取器替身绑定同�
 | 7 | [AuthorizationChannelInterceptor.setAuthorizationEventPublisher](https://github.com/spring-projects/spring-security/blob/b21fb6d69a1392ed3b0d83ebd8e931bf2670faee/messaging/src/main/java/org/springframework/security/messaging/access/intercept/AuthorizationChannelInterceptor.java#L94) | [AuthorizationChannelInterceptorTests.preSendWhenAuthorizationEventPublisherThenPublishes](https://github.com/spring-projects/spring-security/blob/b21fb6d69a1392ed3b0d83ebd8e931bf2670faee/messaging/src/test/java/org/springframework/security/messaging/access/intercept/AuthorizationChannelInterceptorTests.java#L102) | `Features/Security/Rules.cs` 检查禁用的线类型。组合根保留事件通知，仅投影五个安全字段，不发布凭据和原始消息。 | SEC06 映射条目归零。SEC07 禁止类型报 KXSECURITY004，历史事件无法恢复身份。 |
 | 8 | [AuthorizationManagerBeforeMethodInterceptor.attemptAuthorization](https://github.com/spring-projects/spring-security/blob/b21fb6d69a1392ed3b0d83ebd8e931bf2670faee/core/src/main/java/org/springframework/security/authorization/method/AuthorizationManagerBeforeMethodInterceptor.java#L248-L266) | [AuthorizationManagerBeforeMethodInterceptorTests.invokeWhenCustomAuthorizationDeniedExceptionThenThrows](https://github.com/spring-projects/spring-security/blob/b21fb6d69a1392ed3b0d83ebd8e931bf2670faee/core/src/test/java/org/springframework/security/authorization/method/AuthorizationManagerBeforeMethodInterceptorTests.java#L142-L149) | AccessEntry 在分发前检查，受保护操作须明确许可，拒绝或释放失败均不建业务作用域。 | SEC10 两项许可才进入目标，版本切换时释放一次且不开 scope。 |
 | 9 | [AuthorizationManagerBeforeMethodInterceptor](https://github.com/spring-projects/spring-security/blob/b21fb6d69a1392ed3b0d83ebd8e931bf2670faee/core/src/main/java/org/springframework/security/authorization/method/AuthorizationManagerBeforeMethodInterceptor.java#L258) | [AuthorizationManagerBeforeMethodInterceptorTests](https://github.com/spring-projects/spring-security/blob/b21fb6d69a1392ed3b0d83ebd8e931bf2670faee/core/src/test/java/org/springframework/security/authorization/method/AuthorizationManagerBeforeMethodInterceptorTests.java#L122) | 授权事件限定在 AccessEntry 已归还租约的最终拒绝分支。 | SEC11 按序查释放和通知，注入失败的 sink 再查原异常。 |
+| 10 | [AuthorizationManagers.allOf](https://github.com/spring-projects/spring-security/blob/b21fb6d69a1392ed3b0d83ebd8e931bf2670faee/core/src/main/java/org/springframework/security/authorization/AuthorizationManagers.java#L92) | [AuthorizationManagersTests.checkAllOfWhenEmptyThenGrantedDecision](https://github.com/spring-projects/spring-security/blob/b21fb6d69a1392ed3b0d83ebd8e931bf2670faee/core/src/test/java/org/springframework/security/authorization/AuthorizationManagersTests.java#L168) | 组合授权决定时保持同一拒绝规则，独立替换身份端口 | SEC12 |
 
 并行顺序为 1 先验收操作清单，2–3 组成策略分支，4 和 5 分别完成身份与挑战映射，7 先验证声明。三路汇合后跑 6 和 7 的真实调用样本。回退时整组恢复已审核的规则版本、资源映射与身份适配器，重新验证现有连接和任务关联，未通过的操作保持关闭。

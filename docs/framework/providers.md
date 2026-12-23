@@ -4,14 +4,14 @@
 
 ## M1 · 静态契约
 
-* 固定 Design 的 `providers.md` 和 `cloudflare.md`。声明分在 `src/Kx.Providers/Contracts.cs` 与由 Cloudflare 组拥有的 `src/Kx.Cloudflare.Runtime/R2.cs`。主包不依赖运行时或传输。按顺序、异常、释放和传递长度写独立调用轨迹，两个实现都必须消费相同的输入。
+* 按 Design 的 `providers.md` 独立冻结 `src/Kx.Providers/Contracts.cs`。适配组另读 `cloudflare.md` 的公开对象端口，`src/Kx.Cloudflare.Runtime/R2.cs` 由 Cloudflare 组独占。主包不依赖运行时或传输。按顺序、异常、释放和传递长度写独立调用轨迹，两个实现都必须消费相同的输入。
 * 在 `tests/Kx.Providers.Tests/` 准备有条件写与仅有读取的两种对象仓库替身。对象键 k，相同资源名 data，租户 a/b，记录每次 I/O。先构造零长度对象、存在且条件不满足、键不存在、未知提交等不同状态。F11 分别冻结第二片为中间片和第二片为尾片的两种取消点。
 
 ## M2 · 独立实现
 
 1. P1 在 `ProviderMap.cs` 按已验证上下文查精确二元键。A、a、B、b 分别断言大小写、未登记和租户隔离。让 a 的请求重用 b 的 store，拒绝且零访问。含前缀的键长度 1024 字节通过，1025 拒绝，中文按 UTF-8 算。路径 ../k、非法长度、过期上下文不得进入 SDK。
 2. P2 在 `src/Kx.Providers.Cloudflare/R2Store.cs` 按能力转换，写入 [0,1,2,3]，Range(1,2) 得 [1,2]，Range(3,2) 得 [3] 后正常 EOF，Range(4,1) 经 cloudflare.range / NotSubmitted 报 providers.range。相同参数分别改成对象缺失、错误 ifMatch、断线、普通 invalid，预期 Missing、PreconditionFailed（Info 有值且 Body=null）、providers.transport、providers.invalid。每次只发一次 Get，Head 和回退均为 0。桥不能确证无交集时 Range 关闭，读源前报 providers.unsupported。错误 ETag 的 Get 只给 metadata，错误 ETag 的 Put 不改对象。零长度正确匹配返回 body，缺失返回 Missing。关闭条件写能力，断言没有 HEAD/PUT 回退。
-3. P3 在 `UploadPump.cs` 处理一次只读一片、取消、EOF、Complete、Abort 与清理。假响应让 Complete 之后丢回执，返回 Unknown，后续不重试也不 Delete。跨请求传输被拒绝，清理另抛异常时仍保留首个原因。源和目标释放次数分开断言。
+3. P3 在 `src/Kx.Providers.Cloudflare/UploadPump.cs` 处理一次只读一片、取消、EOF、Complete、Abort 与清理。假响应让 Complete 之后丢回执，返回 Unknown，后续不重试也不 Delete。跨请求传输被拒绝，清理另抛异常时仍保留首个原因。源和目标释放次数分开断言。
 4. P4 在 `ObjectListings.cs` 重放三页，第一张不满 limit，第二张为空且 truncated，第三张终止。仍读取三页。再次重放 x→x、x→y→x、truncated 无 token 及无限产生新 token，分别在重复、缺失或页数上限停止。中途取消、租户前缀污染均不得交付下一页。
 
 ## M3 · 真实绑定
@@ -67,6 +67,13 @@ export default { async fetch(request, { OBJECTS: b }) {
 1. M1 在 `tests/Kx.Providers.Tests/SectionTests.cs` 用 worker 切片的回执对象为输入，先按 CF16 为同名对象 A、B 选不同前缀。让 A 读取 `orders/o1`，Head 给出 Size=4 和 e1。分别在 `src/Kx.Providers/ISectionObjectStore.cs`、`ObjectClient.cs` 声明和调用 OpenSectionAsync。覆盖缺接口、只开 Range、只开 Section 而未开 ConditionalRead、标签含引号、空对象、负偏移、超过 JS 精确整数，均不得调用对象端口。原通用 Range 的 P2 判据不变。
 2. M2 在 `src/Kx.Providers.Cloudflare/R2Store.cs` 按槽赋予 Section。以 (1,2) 取 [1,2]，以 (3,2) 实际只派 (3,1) 得 [3]，以 (4,1) 直接报 providers.range。返回 Info 的 Key 始终为 orders/o1。每次命中读到 0 并释放一次。伪造多一字节和少一字节均 providers.length，再次释放不增加底层次数。
 3. M3 在 `tests/Kx.Providers.Cloudflare.Tests/ReceiptTests.cs` 用 CF17 真实桥分别在 Head 后删除、以 e2 覆盖、取消。前两种只得 Missing、PreconditionFailed，无 Body。派发前取消额外 Get 为 0。删除版本匹配条件作为负例，必须能检出返回新版 [8,7] 或缺失同次条件。恢复后重新 Head 取 e2 才可读到 [8,7]。不得用两次 Head 的相同长度推断未变。M4 分开验收 N 本地与获准云端，无法证明版本匹配时仅保留无分段的基础读取。
+
+### P-Isolation · 同一业务换存储
+
+1. M1 在 `tests/Kx.Providers.Tests/IsolationTests.cs` 仅装 Providers 与 Core，使用不依赖云类型的 IObjectStore 记录器。A、B 各有逻辑键 orders/o1，A 对应 [0,1,2]，B 缺失。直接注入与经 ProviderMap 选择的 ObjectClient 分别返回长度 3 和 null。调换封装租户后访问被拒绝，底层读取数为零。
+2. M2 在同一记录器上分别宣称 CreateOnly、Section 而不实现扩展接口。调用 CreateBytesAsync 和 OpenSectionAsync 报 providers.unsupported，读源、Put 与 Get 都未发生，Head 仍可用。再增加完整能力的应用实现，复跑 P9 与 P10 的跨租户和版本拒绝。普通入口不得构造上传泵或触发环境探测。
+3. M3 仅替换工厂返回值为 R2Store，复跑相同业务输入。对照 workerd 的 preconditionFailed 元数据路径，旧标签只产生 PreconditionFailed，旧正文交付 0 字节。缺失仍为 Missing，已有空对象仍为 Found。账户桶清单资格不能让对象操作通过，列对象不访问管理 HTTP。F11 继续单测真实 R2 的取消、提前拒绝与未知结论。
+4. M4 审核 nuspec、还原图、发布 DLL 与 Kx 薄桥。SDK 11.0.101、本地空壳包实验显示普通项目 2 包，加入 R2 适配只增加 Providers.Cloudflare 和 Cloudflare.Runtime。两个消费方分别强引未选的 Runtime 和 Management 均报 CS0246。宿主真实绑定另加 Runtime.SharpFlare，在独立宿主中复核。仅回执应用出现 SDK 管理端、SQL 或非选中事件时拒绝部署。
 
 ## 上游行为与实施映射
 

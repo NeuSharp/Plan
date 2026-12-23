@@ -117,6 +117,13 @@ M3 在 web 切片把 `{"Amount":"1.23","Id":"9007199254740993","Note":"\u6708\u0
 
 **编译反例。** 在仅登记本模块生成特性的独立夹具里，给合法记录增加一个类型为 `sealed class FormFailure : Exception` 的成员，再替换为 KxException 的外部派生类。两次分别断言 KXSERIALIZATION004，定位该成员或其所属参数。还原原合同后诊断消失。测试附加引用不进入主包。
 
+### J-Isolation · 核对编译和运行两张依赖表
+
+1. M1 对 `tests/consumers/Kx.Serialization.cs` 保留手写分支，独立输入 Change 契约和 59 字节向量。标记分支分别用源 DTO、预编译 DTO 包消费。缺编译器时访问未生成成员应失败，预编译 DTO 的访问不要求再次安装生成器。
+2. M2 只让 Serialization 的 JsonModel 和 JsonEmitter 使用 G09 提供的 DtoShape。移除 Rpc、Http 和 SignalR 的注册仍能生成直接标记根，继续跑 J08、J09 和 J12。反向关闭 Serialization 生成特性后，不带 KxJson 的普通控制器和 RPC 项目照常编译，标记根的直接依赖者报 KXGEN002，独立根仍通过。不得通过引用其他领域的 Features 文件消除错误。
+3. M3 F28 分别观察手写 codec、生成后跨程序集消费、无标记的私有读写、显式标记的多协议适配。逐字节比较 Change，验证无未知字段透传和无隐式信封。插入 name 与转义等值键，未知对象同样必须拒绝。SDK 11.0.101 对照 JsonDocument 直接取属性返回最后一项，Utf8JsonReader 逐对象登记解码键能在构造前检出，故禁止字典覆盖后再检查。组合时只统计该协议的映射错误。
+4. M4 比较编译分析器列表、nuspec、还原闭包和运行 DLL。纯手写仅有 Serialization，预编译 DTO 的运行引用增加 DTO 自身，未标记私有分支没有 Serialization。显式生成器只允许在对应编译项目出现。用本地同图空壳包检查单包还原，强引 Core 类型报 CS0246。向 DTO 包泄露 Roslyn、向领域运行包增加 Serialization 硬引用各作一次发布负控。
+
 ## 上游行为与实施映射
 
 主参照为 dotnet/runtime v11.0.1 的 System.Text.Json，按固定提交核对 [Utf8JsonReader.cs](https://github.com/dotnet/runtime/blob/ee358105ac01d75539f3b08a5afd8230664af4ff/src/libraries/System.Text.Json/src/System/Text/Json/Reader/Utf8JsonReader.cs)、[读取器测试](https://github.com/dotnet/runtime/blob/ee358105ac01d75539f3b08a5afd8230664af4ff/src/libraries/System.Text.Json/tests/System.Text.Json.Tests/Utf8JsonReaderTests.cs)和[生成测试](https://github.com/dotnet/runtime/blob/ee358105ac01d75539f3b08a5afd8230664af4ff/src/libraries/System.Text.Json/tests/System.Text.Json.SourceGeneration.Tests/JsonSerializerContextTests.cs)。主线改动按 Design 的 Reader/Writer 对照复验。只采用 UTF-8 原语与显式元数据模式，Kx 独自定义重复键、数值和历史版本行为。

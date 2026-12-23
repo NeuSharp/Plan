@@ -1,6 +1,6 @@
 # Kx 实施总表 · 模块并行与联合验收
 
-**先读[产品需求与交付条件](product.md)** · [31 项用户结果与验收追踪](requirements.tsv) · [17 条跨模块场景](flows.tsv)
+**先读[产品需求与交付条件](product.md)** · [39 项用户结果与验收追踪](requirements.tsv) · [22 条跨模块场景](flows.tsv)
 
 目标是面向 C# WASM AOT 的可组合企业后端框架。Cloudflare 是首个宿主。产品实现、云端资格和实际发布尚未完成。本计划约束未来实施，每页按一个工作单元组织，先冻结可验证的行为，再实现并验证消费者。原 SQL 研究沿用自己的[任务图](../sqlite/implementation-graph.json)，其余模块不等待 SQL 全部完成。
 
@@ -15,7 +15,7 @@
 
 ## 独立领取一个模块
 
-在已提交的 Plan 根运行 `python3 eng/ci/brief.py --design ../Design --module execution --out ../review-execution`。输出目录须未存在。`--all` 代替 `--module execution` 可一次生成全部 31 份。只向实施者分发对应子目录。命令记录 Plan 与 Design 完整提交，核对锁中的文件集合和字节，从固定 Git 对象取得正文。包内包含本模块两页、项目行、阶段前置、负责的联合用例及依赖的公开章节。编译插件额外使用元数据契约。WASM 附公开宿主接口、计量约定和 U01–U10 升级合同。Core 单独交付。只有 SQLite 领取原 SQL 子图，只有 CI 领取完整调度边表和撤销预期。缺失公开章节、上游改名未同步或锁失配时不生成。链接只作溯源。
+在已提交的 Plan 根运行 `python3 eng/ci/brief.py --design ../Design --module execution --out ../review-execution`。输出目录须未存在。`--all` 代替 `--module execution` 可一次生成全部 39 份。只向实施者分发对应子目录。命令记录 Plan 与 Design 完整提交，核对锁中的文件集合和字节，从固定 Git 对象取得正文。包内包含本模块两页、项目行、阶段前置、负责的联合用例及依赖的公开章节。编译插件额外使用元数据契约。WASM 附公开宿主接口、计量约定和 U01–U10 升级合同。Core 单独交付。只有 SQLite 领取原 SQL 子图，只有 CI 领取完整调度边表和撤销预期。缺失公开章节、上游改名未同步或锁失配时不生成。链接只作溯源。
 
 在 Plan 根运行以下命令。第一条返回锁定的 Design 文件链接、四个阶段的启动与验收条件、全部相关 F 和 E 编号。第二条模拟 Core 合同刚完成的时刻。第三条只推演最早可验收的批次。核验 Design 时需要同级仓库中已有[版本锁](design.lock.json)指定的 Git 对象。
 
@@ -29,7 +29,7 @@ python3 eng/ci/schedule.py --design ../Design --module harness
 python3 eng/ci/framework.py --impact serialization
 ```
 
-**调度对象**　29 个技术模块、WASM 兼容性与 Python 文档 CI 各四个阶段，加上 27 个 SQ 任务、31 个联合用例和 17 个端到端场景，共 199 项。[59 个项目](packages.tsv)对应代码归属，编译器和工具也计入。项目数、NuGet 包数、工作单元数分开统计。组件之间只能引用表中声明的直接依赖。模块内可以并行工作，必须在模块边界交接。
+**调度对象**　37 个技术模块、WASM 兼容性与 Python 文档 CI 各四个阶段，加上 76 个独立项目检查、27 个 SQ 任务、39 个联合用例和 22 个端到端场景，共 320 项。[76 个项目](packages.tsv)对应代码归属，编译器和工具也计入。项目数、NuGet 包数、工作单元数分开统计。组件之间只能引用表中声明的直接依赖。模块内可以并行工作，必须在模块边界交接。
 
 | 工作单元 | 设计及独立验收边界 | 联合验收 |
 | --- | --- | --- |
@@ -41,8 +41,8 @@ python3 eng/ci/framework.py --impact serialization
 | [Cache](cache.md) | 作用域、失效、并发填充、本地与 KV | F06 |
 | [Generators](generators.md) | 增量生成、DI 图、输出确定性、代码膨胀控制 | F07 |
 | [Analyzers](analyzers.md) | 静态误用诊断、错误定位与重复报告 | F08 |
-| [Sqlite](sqlite.md) | jOOQ 写法、类型与行为、三种执行环境、迁移 | F09 |
-| [Cloudflare](cloudflare.md) | 运行时绑定、休眠和管理客户端 | F10 |
+| [Sqlite](sqlite.md) | jOOQ 写法、类型与行为、三种执行环境和离线快照 | F09 |
+| [Cloudflare](cloudflare.md) | 运行时绑定、休眠和调用生命周期 | F10 |
 | [Providers](providers.md) | 对象存储、条件请求、多段上传、分页 | F11 |
 | [Http](http.md) | 路由、请求响应、内容协商、SSE | F12 |
 | [Rpc](rpc.md) | C# 契约、静态客户端、HTTP 与 Hub 分派 | F13 |
@@ -51,40 +51,54 @@ python3 eng/ci/framework.py --impact serialization
 | [Messaging](messaging.md) | 消息标识、逐条确认、重投与隔离 | F16 |
 | [Reliability](reliability.md) | 单库原子域、幂等、Outbox、Inbox 和未知提交 | F17 |
 | [Resilience](resilience.md) | 重试、熔断、预算、公平性和准入 | F18 |
-| [Execution](execution.md) | 任务、定时、批处理、租约、恢复和补偿 | F19 |
+| [Execution](execution.md) | 持久任务、租约、恢复和补偿 | F19 |
 | [Integration](integration.md) | 路由、转换、拆分、聚合、可靠连接器 | F20 |
 | [Diagnostics](diagnostics.md) | 跟踪、指标、脱敏、故障隔离 | F21 |
 | [Usage](usage.md) | 用量、价格版本、估算与供应商结算 | F22 |
-| [AI](ai.md) | 模型、工具、MCP、检索、流和用量 | F23 |
+| [AI](ai.md) | 模型与工具接口，可选检索、供应商和用量适配 | F23 |
 | [Harness](harness.md) | 会话、状态机、工具预算、子任务与恢复 | F24 |
 | [Testing](testing.md) | 时钟、ID、故障脚本、独立消费者和测量标准 | F25 |
 | [WASM 兼容性](wasm.md) | 当前 NetWasm 的锁定构建、宿主运行与升级边界 | F26 |
 | [Python 文档 CI](ci.md) | Plan 和 Design 的选择、校验和跨仓一致性 | F27 |
 | [Serialization](serialization.md) | 可选静态 UTF-8 DTO 编解码、数值精度与版本互通 | F28 |
 | [Boot](boot.md) | 新建 Shop、静态装配、默认项让位、解释报告、启动与关停 | F29 |
-| [Data](data.md) | 请求级会话、数据源与事务、可靠写入、迁移和回档 | F30 |
+| [Data](data.md) | 请求级会话、单资源事务、可靠写入和恢复准入 | F30 |
 | [Repositories](repositories.md) | Schema 先编译，业务接口生成查询、投影、分页与并发控制 | F31 |
+| [Routing](routing.md) | 已授权租户到单资源的精确路由、代际和缺省拒绝 | F32 |
+| [Sharding](sharding.md) | 桶到库与受信表槽的映射、迁移、写屏障和核对 | F33 |
+| [Projection](projection.md) | 跨对象查询模型、重放、删除、确认、水位和重建 | F34 |
+| [Migrations](migrations.md) | 独立部署工具、历史核对、中断接管和开写准入 | F35 |
+| [Scheduler](scheduler.md) | UTC 触发、漏跑策略、单机回调与可选持久游标 | F36 |
+| [Batch](batch.md) | 内存分页、分区、跳过上限与可选原子检查点 | F37 |
+| [MCP](mcp.md) | 显式客户端、目录审核、调用授权与断线核对 | F38 |
+| [Management](management.md) | 独立运维宿主、只读清单与分页授权 | F39 |
+
+## 按需领取一个项目
+
+运行 `python3 eng/ci/schedule.py --package Data` 获取最小验收前置，换为 `--package Data.Routing Data.Projection` 可合并两个根。`PK.<项目>` 是项目级安装和消费检查。主包、编译插件和桥分开验证。各 PK 在所属及直接依赖的模块 M1 后就能写消费测试，只等直接项目证明和列明的 SQ 子任务。实际的项目实现、正例、拒绝与移除重装也须通过，不能仅凭前置齐全签收。覆盖各自页中适用的 M2、M3、M4 行为。模块 M2 汇合主契约，M3 汇合其余项目，M4 对模块整体签收。PK 可以先于同域可选桥单独交付。一个 PK 失败只撤销其后继，跨模块组合以 F、E 计。不得从整模块未完成推断每个 PK 都失败。
+
+[安装与交接矩阵](product.md#按需安装与功能交接)指定替换路径。框架直接使用的类型必须有直接边。生产项目设 `DisableTransitiveProjectReferences=true`，独立消费项目另做正常 NuGet 还原，比较锁定目标的直接依赖、框架传递项目、编译输入、运行和发布文件。每个根单独构建，先检查不存在可选能力，再显式装入，删除并从干净目录重装。编译期驱动、独立命令和测试进程分别按 G16、BT12、T12 验，Worker 按 W9 验。
 
 ## 谁先做什么
 
 | 节点 | 可启动的工作 | 结案依据 |
 | --- | --- | --- |
-| M1 契约 | 31 个单元同时开始。手写公开面、最小消费者、协议样本与反例。先证明坏输入可被检测 | 本模块签名与约束、用例、手写期望和失败原因齐全。未完成的依赖使用锁定签名夹具 |
+| M1 契约 | 39 个单元同时开始。手写公开面、最小消费者、协议样本与反例。先证明坏输入可被检测 | 本模块签名与约束、用例、手写期望和失败原因齐全。未完成的依赖使用锁定签名夹具 |
 | M2 主实现 | 本模块及直接依赖的主包合同齐备后启动。可独立拆分算法、手写路径、领域生成特性及对照测试 | 直接前置的实际 M2、指定 SQ 节点和所需生成器或分析器通过，手写与生成行为一致。开发过程中允许先用夹具 |
 | M3 模块集成 | 本模块主包、适配层实际依赖的 M2 及指定桥就绪。验证本模块所有桥、版本升级和失败恢复 | 本模块拥有的真实实现通过，表外协作者以固定输入或端口替身重放。真实跨模块回归归对应 F，记录不能互用 |
 | M4 模块验收 | M3 后可立即准备包、全新安装、裁剪、负例、成本和回退 | 依赖模块的指定验收节点齐全，按目标单独裁定。主包可被独立验证；缺桥的目标不得宣称整个组合通过 |
-| F 联合验证 | [参与方](gates.tsv)全部 M3 已就绪，由 owner 组装真实组合 | 参与方 M4 和真实断言通过。F27 只使用文档夹具和两个文档仓，在 ci.M3 后开始，ci.M4 后结案 |
+| F 联合验证 | [参与方](gates.tsv)全部 M3 已就绪，由 owner 组装真实组合 | 参与方 M4 和真实断言通过。F31 为 RP17 另等 PK.Data.Projection。F39 只与 PK.Cloudflare.Runtime 比对清单。F27 只使用文档夹具和两个文档仓，在 ci.M3 后开始，ci.M4 后结案 |
 | E 端到端 | [场景表](flows.tsv)所列 F 全部通过。归该行首个 F 的 owner 执行 | 原始输入、故障分支、恢复和清洁重跑全部满足该行断言，未决副作用逐条有归属 |
 
 * `--ready` 接收**已验收且含全部前置**的 ID 集合。`can_start` 允许并行准备，`can_finish` 表示证据前置已齐，仍需审查实际结果。传入孤立 M4、越过已知依赖、重复或未知 ID 都失败。不得将 `--waves` 的推演回填为实际进度。
-* Core 仅凭自己的 M1→M2→M3→M4 独立推进。Security、Aop、Http 等在自身 M1 和 Core.M1 后即可并行主包工作。Serialization 无运行时前置，静态生成的验收需 generators.M2。生成驱动与分析器先交基础设施，领域实现者并行开发各自特性。F07 再用 17 个特性重放跨程序集、双桥、DTO 与 REL17 的提交后监听。F08 验证两个插件的诊断归属，并用真实 Data 和 Repositories 重放同步与不透明委托。F17 加入 DA08 对照 REL20 的两条原子写入口。
-* sqlite.M1 后可同时准备 SQ-BUILD、SQ-CI、SQ-SURFACE 和 SQ-ORACLE。最早只有 SQ-BUILD 可独立结案。SQ-PORTS 为 Cloudflare 的契约来源，SQ-BRIDGE 为真实适配前置。平台团队不能新建同名端口。Reliability 的原子适配需要 SQ-TX。RPC 双桥需要 Http.Sse 在 http.M3 就绪。SQL 详情以 [SQLite](sqlite.md) 和原 SQ 任务逐项合取，旧分支名仅用于追溯。
-* Boot 的运行时只接 Core。boot.M2 与 repositories.M2 需要 generators.M2，后者同时需要 SQ-GEN。data.M2 等待分析器的同步写入诊断，data.M3 等待 SQ-TX、sqlite.M3 与 reliability.M3，data.M4 用 boot.M2 的 CLI 分派。Reliability 的生成声明复用 Messaging 特性。分析器的元数据夹具只读取 Data 和 Repositories 公开声明，不等待两个运行时包，避免循环。
+* Core 仅凭自己的 M1→PK.Core→M2→M3→M4 独立推进。Security、Aop、Http 等在自身 M1 和 Core.M1 后即可并行主包工作。Serialization 无运行时前置，静态生成的验收需 generators.M2。生成驱动与分析器先交基础设施，领域实现者并行开发各自特性。F07 再用 17 个特性重放跨程序集、双桥、DTO 与 REL17 的提交后监听。F08 验证两个插件的诊断归属，并用真实 Data 和 Repositories 重放同步与不透明委托。F17 加入 DA08 对照 REL20 的两条原子写入口。
+* sqlite.M1 后可同时准备 SQ-BUILD、SQ-CI、SQ-SURFACE 和 SQ-ORACLE。最早只有 SQ-BUILD 可独立结案。SQ-PORTS、SQ-BRIDGE 仅是数据库端口和实现的前置。普通 Worker 独立推进，F10 才合验两侧的生命周期。Reliability 的原子适配需要 SQ-TX。流式 RPC 的 HTTP 桥需要 Http.Sse 在 http.M3 就绪，单项 Rpc.Http 消费不等待它。SQL 详情以 [SQLite](sqlite.md) 和原 SQ 任务逐项合取，旧分支名仅用于追溯。
+* Boot 的运行时只接 Core。Scheduler 和 Batch 共用 Execution 的编译特性，两者 M2 各自对接 generators.M2，双桥同装只在 E19 进行。boot.M2 与 repositories.M2 需要 generators.M2，后者同时需要 SQ-GEN。data.M2 等待分析器的同步写入诊断，data.M3 等待 SQ-TX、sqlite.M3 与 reliability.M3，迁移工具的 M4 另验 PK.Boot.Tool 兼容入口与 PK.Sqlite.Tool 的快照交接。Reliability 的生成声明复用 Messaging 特性。分析器的元数据夹具只读取 Data、Projection 和 Repositories 等公开声明，不等待两个运行时包，避免循环。
 * 核心、可选编解码、生成驱动、Testing 和宿主探针与 SQL 可以同时准备。若同一负责人暂时只能取一个已就绪任务，先处理阻断下游的合同修正，再取 SQ、Core、编译期工具、Testing、WASM，其他按本页表序。该优先级只用于分配空闲时间，不产生新依赖。
 
 ## 从联合用例到可实施的测试
 
-[联合测试清单](acceptance.tsv) 给每个 F 指定一个测试入口、按参与方排列的测试编号、独立目标和一个必须能检出的错误。先用 `python3 eng/ci/schedule.py --gate F24` 领取单项。`path` 归 owner，`cases` 每组等号左侧对应同名模块文档，右侧的加号表示全部执行。F 编号指向该页具名的组合片段，不新增调度依赖。`stimulus` 和 `oracle` 是联合输入与判据，`negative_control` 指定只在测试夹具里制造的故障。先运行无故障原例，再证明夹具能令指定断言失败，最后撤销注入，换独立命名空间复跑。所有参与方出具同一关联 ID 下的记录。只给联合测试项目添加所需包，不能修改产品项目间的边。
+[联合测试清单](acceptance.tsv) 给每个 F 指定一个测试入口、按参与方排列的测试编号、独立目标和一个必须能检出的错误。先用 `python3 eng/ci/schedule.py --gate F24` 领取单项。`path` 是 owner 维护的唯一联合测试入口，对应 `tests/framework/Fnn/<driver>Tests.cs`，只负责装配本页列明的独立测试类与固定输入，不重复实现其逻辑。F27 直接运行 `eng/ci/tests`。`cases` 每组等号左侧对应同名模块文档，右侧的加号表示全部执行。F 编号指向该页具名的组合片段，不新增调度依赖。`stimulus` 和 `oracle` 是联合输入与判据，`negative_control` 指定只在测试夹具里制造的故障。先运行无故障原例，再证明夹具能令指定断言失败，最后撤销注入，换独立命名空间复跑。所有参与方出具同一关联 ID 下的记录。只给联合测试项目添加所需包，不能修改产品项目间的边。
 
 | 目标 | 固定执行范围 |
 | --- | --- |
@@ -99,7 +113,7 @@ python3 eng/ci/framework.py --impact serialization
 
 以 `python3 eng/ci/schedule.py --scenario E07 --target N` 取出精确清单。只给出 `--scenario E07` 时列出全部候选。用 `--passed F07@N F08@R` 追加演练，缺项非零退出；多项、重复或把 N 的证明当作 C 均失败。该参数只核对编号；用 [清单核对](ci.md) 中的 `--evidence` 进一步检查构建摘要、版本、目标归属与通过状态。两者均不登记运行结果。`--ready` 管阶段与编号前置，E 的真实通过还须逐条核对 runs 和场景断言。
 
-* M、A、N 的可选运行列取各运行门的交集。F08 不要求部署到目标，仅对同次构建附 R 与 M 两种证明，F07 和 F29 各另附 R。包含 F25 或 F29 的场景须各有同一构建的开发机 M 证明，M 主列只记一次。E02、E11、E12 和 E14 追加 F09@M 与 F17@M 的本地 SQLite 对照。各 F 已登记的 B、C 逐项附加，未获资源保留 blocked。单列基础测试可独立保留，不据此宣布包含附加目标的场景已完成。
+* M、A、N 的可选运行列取各运行门的交集。E20–E22 在宿主外独立运行 M 和 A。E12 与 E18 的 F35 是工具证明，仅附 M、A，不装进 N。F08 不要求部署到目标，仅对同次构建附 R 与 M 两种证明，F07 和 F29 各另附 R。包含 F25 或 F29 的场景须各有同一构建的开发机 M 证明，M 主列只记一次。E02、E11、E12、E14 和 E18 追加 F09@M 与 F17@M 的本地 SQLite 对照。各 F 已登记的 B、C 逐项附加，未获资源保留 blocked。单列基础测试可独立保留，不据此宣布包含附加目标的场景已完成。
 * 每项证明按场景 ID、候选产品提交、Plan 与 Design 提交、输入摘要、含每列工具链版本的同一构建清单摘要关联。不同列的宿主、发布包和能力记录单列；不匹配者按缺项处理。E09 的唯一输入为 F27@D。跨列对照不可将已验收的阶段集合混用。
 
 **撤销与复验**　运行 `python3 eng/ci/schedule.py --invalidate execution.M3` 获取该阶段及验收依赖的所有后继。该命令不改记录。对目标配置的已验收集合减去报告中的编号，保留原始失败证据，用剩余集合运行 `--ready`。例如撤销 execution.M3 会撤销 F19、F24 和 E05，但 Core 和独立文档验收仍有效。接口变化以提供方 M1 为起点，另对 `framework.py --impact` 命中的非引用协作者逐项核对。独立宿主变更只撤销对应配置的结果。
@@ -123,6 +137,8 @@ python3 eng/ci/framework.py --impact serialization
 | E13 Boot | 三个独立目录分别创建 jobs、ai、worker。加入各自的恢复夹具，交错运行应用与切片。分别在提交未确认、参数未收完、下一次事件切换绑定时打断 | 各自重启并比对命名空间、进程、效果次数、回执、用量和状态。复投仅一次业务效果，残缺参数零工具调用，旧绑定零调用。生产程序集无测试授权，再从新目录全跑 |
 
 **失败归属**　默认装配改变手工语义时回到 Boot 和 Generators。错误的租户或时间线回到入口与 Core。SQL 影响行数、账本和交付按 Sqlite、Data、Reliability 分别复现。测试污染回到 Testing 和生成器。每个修复同时保留一个直接调用和一个应用入口反例，重新计算失效范围。
+
+[按需安装与功能交接](product.md#按需安装与功能交接)标出每项能力的最小组合和原验收去向。E18 验证整桶迁移，E19 验证定时导入和作业恢复。E20–E22 分别验证远程工具、管理清单与部署命令，独立验收 M 和 A。
 
 ## 反哺与发布
 

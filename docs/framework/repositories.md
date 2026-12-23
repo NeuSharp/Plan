@@ -1,6 +1,6 @@
 # Repositories · 用订单接口交付可验证的数据访问
 
-按 Design 同名页实施。独占 `src/Kx.Repositories/`、`src/Kx.Generators/Features/Repositories/`、`tests/Kx.Repositories.Tests/`、`tests/Kx.Generators.Tests/Features/Repositories/` 和 `tests/consumers/Kx.Repositories.cs`。驱动登记及诊断清单由 [Generators](generators.md) 汇合。保留 [Sqlite](sqlite.md) 全部 27 个节点与唯一的 schema 生成器。数据会话及写集由 Kx.Data 提供，见同目录 `data.md`。以下文件名相对各自测试目录。各分支按具名测试独立发现，固定原始输入及手写期望，禁止生成器产物反填基准。
+按 Design 同名页实施。独占 `src/Kx.Repositories/`、`src/Kx.Generators/Features/Repositories/`、`tests/Kx.Repositories.Tests/`、`tests/Kx.Generators.Tests/Features/Repositories/`、`tests/consumers/Kx.Repositories.cs` 和可选 `tests/consumers/RepositoryProjection/`。驱动登记及诊断清单由 [Generators](generators.md) 汇合。保留 [Sqlite](sqlite.md) 全部 27 个节点与唯一的 schema 生成器。数据会话及写集由 Kx.Data 提供，见同目录 `data.md`。以下文件名相对各自测试目录。各分支按具名测试独立发现，固定原始输入及手写期望，禁止生成器产物反填基准。
 
 ## M1 冻结接口、迁移与反例
 
@@ -39,12 +39,22 @@ RP03 `SchemaTests.cs` 独立变换版本可空、同名列使用自定义命名�
 * RP13 `OutcomeTests.cs` 在派发前取消、已发断线、确认提交后打乱计数别名、回调写完抛异常、父事务随后失败、DO 事件结束六处切断。按 Data 结果表分别核对零写、Unknown、Committed 且零计数交付、回滚、子成功仍回滚、旧租约零调用。保留首次观察，未知时只核对，自动重放数 0。Local 和 DO 以同步子会话读写，捕获父仓库时失败。D1 Transaction 体执行 0 次。禁止多个 D1 请求模拟一批。由 [Analyzers](analyzers.md) 的 N10 联合消费者重放仓库页的 CommitAsync 和 Transaction 原样同步 lambda，KXDATA001 均为 0 条。各自仅改成先存局部委托再传，均须在实参位置报一条 001。独立 RP13 不等待分析器。
 * F31 用候选 Sqlite、Data、Generators 和 Repositories 实包及真实组合根跑 RP01、RP04、RP07、RP10、RP12、RP13、RP14、RP17。Local 用新连接，D1 用新 first-primary 会话，DO 用新事件。实际 Worker 记录每次派发、绑定资源和最终状态。受控故障端口只补无法直接切断的时序。单独用六列表核对 A 的 01、02、03 创建于 100，o1 创建于 99，B 的 04 创建于 101，均属 u1。按示例默认降序每页 2，依次 03、02 和 01、o1，B 看不见 A。隐藏主键排序项不可删除。
 
+### RP14 · 独立消费和可选引用
+
+把 RP01 的手写和生成模式各运行两次。隔离源移走 Projection、Routing、Sharding、Migrations、Boot 和 Cloudflare 包，只用 Core、Data、Sqlite、Repositories 及传递闭包，生成方式另加私有 Generators。编译映射为 OrderCard 的 RP08 和普通 CRUD，使用手写会话桩。核对 nupkg 依赖组、恢复图、元数据直接引用、公开签名、生成文件和发布目录，六类可选功能不得出现。再在同一项目只添加 Projection 引用，不登记任何角色，前后 SQL、生成字节、派发和表名完全相同，跨库类型不会自动生成。把 ProjectedRepository 移回主包或默认注册查询角色，两种改动都要让本例失败。
+
 ### RP17 · 付款回执、列表水位和只读投影
 
-1. **M1 用手写期望约束查询。** 在 `tests/consumers/Kx.Repositories.cs` 增加软删 IOrderRepository、付款命令与仅读订单摘要的服务。命令只注入来源端仓库、IDataSession、来源 ProjectionStore。查询只注入 ProjectedRepository<OrderCard>，不得接触发布器、Queue、DO Stub 或数据库原始绑定。错把查询端导出为可写接口必须编译失败。用签名夹具复核命令在手写和生成仓库上都可编译。
-2. **M2 独立实现。** 在 `src/Kx.Repositories/ProjectedRepository.cs` 实现明确类型的查询包装。对每个返回映射先完成数据和作用域检查，再解码可见行。使用只读副本与传入顺序。列表上界 32+1，Item 2048 字节，取所有既有限额最小值。读取 pending、墓碑及无记录时解码次数为零。第 2 项映射失败则整页交付零项和零新游标。用 `ProjectionReadTests.cs` 对照直接调用 ProjectionStore 的派发次数、桥字节和物化行数。代码生成、普通仓库和直接使用 SQL 的基线不变。
-3. **M3 共用订单样本。** `ProjectionCommandTests.cs` 从 A/o1、u1、created_ms=100、v1 new 开始。把付款命令的主体分区、期望版本 1 和新状态 paid 冻结于操作请求。先查原键，再加载付款前行。用 StageUpdate 及同写集 Stage 提交。仅当结果确证时把原始响应的版本与代际交给查询方。手写期望为 `00000000000000070000000000000002`，两个大端 i64。错误示范为在提交后另起一次发布，注入进程退出必须看到永久缺失事件。正例恢复后同一键行、操作、发布意图均只有一份。禁止回源后直接改写查询索引以绕开接收去重。
-4. **F31 联合产品消费。** 使用同一份 DAO 与仓库模型，对照 [DA14](data.md) 运行带水位与无水位两种读取。在目标空库时，允许最终一致的无水位查询拿不到结果。带水位详情仅一次目标读和一次权威回源即得 paid。带水位列表返回 Pending、空 Items、无 Next、零回源，付款调用不增加。投影满足后，详情仅一次点读。带水位列表两次目标读、无水位列表一次。再插 o2，两个创建时间均 100，按一项翻页先 o2 后 o1。将 A/o1 和 B/o1 同时写入后串换主体、tenant、组、代、锚点与水位，必须拒绝错误复用。对同键删除后再送旧事件，查询不复活，关闭租约后所有读零派发。另跑 32/33、2048/2049 的正负边界。
+1. **M1 用手写期望约束查询。** 在独立 `tests/consumers/RepositoryProjection/` 工程增加软删 IOrderRepository、付款命令与仅读订单摘要的服务。命令只注入来源端仓库、IDataSession、来源 ProjectionStore。查询只注入 ProjectedRepository<OrderCard>，不得接触发布器、Queue、DO Stub 或数据库原始绑定。错把查询端导出为可写接口必须编译失败。用签名夹具复核命令在手写和生成仓库上都可编译。
+2. **M2 独立实现。** 在组合工程 `Shop.ReadModels/ProjectedRepository.cs` 实现 Design 的查询包装、命中记录和分页记录，独立签名夹具使用与 `Kx.Data.Projection` 同形的公开契约，实际包仅装入 F31 组合。此处只使用公开签名，不封装底层实现。本节两个测试类均归组合工程，单包项目无投影测试依赖。对每个返回映射先完成数据和作用域检查，再解码可见行。使用只读副本与传入顺序。列表上界 32+1，Item 2048 字节，取所有既有限额最小值。读取 pending、墓碑及无记录时解码次数为零。第 2 项映射失败则整页交付零项和零新游标。用 `ProjectionReadTests.cs` 对照直接调用 ProjectionStore 的派发次数、桥字节和物化行数。代码生成、普通仓库和直接使用 SQL 的基线不变。
+3. **M3 共用订单样本。** `ProjectionCommandTests.cs` 从 A/o1、u1、created_ms=100、v1 new 开始。用 `c1.2.o1.01` 绑定订单 Id，把付款命令的主体分区、期望版本 1 和新状态 paid 冻结于操作请求。先查原键，再加载付款前行。用 StageUpdate 及同写集 Stage 提交。仅当结果确证时把原始响应的版本与代际交给查询方。手写期望为 `00000000000000070000000000000002`，两个大端 i64。错误示范为在提交后另起一次发布，注入进程退出必须看到永久缺失事件。正例恢复后同一键行、操作、发布意图均只有一份。禁止回源后直接改写查询索引以绕开接收去重。
+4. **F31 联合产品消费。** PK.Data.Projection 就绪后在独立组合工程替换签名夹具，E14 再接真实跨对象投递。 使用同一份 DAO 与仓库模型，对照 [DA14](data.md) 与 [PJ03–05](projection.md) 运行带水位与无水位两种读取。在目标空库时，允许最终一致的无水位查询拿不到结果。带水位详情仅一次目标读和一次权威回源即得 paid。带水位列表返回 Pending、空 Items、无 Next、零回源，付款调用不增加。投影满足后，详情仅一次点读。带水位列表两次目标读、无水位列表一次。再插 o2，两个创建时间均 100，按一项翻页先 o2 后 o1。将 A/o1 和 B/o1 同时写入后串换主体、tenant、组、代、锚点与水位，必须拒绝错误复用。对同键删除后再送旧事件，查询不复活，关闭租约后所有读零派发。另跑 32/33、2048/2049 的正负边界。
+
+5. **RP16 联合升级。** 在上一通过组合的副本中用指向旧包装的编译夹具模拟旧提案。只替换主包，预检应在切流前发现缺失类型。按 Design 改应用命名空间、重编并跑第 4 项与原版本回执。选错代、未装 Projection、错误角色和重复读角色四次均不得打开数据库。移除整个组合工程后重跑 RP14，旧键及未确认记录均保留。
+
+**2026-12-24 组合对照。** 另用下述同版环境编译并运行 RepositoryCompositionUnitTests，JUnit 8 个通过，零跳过。调换两个同签名片段顺序，上游分别返回 foo 和 bar。Kx 的付款与查询角色必须单独注册。加入同一角色的第二项时验证应用拒绝启动。
+
+**拆分后独立签名实验。** 另取本轮的 Data 两段声明及 Generation、DataRoute，编译成独立签名程序集。只引用它和 net11.0 引用集，各自编译最小仓库签名与含 Stage、GetAsync、ListAsync、ApplyAsync、ConfirmAsync 的 Projection 签名。最后单独编译本页对应的 RP17 付款消费者。SDK 11.0.101、C# 14/15、可空和警告即错误，两组均通过。只从付款消费者移除投影引用，两组均按预期报 CS0234 和 CS0246，仓库声明仍独立通过。仅使用声明及空依赖桩，未执行产品方法。
 
 **2026-12-24 对照。** 用 RP04 同一批 JAR 和工具链额外编译 Spring Data Commons 4.1.4 事件代理原测试及同包 DummyRepositoryInformation。JUnit 报告 23 个通过，无跳过和失败。特别核对 save、delete(entity)、deleteById、非写方法和重复事件。Kx 要求发布显式进入受控写集，不在方法名匹配后隐式触发。 同日从 Data 公开签名、ProjectionStore 的五个签名、RP17 付款调用和最小依赖桩构造独立可编译声明，补入正文单列的 DataRoute record。SDK 11.0.101、Roslyn 5.12、net11.0 引用，nullable 与警告即错误，C# 14、15 编译均通过。仅验证签名可用性，未运行产品生成器或数据桥。
 
@@ -85,5 +95,6 @@ RP16 `UpgradeTests.cs` 以相同 schema 及新版本分别恢复旧程序集、�
 | 11 | [prepareVersionForUpdate](https://github.com/spring-projects/spring-data-relational/blob/202cbdc160af6a3ef1f6d2feff395a001c7e11e5/spring-data-jdbc/src/main/java/org/springframework/data/jdbc/core/JdbcAggregateTemplate.java#L655-L684) | [版本前后失配](https://github.com/spring-projects/spring-data-relational/blob/202cbdc160af6a3ef1f6d2feff395a001c7e11e5/spring-data-jdbc/src/test/java/org/springframework/data/jdbc/core/AbstractJdbcAggregateTemplateIntegrationTests.java#L1637-L1662) | Changes.cs 固定版本 1 和受检递增，拒绝溢出。 | RP10 两类过期写均拒绝。 |
 | 12 | [按版本选择更新和删除](https://github.com/spring-projects/spring-data-relational/blob/202cbdc160af6a3ef1f6d2feff395a001c7e11e5/spring-data-jdbc/src/main/java/org/springframework/data/jdbc/core/JdbcAggregateChangeExecutionContext.java#L137-L151) | [deleteAggregateWithVersion](https://github.com/spring-projects/spring-data-relational/blob/202cbdc160af6a3ef1f6d2feff395a001c7e11e5/spring-data-jdbc/src/test/java/org/springframework/data/jdbc/core/AbstractJdbcAggregateTemplateIntegrationTests.java#L1274-L1300) | Changes.cs 所有删除带版本，分阶段写统一交 Data 守卫。 | RP12 第二项失败撤销根和意图。 |
 | 13 | [EventPublishingMethodInterceptor.invoke](https://github.com/spring-projects/spring-data-commons/blob/6bfff26f7be27cb2a09ce750f07eb36f3eb0b6d9/src/main/java/org/springframework/data/repository/core/support/EventPublishingRepositoryProxyPostProcessor.java#L107-L129) | [保存、删除与按键删除](https://github.com/spring-projects/spring-data-commons/blob/6bfff26f7be27cb2a09ce750f07eb36f3eb0b6d9/src/test/java/org/springframework/data/repository/core/support/EventPublishingRepositoryProxyPostProcessorUnitTests.java#L108-L156) | 仓库服务把聚合写与完整投影放入一次显式 stage。查询及回放不触发隐式发布。 | RP17 付款后详情水位与列表等待。 |
+| 14 | [RepositoryComposition.append](https://github.com/spring-projects/spring-data-commons/blob/6bfff26f7be27cb2a09ce750f07eb36f3eb0b6d9/src/main/java/org/springframework/data/repository/core/support/RepositoryComposition.java#L205-L224) | [片段分派次序与实现检查](https://github.com/spring-projects/spring-data-commons/blob/6bfff26f7be27cb2a09ce750f07eb36f3eb0b6d9/src/test/java/org/springframework/data/repository/core/support/RepositoryCompositionUnitTests.java#L97-L151) | 组合消费者静态绑定两个角色，主程序集和生成器没有投影类型。 | RP14 无可选包仍可构建，RP17 重复角色在第一次读前拒绝。 |
 
 第 1–3 步先冻结声明和诊断。第 4–9 步与 10–12 步可并行，在 RP11 合并生成器，在 F31 复验同一安装候选。任一宿主丢失原子性时关闭对应能力，保留已验证的旧组合。

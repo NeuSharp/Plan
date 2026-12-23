@@ -86,6 +86,13 @@ foreach (var (p,t,id) in new[]{(false,"A",0),(true,"A",0),(true,"A",7),(true,"A"
 
 **2026-12-24 本地对照。** 在隔离的 net11.0 控制台项目使用 SDK 11.0.101，清空 NuGet 源，以 `dotnet build -p:UseAppHost=true -c Release` 构建，直接运行宿主三次，逐字节比较输出一致。让第一次异步检查抛带只读问题的派生异常，第二次通过。捕获基类并取字段后检查数和目标数为 (1,0)，错误地再执行原请求变为 (2,1)。该实验只检验手写对照的区分能力，产品实现和 NetWasm 仍按本页验收。
 
+### VAL11 · 规则结果与展示分开
+
+1. M1 `tests/consumers/Validation/Standalone/` 只用 Validation 与 Core，手写 IValidator 验证 Id=0、1、100，分别产生 1、0、1 个错误。对无平台依赖的固定样本比较 Path、Code、Truncated。
+2. M2 改成生成路径并重复 VAL10。对同一错误先用两种显式 locale 格式化，再换当前线程区域。缺词条显示 Code，前后原始错误完全相同。格式化替身调用不得出现在 Validate 内。
+3. M3 分别在 F04 的传输夹具复跑嵌套路径。移除文本服务、禁用所有传输仍可运行本地规则。直接调用不存在的 HTTP 类型必须编译失败，改用对应适配项目成功。
+4. M4 对比三端仅允许外壳差异，核对本地程序集无 HTTP、RPC、SignalR、Aop 或配置依赖。删掉一个路径转义步骤应能让三端断言同时失败。
+
 ## M4 独立验收
 
 在 Plan 运行 `python3 eng/ci/schedule.py --module validation` 查阅任务和依赖。以下均为将来的验收要求。同一包在独立消费项目跑手工、生成及混合链，普通 .NET、NativeAOT、当前 NetWasm 逐目标留下强类型调用记录。比较生成代码与直接手写的分配、p95、压缩体积和构建时间。未用传输、配置或编译器不得被根化。保存 VAL01–10 的预期与实际、生成文件摘要、诊断和发布依赖到 `artifacts/framework/<sha>/validation/M4/`。F04 的两端结果单独随联合用例保存。规则顺序、路径及码变化视为公共行为变更，旧消费者重放一致前不作兼容发布。
@@ -109,5 +116,6 @@ VAL04 基准固定 Payload 的 z="ok"。长度 1、100、1024 各测全 0 和仅
 | 7 | [SimpleErrors.rejectValue](https://github.com/spring-projects/spring-framework/blob/e800fef560027f0508e7c82af2115d7efa446e13/spring-context/src/main/java/org/springframework/validation/SimpleErrors.java#L86) | [DataBinderTests.validateObjectWithErrors](https://github.com/spring-projects/spring-framework/blob/e800fef560027f0508e7c82af2115d7efa446e13/spring-context/src/test/java/org/springframework/validation/DataBinderTests.java#L1461) | `ValidationResult.cs` 只持有路径与规则码，错误帧映射留在调用级输出适配器，舍弃上游 rejectedValue。 | VAL06 同 trace 的两份结果分别为 32 项与 1 项，互不交换。F04 HTTP 400、Hub 无 result。VAL07 截断标志仅在内部保留。VAL08 故障不投影字段错误。 |
 | 8 | [MethodValidationAdapter.validateArguments](https://github.com/spring-projects/spring-framework/blob/e800fef560027f0508e7c82af2115d7efa446e13/spring-context/src/main/java/org/springframework/validation/beanvalidation/MethodValidationAdapter.java#L214-L227) | [MethodValidationAdapterTests.validateArguments](https://github.com/spring-projects/spring-framework/blob/e800fef560027f0508e7c82af2115d7efa446e13/spring-context/src/test/java/org/springframework/validation/beanvalidation/MethodValidationAdapterTests.java#L75-L109) | Boot 只选一个验证器，保留参数路径并剔除拒绝值。 | VAL09 调用模式只报 /q/Id，DTO 模式只报 /Id，失败不进目标。 |
 | 9 | [MethodValidationInterceptor](https://github.com/spring-projects/spring-framework/blob/e800fef560027f0508e7c82af2115d7efa446e13/spring-context/src/main/java/org/springframework/validation/beanvalidation/MethodValidationInterceptor.java#L152) | [MethodValidationProxyTests](https://github.com/spring-projects/spring-framework/blob/e800fef560027f0508e7c82af2115d7efa446e13/spring-context/src/test/java/org/springframework/validation/beanvalidation/MethodValidationProxyTests.java#L58) | 保留有界的本次错误集合，避免为展示问题再调用外部服务。 | VAL10 基类捕获后取字段，检查器只执行一次。 |
+| 10 | [Validator.forType](https://github.com/spring-projects/spring-framework/blob/e800fef560027f0508e7c82af2115d7efa446e13/spring-context/src/main/java/org/springframework/validation/Validator.java#L151) | [ValidatorTests.supportsForType](https://github.com/spring-projects/spring-framework/blob/e800fef560027f0508e7c82af2115d7efa446e13/spring-context/src/test/java/org/springframework/validation/ValidatorTests.java#L27) | 绑定精确声明类型，规则执行不依赖展示端 | VAL11 |
 
 并行顺序为先按 1 固定解析模型，再由 2–3、4–5 与 6 分别完成标量、对象图和执行链。在 7 汇总时先用手写 DTO 断言，再替换为生成物并复跑传输合同。回退须同时恢复上一版本的规则、字段名和错误清单。生成器不可用时只允许经过同一组向量验证的显式验证器，缺少规则直接拒绝装配。

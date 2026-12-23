@@ -75,6 +75,13 @@ print(writes, sum(sizes))
 2. M2 在 `src/Kx.Streaming/StreamPump.CollectBytes.cs` 接 Events 和 Guard，不另建每项取消链。maxBytes=3 在第二项失败，第三次 Move 不发生。恰满后再给一字节、4097 个空片都报 streaming.overflow。maxBytes=0 与 4096 个空片正常返回空数组。-1、1048577 在源打开前拒绝。加上源读失败且释放失败、仅释放失败、首片后取消三组，均无可观察的成功前缀。
 3. M3 用 web 切片中的小型回执预览，分别以同步完成和挂起后完成的 Move 跑同一组，确认最多一个 Move 在途。M4 在托管和 N 归档有效数组容量峰值与片数。1 MiB 以内相同总字节拆成 1、64、4096 片，容量上界与片数无关。原长流基准的预读与缓冲数保持不变。
 
+### S-Isolation · 无协议消费与外部确认
+
+1. M1 在 `tests/Kx.Streaming.Tests/IsolationTests.cs` 首先编译仅 BCL 的异步序列，不见 StreamEvent。再加 Streaming，使用脚本时钟和内存 sink 传递 sequence 1、2，游标 c1、c2。断言只还原 Streaming 和 Core。不得要求网络、日志、存储或生成器初始化。
+2. M2 sink 完成第一项并由应用确认 c1。第二项进入写操作后挂起，先取消再释放阻塞，重复取消无副作用。断言第三次 Move 为 0，枚举器和链接释放各 1 次，最后确认仍为 c1。以 c1 新建订阅，从 c2 继续。改为取到第二项即越权确认，使期望失败。按上游 PublisherVerification 的重复取消与需求量用例复验。
+3. M3 F15 在调用方分别采用 CopyAsync、Guard 后手动消费、外层传输编码三种路径，逐次记录源领取、令牌、首次拉取、终态和确认人。源再加一个只允许单次领取的探针，任一重复枚举都失败。HTTP、Hub 的实际帧留给各自组合门，纯流套件不加载传输。
+4. M4 单独还原和发布后复验。SDK 11.0.101 下本地空壳包实测闭包为 Streaming、Core，引用 Http 类型失败。真实 nupkg 再核对公开签名、程序集引用和发布目录，新增网络、序列化或持久化包时阻止升级。
+
 ## 上游行为与实施映射
 
 主参照为 Reactive Streams JVM，锁定提交 `a625d3aba756e9842ad1291a5b73f5db280b6168` 的 [AsyncIterablePublisher 源码](https://github.com/reactive-streams/reactive-streams-jvm/blob/a625d3aba756e9842ad1291a5b73f5db280b6168/examples/src/main/java/org/reactivestreams/example/unicast/AsyncIterablePublisher.java) 和 [PublisherVerification 测试](https://github.com/reactive-streams/reactive-streams-jvm/blob/a625d3aba756e9842ad1291a5b73f5db280b6168/tck/src/main/java/org/reactivestreams/tck/PublisherVerification.java)。以下 do 系列方法属于内部 SubscriptionImpl，测试名是该验证类的方法。采用需求量、顺序和终止语义，将 Executor 和 request(n) 转为 C# 枚举器逐项拉取。持久游标与字节上限采用 Kx 专用断言，不能从 JVM 测试合格推导恢复性。

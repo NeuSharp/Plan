@@ -1,25 +1,29 @@
 # Execution · 持久任务实施单
 
-输入为锁定 Design 的 `docs/framework/execution.md`。模块拥有 `src/Kx.Execution/`、`src/Kx.Execution.Cloudflare/`、`src/Kx.Execution.Streaming/` 与对应 `tests/Kx.<包后缀>.Tests/`。三个输出独立消费。调度计算、步骤登记、存储转换可并行，均先使用可控时钟与已锁定的原子接口。
+输入为锁定 Design 的 `docs/framework/execution.md`。模块拥有 `src/Kx.Execution/`、`src/Kx.Execution.Cloudflare/`、`src/Kx.Execution.Streaming/` 与对应 `tests/Kx.<包后缀>.Tests/`。三个输出独立消费。[调度](scheduler.md) 与 [分区](batch.md) 分别独立交付。作业扩展协议、步骤登记、存储转换可并行，均先使用可控时钟与已锁定的原子接口。
 
 ## M1 合同与负例
+
+- EX29 先建只含 Verify 的独立应用。在 `AtomicExtensions.cs` 固定 JobWire、IJobSource、IJobLauncher、WritePermit、StepWrites 与 IStagedStep。裸 JobRuntime 的依赖与生成源码均不得出现 Scheduler、Batch、Integration、Streaming 或云库，普通启动与延时 Wait 零读 07/08。只装一个桥时不能出现另一个桥的类型。EX04、EX17、EX21、EX23 的实现归 Scheduler，EX06、EX24..EX26 及 EX28 进度部分归 Batch。下列对应编号是相同组合输入的回归，不在 Execution 重写算法。EX22、EX27 及桥间原子接口由 Execution 维护跨包夹具，功能包本身不依赖夹具。
 
 - `Contracts.cs` 和 `StateCodec.cs` 先写独立消费者和固定编码向量。EX01 载荷与检查点 32768 字节通过，32769 失败且零写入。ordinal 缺号和重复、补偿递归、非法签名分别在 `src/Kx.Generators/Features/Execution/` 和配套测试中固定 001..003。改步骤版本不得改变其他注册文件。
 - EX02 预置 job J、version=1、步骤 A/B，A 已完成、B 检查点 schema=2/data=0x19。恢复后仅 B 被调用，Prior 保持，上一轮作用域已释放。重用 J 不同输入冲突，另一授权租户可用 J。
 
-- EX22 在 `JobDeclarationTests.cs` 编译 Health、Load、Bins、Pages，对照手写两份定义和一份 Schedule。每份 JobTable 同时包含旧式 StepBinding，打乱文件次序不改输出。缺首步、递归补偿、双时间源、Size=101、Processor 输出类型错误依次报 001、002、003、003、003。声明路径不生成第二个 IJobWorker。额外编译只导出调度、进度、Worker 和 Relay 的 App，验证 JobTable.Create 的解析委托按类型稳定去重，步骤未导出仍可执行。安装时 Health、Bins 与 Pages 构造次数为零，移除受信开域工厂应在构图阶段报 KXDI001。
+- EX22 在 `JobDeclarationTests.cs` 先编译 Verify 与手写 StepBinding，验证只发一份表、缺序号与递归补偿分别报 001、002。只准备公开调用形状和下文 E19 的组合输入。F36 只取定时方法分支，F37 只取分块分支。
 
 ## M2 主实现
 
 1. `JobRepository.cs`、`Lease.cs` 实现 CAS 与事件原子写。EX03 在抢占后、步骤完成前、写入检查点时、提交成功但确认前四处崩溃。强读断言只有最后一处能看到新进度，未知结果先查操作记录。F19 固定 fence=4 的执行者超时，5 号持有人提交偏移 100，4 号随后写 90 必须冲突，重启跳过前 100，事件号连续且不重复。
-2. `UtcSchedule.cs`、`Tick.cs` 实现按索引取到期和槽控制。EX04 输入 `0 0 29 2 *` 从 2025-03-01 起首槽 2028-02-29 00:00 UTC；`0 0 31 2 *`、秒字段和带时区声明均拒绝。每 10 秒槽 10/20/30，时钟=35，Skip 下个 40、Coalesce 创建 30、CatchUp 首先创建 10，活跃任务阻止 20。两个扫描者同时推进只能创建 1 次。
+2. Scheduler 的 `UtcSchedule.cs` 配合 Execution 的 `Tick.cs` 实现按索引取到期和槽控制。EX04 输入 `0 0 29 2 *` 从 2025-03-01 起首槽 2028-02-29 00:00 UTC；`0 0 31 2 *`、秒字段和带时区声明均拒绝。每 10 秒槽 10/20/30，时钟=35，Skip 下个 40、Coalesce 创建 30、CatchUp 首先创建 10，活跃任务阻止 20。两个扫描者同时推进只能创建 1 次。
 3. `StepRunner.cs`、`Recovery.cs` 实现操作表核对、取消、等待和反向游标。EX05 以 Pause、Cancel 竞争同 Revision，只能一个成功；旧持有者写回失败。A/B 完成后触发补偿，按 B、A 顺序，崩溃在 B 提交之后只恢复 A。无授权恢复零副作用；外部回执不明禁止直接 Retry。
-4. `BatchStep.cs` 实现 EX06，201 条分两区分别为 [0,100)、[100,201)，第二区第一批确认后崩溃，仅继续第 200 项。分别计 10 个和 11 个坏项核对跳过与停止。EX07 移除定义版本或换检查点 Schema 后只能暂停，恢复原处理器再继续。已完成分区和隔离数据不得重发。
+4. Batch.Execution 的 `ChunkStep.cs` 实现 EX06，201 条分两区分别为 [0,100)、[100,201)，第二区第一批确认后崩溃，仅继续第 200 项。分别计 10 个和 11 个坏项核对跳过与停止。EX07 移除定义版本或换检查点 Schema 后只能暂停，恢复原处理器再继续。已完成分区和隔离数据不得重发。
 
 - EX23 在 `ScheduleInstallTests.cs` 固定 effectiveUnixMs=60001、EveryMs=60000，首槽 120000。两安装者并发仅一次创建，两个 Tick 只生一个 `s.watch.120000`。禁用后冷启动不复活，换模板报 conflict，授权并携当前 revision 才能替换。断开唤醒能力时拒绝就绪。手动时钟推进至 300000 时验证在途排他和 Coalesce。
 - EX24 在 `ChunkAdapterTests.cs` 以 101 条、50 条一页执行示例。读取范围依次 [0,50)、[50,100)、[100,101)，writer 共 3 次。检查每页范围、原偏移、业务 Cell、类别 08、事件与新版本。空分区 reader 和 writer 均 0 次。返回短页或版本变化不推进。最后一页到 finish 后 IBatchProgress 仍为 101。
 
 ## M3 集成故障
+
+- EX29 先在 `SourceTests.cs` 使用受控 source 与不解释内容的 07 样本。无 source 的周期 Retry 拒绝，过期 launcher、跨租户、保留前缀普通启动、换键、旧前任和不匹配 Due 均零新作业。再于 `StagingTests.cs` 测漏授权、非法区、缺失 Progress、与 State 不同、重复取、域释放失败和在 CAS 前更换 Slot，零新增业务页和偏移。真实桥各自在所属 F36、F37 复验，逐一拔除的组合验证归 E19。
 
 - EX08 组合 Messaging 与 Relay，分别丢启动响应、重复回执、重复携不同载荷、入队确认后尚无业务结果。期望同一 Job、同一回复、冲突、继续等待。时钟设为 1000，首次等待 Due=31000。30999 不查，31000 的已入队无回复（Response=null）仅续到 61000，零步骤租约，零新增发送。暂停后 61000 让核对与有效 Signal 竞争，双顺序均为 Paused、pausedFrom=Ready、waitKey 与 Due 清空、已保存原回复。重启再 Resume 只推进一次。另一路给 NeedsReview，确认不重发且暂停标记保留。断开 Streaming 后任务继续，重新订阅 Sequence 归 1、Number 接续，错误租户和过期 Cursor 拒绝。
 - EX11 以 Harness 的单步 Wait→Complete 为例，手动停在提交前、提交后、唤醒后与终态。ReadCheckpointAsync 必须依次返回 null、Wait 的快照、同一已提交快照、终态快照。篡改调用者持有的 Data 后回读无变化；撤销主体权限后必须拒绝读取。JobEvent 不得包含工具载荷。
@@ -52,7 +56,7 @@
 
 M1 在 `JobMonitorTests.cs` 预置同一批次 load.1=Running、load.2=Paused、load.3=Completed。M2 主包 JobMonitor.cs 按签名实现。M3 查询顺序为 3、1、2，过滤 Running 只见 1，空过滤按原顺序见三条。释放运行中的闸门使 1 完成，再查 Running 为空，先前命令 Pause 仍带旧 Revision，不得改变 Completed，事件新增数 0。另用同分区 32 个有效键重放，恰 32 次 read，Tick、ReadCheckpoint、ReadEvents、提交均为 0。
 
-另用 Load 第一页已提交 Next=50 的样本。强读同版视图两次，中间读取一次分区得到 50。在进度读取后推进第二页再读末视图，只报 execution.stale，不展示旧偏移。显式刷新再得到新修订和 100。无第一页进度的合法运行返回 Progress=null。移除末次强读，观察混合修订的负控必须失败。
+EX28 的进度用例只由 Batch.Execution 的 BatchMonitor 在 F37 复验，取 Load 第一页已提交 Next=50 的样本。强读同版视图两次，中间读取一次分区得到 50。在进度读取后推进第二页再读末视图，只报 execution.stale，不展示旧偏移。显式刷新再得到新修订和 100。无第一页进度的合法运行返回 Progress=null。移除末次强读，观察混合修订的负控必须失败。
 
 M4 先运行 `dotnet kx test-slice jobs`。第 2 项拒绝时第 3 项读取次数为 0、无部分列表。空集合、重复键、末项非法、33 项均零读取。另将实现错误替换为只查 DueAsync，未到期的 Running 和暂停项会丢失，正例必须失败。关闭再打开宿主，重查原三个键，仍无重启副作用。
 
@@ -60,7 +64,17 @@ M4 先运行 `dotnet kx test-slice jobs`。第 2 项拒绝时第 3 项读取次�
 
 独立安装主包及两种适配包，在 NativeAOT、当前 NetWasm（N） 分轨运行 1/64/10000 个作业的直写对照。记录 Tick 的读取、CAS 冲突、事件字节、每千作业存储与调用量、p99、恢复时间、CPU、峰值内存、压缩体积。每次 Tick 至多推进 32 个步骤，扫描任务≤64、调度定义≤8，完成后无租约泄漏和遗留作用域。复验已部署旧定义在新包上的恢复与降版暂停。
 
-- EX27 执行 `dotnet kx test-slice jobs`。在 `tests/jobs/Slice.csproj` 仅换最外层资源，在基础一步作业之外，加载本页 Health 和 Load 扩展，按 App.StartAsync、授权后 OpenScope、JobTable.InstallAsync、App.Jobs(scope).StartAsync、App.Worker(tick).TickAsync、App.Relay(send).PumpAsync、App.Progress(scope) 走全程。安装、扫描、发送各自注入事件资源。断言同域五个接口返回同一 JobRuntime，重新授权的步骤域另建实例，扫描前零步骤构造，101 项按三页及 finish 四轮推进。关闭宿主后重开同库，重复 start 不新增行。记录定义和步版本、调度游标、读写次数、作用域释放次数，逐项核对没有重复应用或多余常驻定时器。
+- EX27 在 `dotnet kx test-slice jobs` 的原始模板只运行 Verify，手动启动、Tick、查询、重启后重复启动，三种作业端口复用同一个 JobRuntime。无 Scheduler、Batch 或任一可选桥。F19 内部的调度、页提交与进度编号使用受控 IJobSource、IStagedStep 和读口夹具验证版本、事务和租约，零读可选实现。F36、F37 各自只实例化本域桥，不互为发布前置。
+
+## E19 · 双桥联调
+
+仅在场景驱动中装配以下完整样例，输入为 F36、F37 已验证的各自实现与 F19 的作业端口，独立模块测试不引用此场景工程。模板依赖追加至 `tests/jobs/Slice.csproj` 的独立场景副本，禁止写回最小 jobs 模板。
+
+- EX22 在 `JobDeclarationTests.cs` 编译 [Probe](scheduler.md)（此夹具名 Health，注入 IJobStore 并在 Observe 中 await GetAsync("load.7",context)）、[Load、Bins、Pages](batch.md)，附加 `[assembly: Kx.Scheduler.Execution.DurableSchedules]`，对照手写两份定义和一份 Schedule。每份 JobTable 同时包含旧式 StepBinding，打乱文件次序不改输出。缺首步、递归补偿、双时间源、Size=101、Processor 输出类型错误依次报 001、002、003、003、003。声明路径不生成第二个 IJobWorker。额外编译只导出 Jobs、Schedules、Progress、Worker 和 Relay 的 App，验证 JobTable.Create 的解析委托按类型稳定去重，步骤未导出仍可执行。安装时 Health、Bins 与 Pages 构造次数为零，移除受信开域工厂应在构图阶段报 KXDI001。
+
+- EX27 执行 `dotnet kx test-slice jobs`。在 `tests/jobs/Slice.csproj` 仅换最外层资源，在基础一步作业之外，显式引用 Scheduler、Scheduler.Execution、Batch、Batch.Execution，加载 EX22 的 Health 和 Load 扩展，按 App.StartAsync、授权后 OpenScope、JobTable.InstallAsync、App.Jobs(scope).StartAsync、App.Worker(tick).TickAsync、App.Relay(send).PumpAsync、App.Progress(scope) 走全程。安装、扫描、发送各自注入事件资源。断言同域五个接口和 Schedules 返回同一个 JobServices，并只委托同一 JobRuntime，重新授权的步骤域另建实例，扫描前零步骤构造，101 项按三页及 finish 四轮推进。关闭宿主后重开同库，重复 start 不新增行。记录定义和步版本、调度游标、读写次数、作用域释放次数，逐项核对没有重复应用或多余常驻定时器。
+
+同一 UTC 槽重复送达时只启动一个导入实例。第二页提交前强停，换租约后延迟交回第一持有人的结果，应仍只有 50 条有效，过期持有人零推进、未闭组零输出。重开继续至 101 条唯一结果、完成组只发布一次。分别撤掉调度桥保留显式 Load，再撤掉分块桥保留 Health，两个应用都必须独立编译并按各自语义运行。
 
 ## 文档校验
 
@@ -78,7 +92,7 @@ M4 先运行 `dotnet kx test-slice jobs`。第 2 项拒绝时第 3 项读取次�
 | 4 | [TaskletStep.java · doInTransaction](https://github.com/spring-projects/spring-batch/blob/c6d67d9c8cf287f4f86932c6593f58d29c0b41f6/spring-batch-core/src/main/java/org/springframework/batch/core/step/tasklet/TaskletStep.java#L393) | [TaskletStepExceptionTests.java · testCommitError](https://github.com/spring-projects/spring-batch/blob/c6d67d9c8cf287f4f86932c6593f58d29c0b41f6/spring-batch-core/src/test/java/org/springframework/batch/core/step/item/TaskletStepExceptionTests.java#L206) | `StepRunner.cs` 在单次提交中写进度、事件、检查点与意图，租约冲突直接放弃本次结果。 | EX03、EX18 前三个故障点无新进度，F19 栅栏 4 不能覆盖栅栏 5 的偏移 100。 |
 | 5 | [SimpleStepHandler.java · handleStep](https://github.com/spring-projects/spring-batch/blob/c6d67d9c8cf287f4f86932c6593f58d29c0b41f6/spring-batch-core/src/main/java/org/springframework/batch/core/job/SimpleStepHandler.java#L79) | [SimpleStepHandlerTests.java · testRestartCopiesPreviousExecutionContext](https://github.com/spring-projects/spring-batch/blob/c6d67d9c8cf287f4f86932c6593f58d29c0b41f6/spring-batch-core/src/test/java/org/springframework/batch/core/job/SimpleStepHandlerTests.java#L114) | `Recovery.cs` 和 IJobStore.ReadCheckpointAsync 按不可变引用读快照，区分最后结果与当前 Prior。 | EX02 只调用 B，EX11 未提交时读 null，EX13 悬空引用停止推进。 |
 | 6 | [SimpleJobOperator.java · restart](https://github.com/spring-projects/spring-batch/blob/c6d67d9c8cf287f4f86932c6593f58d29c0b41f6/spring-batch-core/src/main/java/org/springframework/batch/core/launch/support/SimpleJobOperator.java#L225) | [JobOperatorFunctionalTests.java · testStartStopResumeJob](https://github.com/spring-projects/spring-batch/blob/c6d67d9c8cf287f4f86932c6593f58d29c0b41f6/spring-batch-samples/src/test/java/org/springframework/batch/samples/restart/stop/JobOperatorFunctionalTests.java#L46) | `IJobScheduler.ChangeAsync` 以版本竞争替代无条件恢复，强制复核权限和反向补偿游标。 | EX05 只有一个命令成功，重启后只补偿 A，EX07、EX19 缺版本暂停且保留原游标。 |
-| 7 | [PartitionStep.java · withCompletedPartitions](https://github.com/spring-projects/spring-batch/blob/c6d67d9c8cf287f4f86932c6593f58d29c0b41f6/spring-batch-core/src/main/java/org/springframework/batch/core/partition/PartitionStep.java#L150) | [PartitionStepTests.java · testRestartWhenSomePartitionsAlreadyCompleted](https://github.com/spring-projects/spring-batch/blob/c6d67d9c8cf287f4f86932c6593f58d29c0b41f6/spring-batch-core/src/test/java/org/springframework/batch/core/partition/PartitionStepTests.java#L278) | `BatchStep.cs` 保留已完成区间，父任务按分区次序汇合，持久跟踪失败项与偏移。 | EX06 第二区恢复仅处理第 200 项，第 11 个坏项停止。 |
+| 7 | [PartitionStep.java · withCompletedPartitions](https://github.com/spring-projects/spring-batch/blob/c6d67d9c8cf287f4f86932c6593f58d29c0b41f6/spring-batch-core/src/main/java/org/springframework/batch/core/partition/PartitionStep.java#L150) | [PartitionStepTests.java · testRestartWhenSomePartitionsAlreadyCompleted](https://github.com/spring-projects/spring-batch/blob/c6d67d9c8cf287f4f86932c6593f58d29c0b41f6/spring-batch-core/src/test/java/org/springframework/batch/core/partition/PartitionStepTests.java#L278) | `ChunkStep.cs` 保留已完成区间，父任务按分区次序汇合，持久跟踪失败项与偏移。 | EX06 第二区恢复仅处理第 200 项，第 11 个坏项停止。 |
 | 8 | [CronTriggerImpl.java · updateAfterMisfire](https://github.com/quartz-scheduler/quartz/blob/25e4884408db5b862a86e202f0a526abb0f696aa/quartz/src/main/java/org/quartz/impl/triggers/CronTriggerImpl.java#L394) | [TimeBrokerMisfireTest.java · cronTriggerCalculatesNextFireTimeFromSuppliedSchedulingTime](https://github.com/quartz-scheduler/quartz/blob/25e4884408db5b862a86e202f0a526abb0f696aa/quartz/src/test/java/org/quartz/impl/triggers/TimeBrokerMisfireTest.java#L46) | `UtcSchedule.cs` 采用显式时钟，限定 UTC 五段语法，分别处理跳过、合并与追赶。 | EX21 重试与新槽互斥。EX04 35 秒观察点依次得到 40、30、10，重复扫描只建一项。 |
 | 9 | [actor-state.c++ · setAlarm](https://github.com/cloudflare/workerd/blob/d5599301371e2e0bc7232da1371eacdffb5c7d5f/src/workerd/api/actor-state.c%2B%2B#L470) | [actor-alarms-test.js · alarm](https://github.com/cloudflare/workerd/blob/d5599301371e2e0bc7232da1371eacdffb5c7d5f/src/workerd/api/tests/actor-alarms-test.js#L52) | `Tick.cs` 的云适配只维护最早到期，Cron 补偿闹钟丢失，Workflow 未确认先核对原实例。 | EX09 先服务 10 再到 20、30，重复唤醒零重复推进。 |
 | 10 | [SimpleJobRepository.java · updateExecutionContext](https://github.com/spring-projects/spring-batch/blob/c6d67d9c8cf287f4f86932c6593f58d29c0b41f6/spring-batch-core/src/main/java/org/springframework/batch/core/repository/support/SimpleJobRepository.java#L192) | [TaskletStepExceptionTests.java · testRepositoryErrorOnExecutionContextInTransaction](https://github.com/spring-projects/spring-batch/blob/c6d67d9c8cf287f4f86932c6593f58d29c0b41f6/spring-batch-core/src/test/java/org/springframework/batch/core/step/item/TaskletStepExceptionTests.java#L301) | `SignalAsync` 使用独立操作键，`ReadEventsAsync` 按已提交高水位投影；订阅断连不触发步骤取消。 | EX08、EX20 重复信号返回首次结果，重连 Sequence 从 1 开始且 Number 接续。 |

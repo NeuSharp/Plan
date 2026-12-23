@@ -1,8 +1,10 @@
 # Integration · 独立路由与持久聚合
 
-输入为锁定 Design 的 `docs/framework/integration.md` 与 Messaging 端口。主包写入 `src/Kx.Integration/` 和 `tests/Kx.Integration.Tests/`，持久桥写入 `src/Kx.Integration.Reliable/` 和 `tests/Kx.Integration.Reliable.Tests/`。先单独验证静态纯图与内存组，再在持久桥运行相同输入和重启实验。
+输入为锁定 Design 的 `docs/framework/integration.md` 与 Messaging 端口。主包写入 `src/Kx.Integration/` 和 `tests/Kx.Integration.Tests/`，持久桥写入 `src/Kx.Integration.Reliable/` 和 `tests/Kx.Integration.Reliable.Tests/`。持久组附加 `src/Kx.Integration.Groups/` 与 `tests/Kx.Integration.Groups.Tests/`。先单独验证静态纯图与内存组，再在持久桥运行相同输入和重启实验。
 
 ## M1 合同与负例
+
+- IN25 先写三份只安装目标包的消费者，M2 分别实现主包 DirectRoute 无组重载、Integration.Reliable 的 IReliableGroups 接缝与 Integration.Groups 的 DurableGroups。直发无 Join 的分组分配为 0。可靠无 Join 以同一原帧两次运行，只有一份意图，无 Schedule、Job、扫描或组读取，发布闭包排除 Execution、Scheduler、Batch、Integration.Groups。持久 Join 缺桥不得生成半张表。禁止用 InternalsVisibleTo 跨包调用 Validate。
 
 - `Contracts.cs`、`GraphValidator.cs` 对照生成器 `src/Kx.Generators/Features/Integration/` 和对应测试目录建立 IN01。构造 A→B→A、断边、双根、同名、无 Join 的 Split、不同类型的 map/codec 和 17 个终端。前五项 KXINTEGRATION001，类型 KXINTEGRATION002，展开 KXINTEGRATION003。每种手写图也在发出首条消息前拒绝。
 - 在独立消费者用两个实际版本的同名图运行同一输入，各自只命中本版处理器。比较图按文件顺序重排前后的生成代码、ID 和分发顺序。禁止注册只靠反射发现的类型。
@@ -20,7 +22,9 @@
 
 ## M3 集成故障
 
-- `ReliableRoute.cs`、`GroupCell.cs`、`ExpireGroupsStep.cs` 实现 IN06/F20。输入 2、2、1，重启后迟到 1。另让最后一片、扫描器和第二消费者同时争抢同一版本，在过期前和临界时刻分别核验。关闭后一个墓碑，最多一个意图；未到期完整组对应一个按 1、2 拼接的结果。第二租户和下一版图完全独立。
+- IN25 加回 Groups，在无用户 DurableSchedules 的应用同时安装本地 watch 与两个持久 Join。核对用户项只在本地表，唯一持久定义和 07 均为 integration.groups，两个版本的分片独立。移除第二个图并保留其在途旧组，切换新图为无 Join，必须继续续办旧组，全部关闭后禁用扫描并移除桥。M4 把三套安装依赖与三张表行数列为 F20 证据。SQLite 3.55.0 本地最小事务交错已核对判钟 199 正常释放一项、200 默认过期且无输出、旧 fence 不可落墓碑，实际 Kx 仍按 IN17、IN18 验收。
+
+- Reliable 的 `ReliableRoute.cs` 与 Groups 的 `DurableGroups.cs`、`GroupCell.cs`、`ExpireGroupsStep.cs` 实现 IN06/F20。输入 2、2、1，重启后迟到 1。另让最后一片、扫描器和第二消费者同时争抢同一版本，在过期前和临界时刻分别核验。关闭后一个墓碑，最多一个意图；未到期完整组对应一个按 1、2 拼接的结果。第二租户和下一版图完全独立。
 - IN07 在最后一片 CAS 前、闭组写后提交前、提交后发出前、发送后写回前逐点中断。M3 用原子端口替身演练。F20 在 Reliability.M3 完成后于真实 SQLite、workerd 绑定与受控云目标分别核对持久状态和接收方效果。前两处无半个墓碑，后两处可恢复发送，Inbox 保护的最终效果一次。未声明幂等能力的目标发出后失联转 NeedsReview，不因过期扫描重复发送。
 - IN08 同时挂起 33 个组，首次扫 32 组，下一轮清最后一组。第 4 次 CAS 冲突后返回可重试错误，不越界忙等。容量 2 的内存模式关闭两个组后第 3 个被明确拒绝。
 

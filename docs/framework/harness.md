@@ -14,6 +14,14 @@ python3 eng/ci/schedule.py --module harness
 * HA-01 租户 A/B、主体 a/b、Agent x/y、Session=s 交错写入，八个分区各自只有自己的消息。无身份、过期授权、只换租户或主体的恢复、从另一个 RunId 接续 cursor 都拒绝且无读取泄漏。版本 2 不得解释为 1，旧版本仍有匹配处理器时走旧定义。
 * HA-02 固定历史三轮，其中第二轮含一个工具请求与结果，8 条参考材料。以假策略每条 1 token，将输入空间依次缩到只能放两轮、最后一轮、当前必需项，断言先按逆序丢参考，再整轮删除，永远不拆开调用与结果。把摘要完成前的 Revision 从 5 推进至 6，旧摘要被丢弃。两个同修订的新请求至多一个提交，另一方 harness.conflict 且不重做工具。
 
+### HA-18 · 三份可独立交付的程序集
+
+- M1 主包在 AgentWire.cs 加 ReadTool 与 ToolBinding，不泄露 AI 类型给后两个桥。持久桥签名固定 IntentGuard、CheckedEffect、IRunGrants 与 RunGrant。`src/Kx.Harness.Approvals/` 单独建同名项目，显式引用 Harness、Harness.Execution、Execution、Reliability、Core 和 Messaging。`tests/Kx.Harness.Approvals.Tests/` 与 `tests/consumers/Kx.Harness.Approvals.cs` 只读这些公开契约。冻结 ApprovalBridge、IApprovalAccess、Decision，不引模型 SDK。所有项目均打开 DisableTransitiveProjectReferences。
+- M2 持久组实现 IntentGuard.cs，按 E05 双读和复验身份。CheckAsync 在 NeedsReview 必须拒绝，VerifyReceiptAsync 在 Waiting 也必须拒绝，后者成功不能拿到执行上下文。普通运行无批准时仍经 Guard。审批组并行用固定作业、对象桩与时钟实现 ApprovalBridge.cs、ApprovalWire.cs、ApprovalSweep.cs、ApprovalVerifier.cs。逐个调用表驱动 SendAsync、DecideAsync、ReconcileReceiptAsync、SweepAsync 与 VerifyAllAsync。未安装审批包时 HA-16、HA-17 正常，部署含需审批工具、缺失规则或仍有 Pending、Allowed 的旧版本必须拒绝。检查普通执行包无引用审批桥。卸载前按原版本结清审批与信号，保留核对证据。
+- 迁移保留 HA-04、HA-06、HA-08 的纯状态机和普通恢复在原工程。上述用例的审批部分、HA-10 的 Pending 落盘、HA-12、HA-13 和 HA-14 的审批子键恢复全部转入审批套件。HA-10 的原始 checkpoint 授权复验在持久组单独运行。HA-07 仍用普通工具验证订阅断线不取消。禁止新增 Execution 等待状态、改变原快照或复用审批人为业务主体。
+- M3 的 F24 以本地目录验证，F38 用 MC01 至 MC05 的真实 SDK 加进程内服务替换目录。只在组合夹具引用 Kx.AI.Mcp。两路都以 sum(2,3) 冻结原键，批准一次，重放历史与同版本重复批准，Pending、approved、signal 各唯一且工具物理执行仅一次。第二次命令改为拒绝、换版本或换身份，不得再次执行。另建新运行，在批准后派发前撤掉原主体委托，工具 0 次。保持授权但把远端第二页换成同名异构定义，工具仍 0 次。脚本返回 input_required 时绝无自动批准或续调。已发送工具后丢确认，再创建新桥并扫描，只有原键进入核对，绝不再发。将“按原记录绑定”变异为“从审批人请求中重新构造工具载荷”，必须在字节或调用次数上检出。
+- M4 分别归档本地、普通持久、审批、审批加 MCP 四份发布物。普通前两者不能含审批桥、审批扫描器或 MCP。第三份无 MCP 即可恢复审批。第四份依 F38 只认实际支持组合，禁止拿 F24 的本地工具结果为远端能力背书。
+
 ## M2 · 主包独立推进
 
 Assistant.cs 实现 HA-15。首问 s7、修订 0、预算 (2,1,0,2048,2000) 返回 6 和修订 1。两次准备共加载一次，模型两次，工具和追加各一次。换 scope 再问时能读首轮，换主体读不到。携修订 0 的旧请求冲突且调用数不增加。追加 CAS 失败不得交付 6，缺可信计数时拒绝派发。去掉计数器或再套 SDK 循环必须能检出。
@@ -55,7 +63,7 @@ Assistant.cs 实现 HA-15。首问 s7、修订 0、预算 (2,1,0,2048,2000) 返�
 
 ### HA-10 · E05 持久审批接线
 
-在 `tests/Kx.Harness.Execution.Tests/ApprovalBindingTests.cs` 组装受信分区、可撤销委托源、IJobAccess、强读作业库、对象存储与批准外层 Sink。固定 E05 的 RunId 末位 1，Agent a/v7，Job 协议 v1，原键为该运行的第 3 个意图。按 [AI-03](ai.md) 的 schema 构造 callId=c1、Name=sum，参数 `{"X":2,"Y":3}`，返回 Result.Value 必须为 `{"Total":5}`。E05 使用会记录一次不可重复效果的远端测试工具，固定 ToolMode.Uncertain，批准后实际工具不复用键。另以 Pure 版本只作无外部效果的本地对照，两个注册清单分开。先执行一次小状态与内联意图，再用上一轮的 32768 个 ASCII 字母 h 的历史文本和 32768 个 ASCII 字母 d 的 Tool.Description 使检查点与意图各自转为引用。使用手写目录，模型为受控本地测试适配器，Window=65536、Tokens=65536、MaxOutput=128、该适配器给出的每次输入上界固定 48000、实际 12000，输出 32。其余 7 行成功轨迹使用短样本的独立预算。两次使用独立夹具。逐次记录不含正文的调用顺序和计数。
+在 `tests/Kx.Harness.Approvals.Tests/ApprovalBindingTests.cs` 组装受信分区、可撤销委托源、IJobAccess、强读作业库、对象存储与批准外层 Sink。固定 E05 的 RunId 末位 1，Agent a/v7，Job 协议 v1，原键为该运行的第 3 个意图。按 [AI-03](ai.md) 的 schema 构造 callId=c1、Name=sum，参数 `{"X":2,"Y":3}`，返回 Result.Value 必须为 `{"Total":5}`。E05 使用会记录一次不可重复效果的远端测试工具，固定 ToolMode.Uncertain，批准后实际工具不复用键。另以 Pure 版本只作无外部效果的本地对照，两个注册清单分开。先执行一次小状态与内联意图，再用上一轮的 32768 个 ASCII 字母 h 的历史文本和 32768 个 ASCII 字母 d 的 Tool.Description 使检查点与意图各自转为引用。使用手写目录，模型为受控本地测试适配器，Window=65536、Tokens=65536、MaxOutput=128、该适配器给出的每次输入上界固定 48000、实际 12000，输出 32。其余 7 行成功轨迹使用短样本的独立预算。两次使用独立夹具。逐次记录不含正文的调用顺序和计数。
 
 1. 分区定位 → Resolve → send 授权 → Get → ReadCheckpoint → 展开 state → 比对 pending → 展开 intent → 再读 Revision → Pending CAS。内联对象读取 0 次，双引用各读取 1 次，审批记录固定 v7，未批准工具 0 次。运行请求截止 4000，原授权 3000，Start 和快照均为 3000，审批截止 2000，当前时钟 1000，短 Tick 截止 1001。新建 Pending 的 ApprovalDeadlineUnixMs 与 DueUnixMs 都是 2000，时刻 1100 用新上下文仍可批准，合法派发只返回一次 5。重启后将授权缩短到 1500，1500 派发应为 0 次，不能等待 30 秒复查后再判断。
 2. 依次更换分区、主体、RunId 末位为 2、撤销委托、把序号改为 03，均无检查点或对象读取，无新增审批。给权限正确的任务依次返回 null 检查点、schema=2、错误定义 v1、错误 pending 键、目标或 ReusableKey，均不读取 intent。替换意图引用为其他主体对象、篡改 sum(2,7)、把剩余截止改为 4000 或只改审批记录截止，不得获得更长权限，工具 0 次。
@@ -72,6 +80,8 @@ Assistant.cs 实现 HA-15。首问 s7、修订 0、预算 (2,1,0,2048,2000) 返�
 
 - M1 在桥的 `RunProgressTests.cs` 固定旧运行和稍后提交的新运行。M2 在独立消费者中用手写 JobView 替身固定只读调用次数，不给主包引入 Execution。M3 在桥的 DurableAssistant.cs 复用 ReadAsync 的受信登记查验，将 GetProgressAsync 的状态读取与结果读取分开。主包不增加 Execution 引用。M3 固定旧运行在 Waiting、NeedsReview、Completed 三个独立检查点重复打开新请求，每个检查点查两次，得到同一 JobRevision。每次各一次登记查阅、版本授权和受权作业读取。会话、快照对象、模型、工具、审批请求、效果派发和事件写入各 0 次。完成后改用 ReadAsync，只返回 HA-16 的旧轮结果。
 - M4 分别在批准前和工具回执未确认时杀进程。新进程第一步只取进度，绝不重跑。已登记无作业行报 harness.pending，权限撤销或错误租户不查作业。用旧运行 ID 读取另一条作业行时必须拒绝。订阅断线不触发取消。把进度查询改成重交 SubmitAsync 或读取最新会话，计数反例必须失败。对照原授权到期前后各一次，过期后不得继续显示旧状态。
+
+**本地签名验证。** 2026-12-24 用 SDK 11.0.101 的 Roslyn 和 net11.0 引用程序集，手写与公开记录同形的 EffectReply 及独立 SubmissionState 引用桩。只引 Core 和 Reliability 的消费者读取 `reply.State == default` 报 CS0012。直接增加 Messaging 后编译通过，因此审批桥显式声明此边。实验只覆盖签名可见性。
 
 ## M4 · 验收
 
@@ -96,6 +106,7 @@ Assistant.cs 实现 HA-15。首问 s7、修订 0、预算 (2,1,0,2048,2000) 返�
 | 9 | [HarnessAgent](https://github.com/microsoft/agent-framework/blob/05e5fe82a560672d6a04d688e294f5d1732daefc/dotnet/src/Microsoft.Agents.AI.Harness/HarnessAgent.cs#L167) | [HarnessAgentTests](https://github.com/microsoft/agent-framework/blob/05e5fe82a560672d6a04d688e294f5d1732daefc/dotnet/tests/Microsoft.Agents.AI.Harness.UnitTests/HarnessAgentTests.cs#L345) | Assistant.cs 在外层装配唯一循环。 | HA-15 两次模型一次工具。 |
 | 10 | [AgentSessionStoreKey](https://github.com/microsoft/agent-framework/blob/05e5fe82a560672d6a04d688e294f5d1732daefc/dotnet/src/Microsoft.Agents.AI.Abstractions/AgentSessionStoreKey.cs#L53) | [AgentSessionStoreKeyTests](https://github.com/microsoft/agent-framework/blob/05e5fe82a560672d6a04d688e294f5d1732daefc/dotnet/tests/Microsoft.Agents.AI.Abstractions.UnitTests/AgentSessionStoreKeyTests.cs#L92) | DurableAssistant.cs 按原运行查已提交轮次。 | HA-16 不串租户或后续轮次。 |
 | 11 | [StreamingRun.GetStatusAsync](https://github.com/microsoft/agent-framework/blob/05e5fe82a560672d6a04d688e294f5d1732daefc/dotnet/src/Microsoft.Agents.AI.Workflows/StreamingRun.cs#L32-L35) | [Checkpoint_Resume_WithPendingRequests_RunStatusIsPendingRequestsAsync](https://github.com/microsoft/agent-framework/blob/05e5fe82a560672d6a04d688e294f5d1732daefc/dotnet/tests/Microsoft.Agents.AI.Workflows.UnitTests/CheckpointResumeTests.cs#L435-L483) | 参照 Microsoft Agent Framework 的恢复后状态读取，绑定 Kx 的原运行和当前授权。 | HA-17 重复读取不驱动运行，等待状态不等价于批准。 |
+| 12 | [BindApprovalContents](https://github.com/microsoft/agent-framework/blob/05e5fe82a560672d6a04d688e294f5d1732daefc/dotnet/src/Microsoft.Agents.AI/ChatClient/ApprovalResponseBindingChatClient.cs#L370-L425) | [ReplayedApprovalAfterConsumption](https://github.com/microsoft/agent-framework/blob/05e5fe82a560672d6a04d688e294f5d1732daefc/dotnet/tests/Microsoft.Agents.AI.UnitTests/ChatClient/ApprovalResponseBindingChatClientTests.cs#L568-L593) | ApprovalBridge 按原意图、版本和分区消费一次批准，重放历史不能再次触发。 | HA-18 换目录和重建实例后均不重发。 |
 
 1、2 冻结输入和授权夹具，3、4 与 5 的宿主替身可并行。6 和 7 只通过已提交记录联测，8 重放所有旧样本。以下为 HA-03/04/07 的成功轨迹。固定 HA-08 的身份、时钟、运行与会话，改为 Decisions=2、Calls=1、Depth=0、Tokens=100。每次可信输入上界为 30，最大输出 10，两次实际输入/输出分别为 20/5 与 25/5。时钟不前进。每行是刚持久化的状态，后续回执是下一次推进的唯一输入。键尾 n 对应 `h.<RunId>.n`。预算列为剩余 Decisions、Calls、Tokens，已包含预留。最后两列为已确认会话修订与可交付最终消息数。
 

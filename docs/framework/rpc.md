@@ -1,6 +1,6 @@
 # Rpc · 固定服务声明与两套传输对照
 
-在 Plan 用 `python3 eng/ci/schedule.py --module rpc` 查看依赖。接口声明与生成器可先行。HTTP、Hub 桥在 M3 接入，使用同一套输入和对照，不互相依赖。以下用例均待执行。
+在 Plan 用 `python3 eng/ci/schedule.py --module rpc` 查看依赖。接口声明与生成器可先行。单次 HTTP、Hub 及两种流式桥在 M3 分别接入，使用同一套输入和对照，不互相依赖。以下用例均待执行。
 
 ## M1 合同与负例
 
@@ -10,7 +10,7 @@
 
 ## M2 主实现
 
-* `src/Kx.Generators/Features/Rpc/` 分为 ContractReader、DtoGraph、CodecEmitter、ClientEmitter、ServerEmitter、SchemaEmitter。按有序 operation 形成值相等模型，单方法变化不得使无关接口重新发射。分别只生成 HTTP、只生成 Hub、同时生成两者。以桥的契约双桩编译，查无重复定义、无反射读取、无隐式 JsonSerializable 生成顺序。两个程序集分别修改空白和同一 DTO 类型，记录增量追踪并复编两端，对应 F07。
+* `src/Kx.Generators/Features/Rpc/` 分为 ContractReader、DtoGraph、CodecEmitter、ClientEmitter、ServerEmitter、SchemaEmitter。DtoGraph 读取 G09 的 `Kx.Generators/Pipeline/DtoShape.cs`，按有序 operation 形成值相等模型，单方法变化不得使无关接口重新发射。分别只生成 HTTP、只生成 Hub、同时生成两者。以桥的契约双桩编译，查无重复定义、无反射读取、无隐式 JsonSerializable 生成顺序。两个程序集分别修改空白和同一 DTO 类型，记录增量追踪并复编两端，对应 F07。
 * `CodecTests.cs` 输入 Int64 最小值、最大值、9007199254740993、decimal 1.2300、-0、NaN、字符串中的引号和多字节字符。长整数精确往返且为字符串，金额输出 "1.23"，负零规范化，NaN 拒绝。重名键（含转义后等值）、缺失必需键、null 与空数组、非法 UTF-8、过深节点、1025 项数组与 65537 单元字符串应按契约区分。未知字段跳过仍检查其内部重名。
 * `SnapshotTests.cs` 逐项核对 GET 查询含空格、+、斜杠和汉字的 UTF-8 百分号编码，重复标量、未知键、GET 有正文、POST 带查询必须拒绝。分别导出 OpenAPI 与 TypeScript，断言 operationId 唯一、参数必需性、空返回 204、流媒体类型和 string 大整数，用户 context、身份和凭据引用均不出现。重排声明后输出逐字节一致。[HttpServiceProxyFactoryTests](https://github.com/spring-projects/spring-framework/blob/6774ccd8e29d35898ef2fa47073e86ade0fc0501/spring-web/src/test/java/org/springframework/web/service/invoker/HttpServiceProxyFactoryTests.java) 的 httpExchangeAdapterDecorator 和 requestValuesProcessorAddedAfterBuildDoesNotAffectFactory 对应 channel 装配和已冻结路由不受外部列表变更影响。
 
@@ -22,7 +22,7 @@
 
 ## M4 发行与迁移
 
-消费独立 nupkg，运行只引用 Rpc 契约、Rpc.Http 单桥、Rpc.SignalR 单桥、双桥四种组合。生成器关闭时手写注册仍可用。对托管与发布后 NativeAOT、NetWasm分别记录 DLL 依赖、代码量、增量生成缓存、P95、峰值内存、每次 DTO 编解码分配。与同一手写端点和同协议输入比较，单桥不得带进另一协议。并存 ICatalog 与 ICatalogV2，v1 客户端仍命中旧端点，v2 命中新 target。故意复用旧 major 改必需字段的反例应被公开契约和 schema 差异检查拒绝。归档双向客户端结果、脱敏 wire 语料和实际发布版本，未实测宿主不作兼容声明。
+消费独立 nupkg，按 R-Isolation 验证契约、两种单次调用、两种流、同应用双传输和缺包负例。生成器关闭时手写注册仍可用。对托管与发布后 NativeAOT、NetWasm分别记录 DLL 依赖、代码量、增量生成缓存、P95、峰值内存、每次 DTO 编解码分配。与同一手写端点和同协议输入比较，单桥不得带进另一协议。并存 ICatalog 与 ICatalogV2，v1 客户端仍命中旧端点，v2 命中新 target。故意复用旧 major 改必需字段的反例应被公开契约和 schema 差异检查拒绝。归档双向客户端结果、脱敏 wire 语料和实际发布版本，未实测宿主不作兼容声明。
 
 ### R-Bytes · 独立核算 JSON 字节与精度
 
@@ -103,6 +103,24 @@ M3 以 `{"a/b~c":["x","y",null]}` 请求 POST /rpc/v1/projection/check，Hub pro
 
 **编译反例。** 在仅登记本模块生成特性的独立夹具里，给合法记录增加一个类型为 `sealed class FormFailure : Exception` 的成员，再替换为 KxException 的外部派生类。两次分别断言 KXRPC004，定位该成员或其所属参数。还原原合同后诊断消失。测试附加引用不进入主包。
 
+### R-Isolation · 协议选择与订阅分开验收
+
+1. M1 保留混合 ICatalog，另建无特性的同形 DTO 和只含 find、submit 的 ILookup 接口。契约项目只引用 Rpc 和 Core。Hub 只实现 IRpcHubUnaryChannel 的 Clock、InvokeAsync 即可编译。另写隐式和显式两种双形状实现，显式实现把前两项限定在基接口、StreamAsync 限定在派生接口，均能通过同一个普通客户端。加入 WatchAsync 时检查契约项目新增的直接引用仅为 Streaming。用真实元数据及源码分别做两轮。单独设置 ClientOnly=true 验 HTTP 单次客户端，无任何 Server 或 Hub 来源文件。
+2. M2 在 `Features/Rpc/ContractReader.cs` 对选中接口计算所需桥并核对精确公开签名。将其中一个桥换成同名空程序集、只留流元素包、只加另一传输扩展，各报一次目标绑定的 KXRPC005。检查混合接口全部输出停发，同一编译的 ILookup 与其他合法接口仍可用。恢复桥复编，合同和编码角色各一份，选中两桥时另有四份消费代码。给纯 ILookup 的项目增删无关桥，快照、schema、生成源码与调用结果均不变。
+3. M3 在 `src/Kx.Rpc.Http.Sse/RpcSse.cs` 与 `src/Kx.Rpc.SignalR.Streaming/RpcHubStreams.cs` 按各自 Design 签名独立实现。普通桥先独立完成 find 与 submit，再分别联测流。HTTP 不通过 Hub，Hub 不通过 SSE。对应的 `tests/<包名>.Tests/IsolationTests.cs` 捕获一次订阅和一次释放。未 Move 即取消的发送次数为 0，首项后取消的发送次数为 1，两个协议都复跑 R-Terminal。生成端禁止第二次 Guard 或第二次关闭 scope。
+4. M4 在空目录、独立本地源和隔离包缓存运行下表。仅统计 Kx 运行依赖，排除业务程序集和显式安装的私有生成器。逐项核对 nuspec、project.assets.json、实际程序集引用、生成源及发布文件。蓄意注入禁用能力为包依赖或仅在发布阶段复制 DLL 均须失败，不能靠裁剪掩盖还原污染。
+
+| 选择 | Kx 还原闭包 | 消费正反对照 |
+| --- | --- | --- |
+| Rpc | Rpc、Core | 只编契约，任一传输 channel 类型均不可见 |
+| Rpc.Http | Core、Rpc、Http、Rpc.Http | 查 7 后提交 204。不得引用 Streaming、Http.Sse 或 SignalR |
+| Rpc.SignalR | Core、Rpc、SignalR、Rpc.SignalR | 查 7 后收到无 result 的 Completion。不得引用 Streaming 或任何 HTTP 包 |
+| Rpc.Http.Sse | HTTP 单次闭包加 Streaming、Http.Sse、Rpc.Http.Sse | 混合接口通过，任一 Hub 类型都不可见 |
+| Rpc.SignalR.Streaming | Hub 单次闭包加 Streaming、Rpc.SignalR.Streaming | 混合接口通过，任一 HTTP 类型都不可见 |
+| 两个流式包 | 上两行并集，共十个 | watch 两端均按 1、2、3 到达。移除一端扩展且保留同接口两个生成请求，必须阻断该接口 |
+
+**依赖传播实验。** SDK 11.0.101、默认 apphost、本地 NuGet 源。按新旧图分两批打 16、2 个仅含独立类型的实验包，分别构建 11、8 组消费者。每组先编译运行，再引用一项未安装类型，19 组均报 CS0246。另逐个直接运行 19 个默认 apphost，退出码均为 0。旧 HTTP 闭包 6 个包，两个新单次闭包各 4 个，HTTP 流 7 个，Hub 流 6 个，双流 10 个。另用同形状接口分别实现隐式和显式成员，两者都能从单次调用端进入 InvokeAsync。把显式实现中的 Clock 和 InvokeAsync 错误限定在派生接口上，编译器分别给出 CS0539。验证范围仅为还原、编译与加载。F13 仍需真实生成、两种客户端和各目标发布验证。
+
 ## 上游行为与实施映射
 
 主参照为 Spring Framework 的 HTTP Service Clients，锁定提交 `6774ccd8e29d35898ef2fa47073e86ade0fc0501` 的 [HttpServiceMethod 源码](https://github.com/spring-projects/spring-framework/blob/6774ccd8e29d35898ef2fa47073e86ade0fc0501/spring-web/src/main/java/org/springframework/web/service/invoker/HttpServiceMethod.java) 与 [HttpServiceMethodTests 测试](https://github.com/spring-projects/spring-framework/blob/6774ccd8e29d35898ef2fa47073e86ade0fc0501/spring-web/src/test/java/org/springframework/web/service/invoker/HttpServiceMethodTests.java)。采用声明、参数、请求和响应四个边界。静态生成、跨语言数字精度、Hub 绑定和双主版本并存由 Kx 补齐，Java 侧没有等价断言的部分必须使用本页额外语料验证。
@@ -118,6 +136,7 @@ M3 以 `{"a/b~c":["x","y",null]}` 请求 POST /rpc/v1/projection/check，Hub pro
 | 7 | [HttpServiceProxyFactory.build](https://github.com/spring-projects/spring-framework/blob/6774ccd8e29d35898ef2fa47073e86ade0fc0501/spring-web/src/main/java/org/springframework/web/service/invoker/HttpServiceProxyFactory.java#L234-L257) | [HttpServiceProxyFactoryTests.httpExchangeAdapterDecorator](https://github.com/spring-projects/spring-framework/blob/6774ccd8e29d35898ef2fa47073e86ade0fc0501/spring-web/src/test/java/org/springframework/web/service/invoker/HttpServiceProxyFactoryTests.java#L28-L36) | ClientEmitter 对 HTTP 单向接口冻结参数位置并借用显式 channel | R-Orders 既有路径只生成客户端，一次调用一次发送 |
 | 8 | [DefaultRestClient.requiredBody](https://github.com/spring-projects/spring-framework/blob/6774ccd8e29d35898ef2fa47073e86ade0fc0501/spring-web/src/main/java/org/springframework/web/client/DefaultRestClient.java#L783-L792) | [DefaultRestClientTests.requiredBodyWithClassAndNullBody](https://github.com/spring-projects/spring-framework/blob/6774ccd8e29d35898ef2fa47073e86ade0fc0501/spring-web/src/test/java/org/springframework/web/client/DefaultRestClientTests.java#L79-L87) | Unary 读取器独立检查状态、媒体与值存在性 | R-Orders 空正文不能伪装为默认结果，释放一次 |
 | 9 | [StatusHandler 的 createException](https://github.com/spring-projects/spring-framework/blob/6774ccd8e29d35898ef2fa47073e86ade0fc0501/spring-web/src/main/java/org/springframework/web/client/StatusHandler.java#L96-L118) | [RestClientIntegrationTests 的 retrieve404](https://github.com/spring-projects/spring-framework/blob/6774ccd8e29d35898ef2fa47073e86ade0fc0501/spring-web/src/test/java/org/springframework/web/client/RestClientIntegrationTests.java#L382-L394) | `RpcHttpProblem` 在状态白名单后解出可展示的字段错误，不公开响应正文。 | R-Product 已知字段的路径和规则可见，未知 404 仍归 rpc.remote。 |
+| 10 | [HttpServiceMethod 的两种响应适配](https://github.com/spring-projects/spring-framework/blob/6774ccd8e29d35898ef2fa47073e86ade0fc0501/spring-web/src/main/java/org/springframework/web/service/invoker/HttpServiceMethod.java#L79-L97) | [service 与 reactorService](https://github.com/spring-projects/spring-framework/blob/6774ccd8e29d35898ef2fa47073e86ade0fc0501/spring-web/src/test/java/org/springframework/web/service/invoker/HttpServiceMethodTests.java#L70-L113) | 普通与流式客户端按能力选择，Kx 在生成期核验桥并在打包时隔离依赖。 | R-Isolation 单次两端不还原 Streaming，混合接口缺扩展则停发。 |
 
 先做第 1 步，第 2、3 步并行产生操作表与 DTO 图。第 4、5 步可由不同执行者用同一份快照并行完成，两者合入后做第 6 步并复跑 E03、E07。编码、声明或 wire 变动破坏旧客户端时，将客户端、服务器及对应 schema 一并回退到最后通过的同一 major 产物。保留旧 target 和路径，未确认结果的写请求不重发。
 

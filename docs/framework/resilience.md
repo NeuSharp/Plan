@@ -4,6 +4,9 @@
 
 ## M1 合同与负例
 
+- RS16 在 `RetryOwnerTests.cs` 只用 Core 的可控时钟、计时器和脚本回调，测试程序集不安装 Messaging、Execution 或数据库。M2 单次策略以 Never+MaxAttempts=1 表示。分别令返回值为未发、未知、接单、回调晚于截止，调用计数均为 1，延迟计数均为 0，最后一项未退出前不放并发槽。另用同样故障的 ReadOnly 默认策略证明预算内有界重试仍生效。
+- M3 由组合夹具在运行时重启后重放一次 Job 延期和一次 Relay 核对。未知外部结果仍无第二次传输，断开进程本地熔断记忆不能重置已持久化尝试。故意在步骤内增加多次策略应触发 KXRESILIENCE001，隐蔽的二次调用由计数断言拦截。M4 比较只引用 Core 的发布闭包和完整应用，确保无反向依赖。
+
 `Contracts.cs` 与 `PolicyValidator.cs` 固定公共快照及具体类的 public void StopAccepting()。RS01 覆盖 MaxAttempts=0、Minimum>Window、QueueSize=0 且 QueueWaitMs>0、ProviderKey 无键、计时器或 Core.Link 不支持，回调计数均 0。可见嵌套两层多次策略与 Never 强制重发分别给 KXRESILIENCE001/002。建立可手动推进的双时钟、确定性抖动源和只在测试端存在的暂停委托。
 
 ## M2 主实现

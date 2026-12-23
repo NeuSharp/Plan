@@ -20,7 +20,7 @@
 
 ```text
 [paths]
-docs/framework/sqlite.md, docs/framework/reliability.md, docs/framework/data.md, docs/framework/repositories.md, docs/framework/gates.tsv, docs/sqlite/acceptance/vectors.json -> outbox
+docs/framework/sqlite.md, docs/framework/reliability.md, docs/framework/data.md, docs/framework/repositories.md, docs/framework/routing.md, docs/framework/sharding.md, docs/framework/projection.md, docs/framework/migrations.md, docs/framework/gates.tsv, docs/sqlite/acceptance/vectors.json -> outbox
 docs/framework/*, README.md, CURRENT-PHASE.md, docs/sqlite/implementation-graph.json -> framework
 LICENSE, .gitignore, .gitattributes, eng/ci/LICENSE, docs/*.md -> prose
 eng/ci/README.md, README.md, CURRENT-PHASE.md, docs/sqlite/*.md -> graph
@@ -54,9 +54,9 @@ vectors = python3 eng/ci/vectors.py
 
 [应用表](experience.tsv) 按 F 的 owner 逐一绑定首个消费用例。对 minimal 固定 app，另五种取同名切片。执行 `python3 eng/ci/schedule.py --experience repositories`，断言 data、data、RP04 以及入口、变体和结果三项非空且互异。`brief.py` 仅附该模块行。故意删除行、把 web 改配 app、用别的模块用例代替或复制变体作断言，必须失败。表中模板名仅用于确定业务夹具，Python 不执行产品 CLI。
 
-给 Boot 增加领域引用、让数据主包直接接桥、删仓库的 Data 依赖，分别失败。去掉 E11 的 F30 或交换 E13 首项，虽有其他场景覆盖仍须失败。E10、E11、E13、E15 要 F29@R，E02、E11、E12、E14 要 F09@M、F17@M。测试撤销 SQ-TX 时重新打开 Data 的集成和 E11、E12、E14，保持 Core 的独立结论。
+给 Boot 增加领域引用、让数据主包直接接桥、删仓库的 Data 依赖，分别失败。去掉 E11 的 F30 或交换 E13 首项，虽有其他场景覆盖仍须失败。E10、E11、E13、E15 要 F29@R，E02、E11、E12、E14、E18 要 F09@M、F17@M。测试撤销 SQ-TX 时重新打开 Data 的集成和 E11、E12、E14，保持 Core 的独立结论。
 
-变更 data.md 和 repositories.md 时除 framework 还触发 outbox。DA08 的 `shop_controls()` 用两个文件库分别重跑有无行数保护的批次，每次关闭重开。固定 A 库存 (1,2)、B (7,1)，首批多取一行 03、02、01，返回 03、02，以 02 继续得 01、o1。去掉保护，陈旧版本更新影响零行却产生 o2 及事件。恢复保护后再用新库重跑。人工制造事件唯一键冲突，订单和库存必须一同回滚。该检查只验证本地 SQLite 断言的区分能力。
+变更 data.md、repositories.md、routing.md、sharding.md、projection.md 或 migrations.md 时除 framework 还触发 outbox。DA08 的 `shop_controls()` 用两个文件库分别重跑有无行数保护的批次，每次关闭重开。固定 A 库存 (1,2)、B (7,1)，首批多取一行 03、02、01，返回 03、02，以 02 继续得 01、o1。去掉保护，陈旧版本更新影响零行却产生 o2 及事件。恢复保护后再用新库重跑。人工制造事件唯一键冲突，订单和库存必须一同回滚。该检查只验证本地 SQLite 断言的区分能力。
 
 ## M3 F27 故障注入与跨仓复核
 
@@ -66,12 +66,12 @@ vectors = python3 eng/ci/vectors.py
 
 * 真实 Git 夹具将一条变更从 core.md 更名到 sqlite.md，必须同时选两侧，旧模块丢失导致目录清单失败。复原并拆成两文件真实内容修改后选择并集，清单通过。另用多提交 push、首推、含空格与汉字、删除和错误 head 验证边界。
 * 在 Plan 对 [锁](design.lock.json) 的内存副本删一个路径、把 gates.tsv 摘要换成全零，分别失败。用旧版 Design 对象替换完整提交值后，`--design` 校验拒绝内容不符。污染同级工作目录不改变 Git 对象读数。
-* 调度单测从空集开始，首次独立启动所有 M1。仅接受 sqlite.M1 后 SQ-BUILD、SQ-CI、SQ-SURFACE、SQ-ORACLE 均可启动，后三项暂不可结案。传入孤立的 core.M4、SQ-ORACLE 或 F01 必须失败。重复加入可结案集合直至覆盖 199 项，无剩余节点。调度演算不登记完成状态。
+* 调度单测从空集开始，首次独立启动所有 M1。仅接受 sqlite.M1 后 SQ-BUILD、SQ-CI、SQ-SURFACE、SQ-ORACLE 均可启动，后三项暂不可结案。传入孤立的 core.M4、SQ-ORACLE 或 F01 必须失败。重复加入可结案集合直至覆盖 320 项，无剩余节点。调度演算不登记完成状态。
 * 并行单测让两个检查互相等候，一个返回 1，另一个成功。两者都必须写完独立结果，入口最终失败。对 verification.py 注入 missing、skipped、cancelled、failure、额外 job 与格式错误，均不得给出通过。
 
 ### F27 确定性输入
 
-- Design 的锁定路径必须恰为 31 个模块对应的同名 md、README.md、product.md、packages.tsv、gates.tsv、flows.tsv、requirements.tsv。模块全集从门的唯一 owner 列与两仓独立声明的 MODULES 交叉验证。跨仓从固定 Git 对象重新枚举，缺页、多页、嵌套同名文件和表字节变化均失败。Plan 的 acceptance.tsv 独立核对 31 组目标，F10 末尾 C 改成 B 在此失败。E09 的 105→106 仅改共享 gates.tsv 的 F01 stimulus，旧锁拒绝。
+- Design 的锁定路径必须恰为 39 个模块对应的同名 md、README.md、product.md、packages.tsv、gates.tsv、flows.tsv、requirements.tsv。模块全集从门的唯一 owner 列与两仓独立声明的 MODULES 交叉验证。跨仓从固定 Git 对象重新枚举，缺页、多页、嵌套同名文件和表字节变化均失败。Plan 的 acceptance.tsv 独立核对 31 组目标，F10 末尾 C 改成 B 在此失败。E09 的 105→106 仅改共享 gates.tsv 的 F01 stimulus，旧锁拒绝。
 - 独立 CI 实施包附完整调度边、最早波次及撤回对照。每个节点的验收前置为 start 与 extra 的并集。下一轮取前置均已完成的全部节点，编号排序，与登记顺序无关。SQ-ORACLE 的验收前置为 sqlite.M1、SQ-CI、SQ-SURFACE，单独通过 SQ-BUILD 不能签收。撤销 SQ-TX 保留 integration.M3 与 harness.M3 的替身结果，撤销实际运行的 F20、F24。
 - 本地 Outbox 使用 item(tenant 主键,v)、intent(tenant,id 联合主键)、guard(ok 非空且 CHECK=1)、audit(tenant,v)，仅 AFTER UPDATE 写 audit。每步独立 BEGIN IMMEDIATE，按 tenant、版本更新后立即写 guard(changes())，再插 intent、清 guard 并提交，任一错误回滚整步。顺序是 A/1/e、A/1/stale、A/2/e、B/1/e、跳过 guard 的 A/1/phantom。第二步 CHECK 拒绝，第三步主键拒绝。两行 audit 为 A/2、B/2，三个意图 A/e、B/e、A/phantom。另以 9007199254740993 的整数及十进制文本转 INTEGER 对照浮点失真。REL14 在 SQL 内注入 30099/30100/30101 毫秒与槽版本 6/7，只有到期前且版本一致可以提交。删除时间条件的变体在等号处产生额外写入。
 
@@ -90,6 +90,37 @@ vectors = python3 eng/ci/vectors.py
 1. 两仓的 `framework.py` 分别读取 [需求表](requirements.tsv)。对 PRD01 修改优先级、负责人、场景或 case，删整行或用任务文本填充结果，分别失败。移除 T11 但保留 T10、把 CF17 从 F11 移出、让 E15 遗漏 F29@M，同样失败。工作单元的验收程序可以用 `schedule.py --requirement testing` 查看。
 2. Plan 的 [产品核验工具](../../eng/ci/product.py) 和 [独立反例](../../eng/ci/tests/test_product.py) 使用 [完整交付协议](product.md)。在临时目录生成合成成功清单，再分别删 PRD01、删非主路径 E03、替换候选提交、跨构建混用、重复引用一次观察、令故障未被检出、修改文件而保留原摘要，各轮必须单独失败。恢复干净输入后通过。仅验证文档工具行为，永不上传合成结果。
 3. 文档修改常规检查不启动 SDK，不读取云端，不需要产品证据目录。真实交付检查由发布负责人明确指定已归档材料。缺失环境仍保留未通过，不得生成占位报告。
+
+### DX03 · 引用变异、独立安装和撤销
+
+1. M1 在两仓 `eng/ci/boundaries.py` 独立登记 76 个项目，逐一删除直接边、换归属和插入无关的同层引用。禁止因可传递到达而删去直接使用的 API 依赖。另用 `Cache → Security` 验证无环图也被拒。只有维护者确认公开契约、测试转移与闭包差异后才同步变更策略。文档 CI 只运行 Python，不安装 SDK。
+2. M2 按 `--package` 输出分别还原。Plan 用 `python3 eng/ci/schedule.py --package Rpc.Http` 获取所有前置，检查没有 Streaming、Http.Sse 和云桥。用 `--invalidate PK.Rpc.Http.Sse` 复验 F13，PK.Rpc.Http 保持有效。另撤销 PK.Data.Sharding、PK.Batch.Execution、PK.Harness.Approvals、PK.Cloudflare.Management，分别保留 Data、Batch、Harness.Execution、Cloudflare.Runtime。只改数据领域文档附加轻量 outbox，单改 AI 无此项。
+3. M3 用临时本地源给每个项目打同版唯一标记 DLL，依赖用精确版本，先为每个根各做一次独立还原。读每份 project.assets.json，比对项目集合。对下列每组，在左侧根中编译访问右侧类型，先因找不到类型失败，再显式增加右侧包，编译成功。再在 Data 消费项目额外装 Security，闭包多一个项目必须被检出。该夹具验证声明图，不授予产品资格。
+
+```text
+Data -> Data.Sharding
+Rpc.Http -> Rpc.Http.Sse
+Rpc.SignalR -> Rpc.SignalR.Streaming
+Scheduler -> Scheduler.Execution
+Batch -> Batch.Execution
+Integration.Reliable -> Integration.Groups
+Cloudflare.Runtime -> Cloudflare.Abstractions
+AI -> AI.Mcp
+AI.Retrieval -> AI
+Usage -> Usage.Pricing
+Diagnostics -> Diagnostics.Health
+Harness.Execution -> Harness.Approvals
+Cache -> Cloudflare.Cache
+Cloudflare.Cache -> Cache.Memory
+Cache.Memory -> Cloudflare.Cache
+Configuration -> Cloudflare.Configuration
+Repositories -> Data.Projection
+Security -> Http
+Validation -> Rpc
+Core -> Testing
+```
+
+4. M4 复核版本、每个根的清单、编译诊断和修复输出。本地 SDK 11.0.101、net11.0，76 个单根、20 个双根和 1 个污染对照共 97 次还原，20 个缺包样本均为 CS0234，补包后全部通过。实际产品交付按角色重新执行。普通库关闭隐式项目传递引用并检查编译输入，工具在独立进程安装和调用，生成器按 G16 验证 PrivateAssets，真实 Worker 按 W9 核对裁剪和绑定。混入只应出现在构建期的资产必须在运行前拒绝。
 
 ## M4 两仓验收
 
@@ -112,5 +143,6 @@ python3 eng/ci/run.py --event pull_request --base origin/main --head HEAD
 | 3 | [TopologicalSorter.get_ready](https://github.com/python/cpython/blob/ebb6414ec0328e48c08f8d6a5226b24a7cfecbb4/Lib/graphlib.py#L112) / done | [test_invalid_nodes_in_done](https://github.com/python/cpython/blob/ebb6414ec0328e48c08f8d6a5226b24a7cfecbb4/Lib/test/test_graphlib.py#L158)、test_done | schedule.ready 区分启动和结案，调用方传入的整组已完成节点必须闭合 | F27，独立 core.M4 和越过 SQ-BUILD 的 SQ-ORACLE 均拒绝 |
 | 4 | [TopologicalSorter.static_order](https://github.com/python/cpython/blob/ebb6414ec0328e48c08f8d6a5226b24a7cfecbb4/Lib/graphlib.py#L242) | [test_order_of_insertion_does_not_matter_between_groups](https://github.com/python/cpython/blob/ebb6414ec0328e48c08f8d6a5226b24a7cfecbb4/Lib/test/test_graphlib.py#L213) | framework.impact 按图传播，输出排序，调度以可完成集合分层，允许同层并行 | F27，调换项目表行序不改影响集合与 176 个节点的验收分组 |
 | 5 | [文档入口 run.py](https://github.com/NeuSharp/Plan/blob/bce311be80cedc2ab23e8f39c0150d00ebfca8ad/eng/ci/run.py#L69) 与 registry.py | [test_routes.py](https://github.com/NeuSharp/Plan/blob/bce311be80cedc2ab23e8f39c0150d00ebfca8ad/eng/ci/tests/test_routes.py#L45)、[test_parallel.py](https://github.com/NeuSharp/Plan/blob/bce311be80cedc2ab23e8f39c0150d00ebfca8ad/eng/ci/tests/test_parallel.py#L17) | changed_paths 保留重命名两端，run_checks 合并命令后并行，验证入口只读最终结论 | F27，任一子检查失败时同伴仍完成，汇总拒绝，修复后清洁重跑成功 |
+| 6 | [TopologicalSorter.static_order](https://github.com/python/cpython/blob/ebb6414ec0328e48c08f8d6a5226b24a7cfecbb4/Lib/graphlib.py#L242) | [test_order_of_insertion_does_not_matter_between_groups](https://github.com/python/cpython/blob/ebb6414ec0328e48c08f8d6a5226b24a7cfecbb4/Lib/test/test_graphlib.py#L213) | 按直接边拓扑求单个项目的验收闭包，撤销只取反向可达节点 | DX03 |
 
 1–2 和 5 互不写共享文件，3–4 在图合法后合并。若新路由漏选，先在事件对应提交做全量，回退该次选择逻辑并加入同形负例，再恢复差量。不得通过移除失败类型、重算旧 Design 记录或跳过最终判定来恢复绿色。

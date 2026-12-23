@@ -10,6 +10,8 @@
 
 A12 `TransactionCapabilityTests.cs` 用只返回 next() 的普通同步策略。User 槽通过，移到 Transaction 后生成器只报 KXAOP003 于 typeof，手写调用抛 aop.invalid_chain，连外层 Trace 都未进入。改为异步或流优先只报 KXAOP005。再换为实现 IKxSyncTransaction 的记录型适配器，IsAvailable=false 时生成成功，手写和代理调用均拒绝且零写入。切为 true 后运行 A01、A02、A04 的全部同步事务正例，再切回 false 复用原代理仍拒绝。F02 复测拒绝边界。E02 使用真实同步事务，初值 7，写 9 后抛 E，回滚保留同一 E，重建读取 7。再正常提交并重建读 9。
 
+**A17**　在 `tests/Kx.Aop.Tests/QuoteBoundaryTests.cs` 冻结 IQuote、Positive、目标及手写入口，分别记录策略和目标次数。最小输入只有 Core、Aop，测试中手写 IClock，禁止引用 Testing 模拟生产依赖。
+
 ## M2 管道实现
 
 - `Invocation/SyncChain.cs` 和 `Invocation/AsyncChain.cs` 共用 `ChainRules.cs`，先实现展开、逆序退出、短路，再加入 next 的一次性标志、异步任务监管、预算 Link。每次调用创建独立游标，禁止复用上一调用的栈和令牌。
@@ -17,6 +19,8 @@ A12 `TransactionCapabilityTests.cs` 用只返回 next() 的普通同步策略。
 - A03 `ReentryTests.cs` 让目标通过 this 调第二方法，再由独立对象通过代理调第二方法，分别只观测 1 和 2 次入口。并发 A/B 共享策略，交换放行顺序，日志互不污染。策略不调 next 正常返回报 aop.missing_next；重复、并发、离开后再调报 aop.invalid_next；故意丢弃未完成 Task 必须等目标清理后报 aop.unjoined。不允许产生第二个目标副作用。
 - A04 `ReplayTests.cs` 写入替身前两次抛瞬态错误，第三次成功。开启 replaySafe 且授权一次、校验一次、Resilience 一层时，事务日志为 begin1/rollback1、begin2/rollback2、begin3/commit3，缓存只发布一次。关闭许可后第二次 next 失败且无 begin2。将 Q 的取消注入第一次尝试的额外令牌，P 仍未取消。超时但副作用未知时用不重放策略，目标计数 1。
 - A05 `Invocation/AdvisedStream.cs` 实现显式枚举器。`StreamTests.cs` 用空流、两项流、永不完成直到令牌取消的流，覆盖未开始释放、首项后 break、第二次枚举、交叠 Move、取消与预算同时到达。期望对应空轨迹、Abandoned、aop.consumed、aop.busy 和 Canceled。注入第二个 Enter、取源、首个 Move、Current、末次 Move、源 Dispose、逆序 exit 错误。验证仅进入成功者退出一次、源先于 exit、lease 最后、原始错误不被覆盖。
+
+**A17**　同一个目标依次读 7、0 和已取消的 7。返回 42、拒绝非法编号、按 Core 停止，策略进入 2 次，目标 1 次。换成无步骤的手写链只跑 0，目标返回 42 并多执行一次，证明断言能区分漏装。改用缺失策略的对照后，最初的合法链仍拒绝 0，目标总次数保持 2。
 
 ## M3 代理与跨模块故障
 
@@ -68,6 +72,8 @@ A15 `OrderReaderConsumerTests.cs` 独立消费 Design 的 IFind、Find 和 Posit
 - M3 手写包装和签名夹具使用同一断言，F02 复跑生成代理和实际装配。F08 将两处 this 写法交给 N14，拆分前只得 KXANA003，拆分后无绕过警告。未装分析器也必须通过计数断言。M4 按 A15 重跑正常、无效和取消三组样本，回退只允许保持同一断言的手写入口。
 - 2026-12-24，SDK 11.0.101 独立手写探针把 Read(0) 放在转发对象的 Again 调用内，再直接从包装接口调用。前者实际进入目标一次、策略零次，后者被拒且目标计数不增加。该探针未运行 Kx 代理。
 
+**A17**　在 `tests/Kx.Generators.Tests/Features/Aop/QuoteBoundaryTests.cs` 用 Aop 最小引用夹具重放声明。仅应新增 IQuoteProxy 及协议固定标记，构造顺序为 target、clock、positive，零 Boot、Cache、Validation、Data、Security 符号引用。策略闭合类型不对报 KXAOP003。删掉代理标记后继续调用代理必须编译失败，不能残留旧树。真实包在 F02 复测。
+
 ## M4 发布验收
 
 ```sh
@@ -75,6 +81,8 @@ python3 eng/ci/schedule.py --module aop
 ```
 
 该命令在 Plan 根目录查阅任务顺序。后续产品验收时，对无代理、手写、生成三种装配以相同输入运行 0、1、8、32 个合法步骤和 10000 项流；测代理构造、同步每次分配、异步挂起、拒绝短路、流首项/末项、峰值在途项和压缩增量。Worker 验证无 Roslyn、ASP.NET、运行时发射程序集和无关策略。以包执行托管、NativeAOT、当前 NetWasm/workerd（N），逐目标保留编译诊断、阶段日志、主异常分类、包清单和基准，缺一项不得声称该目标合格。
+
+**A17**　将两个消费者从空缓存还原，核对包、运行时引用与实际次数，代理消费者唯一新增的 Kx 编译资产是 Generators。逐目标运行手写与生成入口，删掉所有编译插件仍能重新构建手写入口。任一结果或依赖偏差阻断对应路径。
 
 ## 上游行为与实施映射
 
@@ -91,5 +99,6 @@ python3 eng/ci/schedule.py --module aop
 | 7 | [`ReflectiveMethodInvocation.invokeJoinpoint`](https://github.com/spring-projects/spring-framework/blob/6774ccd8e29d35898ef2fa47073e86ade0fc0501/spring-aop/src/main/java/org/springframework/aop/framework/ReflectiveMethodInvocation.java#L178) | [`AbstractAopProxyTests.overloadedMethodsWithDifferentAdvice`](https://github.com/spring-projects/spring-framework/blob/6774ccd8e29d35898ef2fa47073e86ade0fc0501/spring-context/src/test/java/org/springframework/aop/framework/AbstractAopProxyTests.java#L1075) | 在 `ProxyEmitter.cs` 生成直接调用。上游区分重载，Kx 拒绝同名重载并按 RPC 声明统一入口 ID。 | A07 重载只报 KXAOP002。A08 FindAsync 映射 catalog.v1.find，错误前缀只报 KXAOP007。 |
 | 8 | [ReflectiveMethodInvocation.proceed](https://github.com/spring-projects/spring-framework/blob/e800fef560027f0508e7c82af2115d7efa446e13/spring-aop/src/main/java/org/springframework/aop/framework/ReflectiveMethodInvocation.java#L144) | [oneAdvisedObjectCallsAnother](https://github.com/spring-projects/spring-framework/blob/e800fef560027f0508e7c82af2115d7efa446e13/spring-context/src/test/java/org/springframework/aop/framework/AbstractAopProxyTests.java#L236) | 代理嵌套时只用显式 Context，内外层的 next 独立。 | A15 两个请求各自恢复原操作及身份。 |
 | 9 | [JdkDynamicAopProxy](https://github.com/spring-projects/spring-framework/blob/e800fef560027f0508e7c82af2115d7efa446e13/spring-aop/src/main/java/org/springframework/aop/framework/JdkDynamicAopProxy.java#L207-L208) | [AbstractAopProxyTests](https://github.com/spring-projects/spring-framework/blob/e800fef560027f0508e7c82af2115d7efa446e13/spring-context/src/test/java/org/springframework/aop/framework/AbstractAopProxyTests.java#L316-L324) | 复现自调用绕过并拆为独立服务，接口强转也必须能发现。 | A16 对照目标与策略的实际进入次数。 |
+| 10 | [ProxyFactory](https://github.com/spring-projects/spring-framework/blob/e800fef560027f0508e7c82af2115d7efa446e13/spring-aop/src/main/java/org/springframework/aop/framework/ProxyFactory.java#L60-L64) | [ProxyFactoryTests](https://github.com/spring-projects/spring-framework/blob/e800fef560027f0508e7c82af2115d7efa446e13/spring-aop/src/test/java/org/springframework/aop/framework/ProxyFactoryTests.java#L62-L78) | 保留独立代理和逐策略调用计数，Kx 用不可变步骤替代运行中增删通知。 | A17 断言只有显式策略参与，既有手写消费者不变。 |
 
 第 1 步冻结规则后，并行实现第 2–4 步的调用链、第 5–6 步的终止协议和第 7 步的声明负例。最后对比三条路径并跑 F02。代理失配时退回相同顺序的手写管道，授权、事务或资源释放任一断言失败都阻断入口，禁止直接放行原对象。

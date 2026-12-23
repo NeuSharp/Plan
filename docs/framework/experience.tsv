@@ -30,3 +30,11 @@ serialization	web	web	J-Orders	在订单入口显式使用 OrderDraft.JsonCodec 
 boot	minimal	app	BT03	启动 Shop 并检查 StandardStarter 的时钟选择	以无键 LocalClock 覆盖后删除，再引入第二个有效默认项	覆盖时默认构造 0 次，删除后恢复默认，两个有效默认项报 KXBOOT003
 data	data	data	DA06	显式绑定可靠提交端口，经 IDataWork.CommitAsync 保存订单写集	同键同请求提交两次，再模拟提交回执断线	先 Committed 后 Duplicate，失联时 Unknown，核对取回原响应且不重复执行
 repositories	data	data	RP04	用订单仓库的 Top3、Count 和 Exists 查询租户 A 的订单	在独立计数夹具去掉业务谓词外层括号	正常只见 o1、o2、o3 且总数 3，负例总数 5，检出软删和租户边界失效
+routing	data	data	RT01	注册 A 和 B 的 orders 后分别解析	删除租户或在已绑定工作单元中换代	正常请求各命中唯一资源，缺少租户与混代请求新增写入均为零
+sharding	data	data	SH01	按同一订单标识解析分片，再迁移其所在桶	在切换后递交旧代写入	同一代定位稳定，旧代不能跨越写屏障，新代只写一个权威槽
+projection	data	data	PJ01	向独立查询库投递版本 2、1、2、删除 3	重投旧帧并在换代前中断复制	新版本不倒退，墓碑未复活，断点期间不发布未核对的新代
+migrations	data	data	MG01	用本地工具检查两份有序迁移和历史账本	改写已应用脚本后重跑	同一输入计划可复核，已应用脚本摘要变化时不再派发 DDL
+scheduler	jobs	jobs	SC01	从 UTC 声明算出到期槽并触发一次	在持久夹具对相同槽重送并撤换租约	本地只交付到期槽，持久组合对同一逻辑槽只接受一次提交
+batch	jobs	jobs	BA01	读入 101 条，按 50 条一页执行变换与写入	在持久组合第二页提交前中断进程	正常页长为 50、50、1，中断只承认首批 50 条，旧持有人不能修改进度
+mcp	ai	ai	MC01	读取分页工具目录并批准一次固定调用	替换已批准 schema，或追加一页同名工具	漂移和重名均零调用，同一授权和定义只发一次，拒绝隐式续调
+management	minimal	app	CM01	安装只读管理客户端并通过受控传输读取清单	令下一页重复游标，再尝试装配至 Worker	分页循环终止，写请求为零，Worker 清单没有管理端依赖

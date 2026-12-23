@@ -8,12 +8,20 @@ python3 eng/ci/schedule.py --module diagnostics
 
 ## M1 · 公开面和传播语料
 
-**DG-08 / DG-09 宿主入口** 固定 Observe.RunAsync、Availability、Probes、IReadinessCheck 和 Health。只依赖 Core。用应用夹具映射 Boot 状态、私有 HTTP 入口及授权，测试导出器不向网络发送。
+**DG-08 / DG-09 宿主入口** 主包固定 Observe.RunAsync，探针包固定 Availability、Probes、IReadinessCheck 和 Health。只依赖 Core。用应用夹具映射 Boot 状态、私有 HTTP 入口及授权，测试导出器不向网络发送。
 
 在 `src/Kx.Diagnostics/Contracts.cs` 锁定接口，在 `tests/Kx.Diagnostics.Tests/Fixtures/` 放合成时钟、静态清单、假导出器和以下原始向量。建立 `tests/consumers/Kx.Diagnostics.cs` 只引主包。桥用独立 `src/Kx.Diagnostics.OpenTelemetry/`、同名 .Tests 测试目录及单包消费者。消费者借用同一 IClock 装配 Observation 和 `TelemetryExporter(meter,new OtlpEndpoint(transport),clock)`。冻结 IOtlpEndpoint、IOtlpTransport、OtlpReply、IOtlpBody，测试传输只回放原始状态、媒体类型和可分片正文。
 
 * DG-01 输入 `00-0123456789abcdef0123456789abcdef-0000000000000001-03`，格式化后仅 flags 变为 01。全零 trace/span、大写、多个头、ff 版本、少一位、尾空格都拒绝。换用另一上下文 TraceId 不沿用原 Parent。采样 500 时尾部 7fff 采样、8000 不采样。父级未采样不得提升。采样 0 不产生 Span 或 Log，仍有 Count 和 Duration。
 * DG-02 使用登记好的 32 个操作名，分别执行一次后重放第一个。预期 31 个常规组合，一个溢出组合，首项计数 2，合计 33。修改同一操作 Outcome 构成新组合，未知动态名称只记 other。未登记错误码被替换，未知日志不落库。
+
+### DG-11 · 三种独立消费者
+
+1. M1 在 `src/Kx.Diagnostics.Health/Contracts.cs`、`tests/Kx.Diagnostics.Health.Tests/`、`tests/consumers/Kx.Diagnostics.Health.cs` 冻结探针及内部报告，独立只引 Core。Kx.Diagnostics 不再编译 Probes.cs。两者按 Design 保留原命名空间。重放 [Spring Boot 探针组](https://github.com/spring-projects/spring-boot/blob/7d86639408f0a37eeb3fddb484b2dc393626a5c9/module/spring-boot-health/src/main/java/org/springframework/boot/health/autoconfigure/actuate/endpoint/AvailabilityProbesHealthEndpointGroups.java#L61-L79) 与 [显式成员及默认成员测试](https://github.com/spring-projects/spring-boot/blob/7d86639408f0a37eeb3fddb484b2dc393626a5c9/module/spring-boot-health/src/test/java/org/springframework/boot/health/autoconfigure/actuate/endpoint/AvailabilityProbesHealthEndpointGroupsTests.java#L70-L85)，Live 不调用任何依赖。
+2. M2 探针独立执行 DG-09、DG-10。DG-01 至 DG-04、DG-08 及 DG-07 的队列和并发部分只用手写 exporter，DG-05 至 DG-07 的传输部分仅在 OpenTelemetry 工程运行。第三个消费者加入该桥，需显式提供 transport，禁止自动发现或全局注册。
+3. M3 在 F21 阻塞 exporter，独立探针仍能在预算内返回 Up。进入 Draining 时仍 Live=Up、Ready=Down，释放 exporter 并返回部分拒绝，Flush 仍按原批次 Unknown 计数。令检查器抛错时返回 Unknown，不额外创建 span 或调用 exporter。反向变异为 Live 调检查器或探针等待 Flush，分别以调用计数和屏障未到达检出。M4 检查引用、签名、裁剪与发布清单，单装探针时无法编译 IObservation，单装观测时无法编译 Probes，两份都不能访问 IOtlpTransport。
+
+**2026-12-24 本地签名隔离。** 从 Design 抽取探针、观测与 OTLP 传输三个声明块，仅给方法签名补抛错体，Core 使用最小类型桩。SDK 11.0.101 的 Roslyn 和 net11.0 引用程序集按直接边分别编译通过。单装探针访问 IObservation、单装观测访问 Probes 均报 CS0234。实验只覆盖上述签名，无产品运行结论。
 
 ## M2 · 并行实现
 
@@ -56,8 +64,8 @@ DG-06 另在 1003 启动 Flush，截止 1004。计数装饰器等待生产 OtlpE
 
 ### DG-10 · 故障定位与单次探测
 
-1. M1 在 `tests/Kx.Diagnostics.Tests/ReadinessReportTests.cs` 冻结四个固定名称 cache、model、schema、store。故意倒序登记，按 Ordinal 读取。内部观察分别得到 Up、Unknown、Down、null，聚合 Down，HostReady=true，BudgetExpired=false，调用数 1、1、1、0。外部正文保持 `{"status":"down"}`，不得包含任一名称。以反射检查公开 DTO 仅在桌面测试执行，N 直接静态访问所有字段。
-2. M2 在 `src/Kx.Diagnostics/Probes.cs` 将 DG-09 的状态判断、停止检查、短路和检查循环合并成单个私有方法，以可空的有界收集器写入已运行项。预算 100 ms、起点 1000、model 结束时到 1100，预期检查为 Up、Unknown、null、null，聚合 Unknown。若此时宿主进入 Draining，改判 Down、HostReady=false。再使父取消同时发生，必须保持原取消且不交报告。
+1. M1 在 `tests/Kx.Diagnostics.Health.Tests/ReadinessReportTests.cs` 冻结四个固定名称 cache、model、schema、store。故意倒序登记，按 Ordinal 读取。内部观察分别得到 Up、Unknown、Down、null，聚合 Down，HostReady=true，BudgetExpired=false，调用数 1、1、1、0。外部正文保持 `{"status":"down"}`，不得包含任一名称。以反射检查公开 DTO 仅在桌面测试执行，N 直接静态访问所有字段。
+2. M2 在 `src/Kx.Diagnostics.Health/Probes.cs` 将 DG-09 的状态判断、停止检查、短路和检查循环合并成单个私有方法，以可空的有界收集器写入已运行项。预算 100 ms、起点 1000、model 结束时到 1100，预期检查为 Up、Unknown、null、null，聚合 Unknown。若此时宿主进入 Draining，改判 Down、HostReady=false。再使父取消同时发生，必须保持原取消且不交报告。
 3. M3 用两个相同 trace 的独立探针交错检查，记录不同结果，先返回者的列表不能被后一轮修改。无权限时拒绝且调用数全零。以返回未定义枚举的桩和含哨兵的异常复验 Unknown 与日志脱敏。将内部调用错误接成先 ReadyAsync 再 InspectReadyAsync 作为负例，首项计数 2 即阻断。F21 关闭导出并再次运行，不得改变任何探针状态。
 
 **2026-12-24 本地对照。** 在隔离的 net11.0 控制台项目使用 SDK 11.0.101，清空 NuGet 源，以 `dotnet build -p:UseAppHost=true -c Release` 构建，直接运行宿主三次，逐字节比较输出一致。将 model、schema、cache、store 按 Ordinal 排序，逐项写入直到 Down，只得到 cache=Up、model=Unknown、schema=Down。该实验只检验手写对照的区分能力，产品实现和 NetWasm 仍按本页验收。

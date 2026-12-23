@@ -21,8 +21,35 @@ class Schedule(unittest.TestCase):
         while future := s.ready(self.start, self.finish, done)["can_finish"]:
             done.update(future)
         self.assertEqual(done, set(self.finish))
-        self.assertEqual(len(done), 199)
+        self.assertEqual(len(done), 320)
         self.assertFalse({"security.M4", "F01", "sqlite.M4"} & self.finish["core.M4"])
+
+    def test_optional_project_does_not_reopen_its_sibling(self):
+        for project, keep, reopen in [
+            ("Rpc.Http.Sse", "Rpc.Http", "F13"), ("Scheduler.Execution", "Scheduler", "F36"),
+            ("Batch.Execution", "Batch", "F37"), ("AI.Mcp", "AI", "F38"),
+            ("Data.Projection", "Data", "E14"), ("Data.Sharding", "Repositories", "E18"),
+            ("Cloudflare.Management", "Cloudflare.Runtime", "E21"), ("Integration.Groups", "Integration.Reliable", "F20"),
+            ("AI.Retrieval.Cloudflare", "AI.Cloudflare", "F23"), ("Harness.Approvals", "Harness.Execution", "F24"),
+        ]:
+            reopened = s.invalidated(self.finish, {"PK." + project})
+            self.assertIn(reopen, reopened)
+            self.assertNotIn("PK." + keep, reopened)
+        for project, row in fw.read_catalog()[1].items():
+            direct = {k[3:] for k in self.finish["PK." + project] if k.startswith("PK.")}
+            self.assertEqual(direct, row)
+
+    def test_tool_proof_does_not_become_a_worker_dependency(self):
+        gates = fw.read_catalog()[2]
+        packets = s.scenario_packets(gates, fw.acceptance(gates, fw.MODULES))
+        for key in ("E12", "E18"):
+            proofs = packets[key]["runs"]["N"]
+            self.assertIn("F35@M", proofs)
+            self.assertIn("F35@A", proofs)
+            self.assertNotIn("F35@N", proofs)
+        for key, gate in (("E20", "F38"), ("E21", "F39"), ("E22", "F35")):
+            self.assertEqual(set(packets[key]["runs"]), {"M", "A"})
+            self.assertIn(gate + "@A", packets[key]["runs"]["M"])
 
     def test_consumer_routes_cannot_be_lost_or_mixed(self):
         gates = fw.read_catalog()[2]
@@ -41,7 +68,14 @@ class Schedule(unittest.TestCase):
 
     def test_application_dependencies_and_independent_proofs(self):
         self.assertIn("analyzers.M2", self.finish["data.M2"])
-        self.assertIn("boot.M2", self.finish["data.M4"])
+        self.assertTrue({"PK.Boot.Tool", "PK.Sqlite.Tool"} <= self.finish["migrations.M4"])
+        self.assertIn("PK.Data.Projection", self.start["F31"])
+        self.assertNotIn("PK.Data.Projection", self.finish["PK.Repositories"])
+        for key in ("PK.Scheduler.Execution", "PK.Batch.Execution"):
+            opened = s.invalidated(self.finish, {key})
+            self.assertIn("E19", opened)
+            self.assertNotIn("F19", opened)
+        self.assertNotIn("boot.M2", self.finish["data.M4"])
         self.assertTrue({"SQ-GEN", "generators.M2", "data.M2"} <= self.finish["repositories.M2"])
         affected = set(s.invalidated(self.finish, {"SQ-TX"}))
         self.assertTrue({"data.M3", "E11", "E12"} <= affected)
@@ -67,7 +101,7 @@ class Schedule(unittest.TestCase):
         self.assertNotIn("SQ-ORACLE", state["can_finish"])
         self.assertIn("SQ-CI", state["can_start"])
         self.assertNotIn("SQ-CI", state["can_finish"])
-        self.assertIn("SQ-PORTS", self.finish["cloudflare.M2"])
+        self.assertNotIn("SQ-PORTS", self.finish["cloudflare.M2"])
         self.assertIn("SQ-ACCEPT", self.finish["sqlite.M4"])
         for invalid in ({"SQ-ORACLE"}, {"core.M4"}, {"unknown"}, {"F01"}):
             with self.assertRaises(ValueError):
@@ -76,7 +110,7 @@ class Schedule(unittest.TestCase):
     def test_every_gate_has_a_runnable_assignment(self):
         gates = fw.read_catalog()[2]
         entries = fw.acceptance(gates, fw.MODULES)
-        self.assertEqual(len(entries), 31)
+        self.assertEqual(len(entries), 39)
         packet = s.gate_packet("F24", gates, self.start, self.finish)
         self.assertIn("HA-10", packet["cases"])
         self.assertEqual(packet["path"], "tests/framework/F24/ResumeConfirmedTests.cs")
@@ -99,10 +133,10 @@ class Schedule(unittest.TestCase):
         jobs = set(s.invalidated(self.finish, {"execution.M3"}))
         ports = set(s.invalidated(self.finish, {"SQ-PORTS"}))
         self.assertTrue({"F19", "F24", "E05", "execution.M3", "harness.M4"} <= jobs)
-        self.assertTrue({"SQ-PORTS", "cloudflare.M2", "SQ-BRIDGE"} <= ports)
+        self.assertTrue({"SQ-PORTS", "PK.Cloudflare.Abstractions", "SQ-BRIDGE", "F10"} <= ports)
         self.assertFalse({"execution.M2", "core.M4", "F27", "E09"} & (jobs | ports))
         self.assertNotIn("SQ-PORTS", jobs)
-        self.assertNotIn("harness.M2", ports)
+        self.assertFalse({"harness.M2", "cloudflare.M4", "PK.Cloudflare.Runtime", "F39"} & ports)
         for reopened in (jobs, ports):
             state = s.ready(self.start, self.finish, set(self.finish) - reopened)
             self.assertTrue(state["can_start"])
@@ -161,7 +195,8 @@ class Schedule(unittest.TestCase):
     def test_dropping_a_required_case_fails(self):
         gates = fw.read_catalog()[2]
         rows = fw.acceptance(gates, fw.MODULES)
-        for gate, case in (("F25", "T04"), ("F26", "CF4"), ("F17", "REL09"), ("F24", "HA-14")):
+        for gate, case in (("F25", "T04"), ("F26", "CF4"), ("F17", "REL09"), ("F24", "HA-14"),
+                           ("F19", "EX29"), ("F34", "PJ12"), ("F39", "CF15")):
             changed = dict(rows[gate], cases=rows[gate]["cases"].replace("+" + case, ""))
             with patch.object(fw, "table", return_value=list({**rows, gate: changed}.values())), self.assertRaisesRegex(
                     ValueError, "missing required case"):

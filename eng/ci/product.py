@@ -8,7 +8,7 @@ import subprocess
 
 from checks import keys, load, require
 from framework import MODULES, acceptance, read_catalog, requirements
-from schedule import LOCK, check_evidence, scenario_packets, validate_lock
+from schedule import LOCK, primary_target, check_evidence, scenario_packets, validate_lock
 
 
 def catalog():
@@ -24,7 +24,7 @@ def obligations(records):
     rows, packets = records
     for row in rows.values():
         packet = packets[row["scenario"]]
-        target = "D" if row["scenario"] == "E09" else "N"
+        target = primary_target(row["scenario"])
         result.append({**row, "target": target, "proofs": packet["runs"][target]})
     return result
 
@@ -60,7 +60,7 @@ def validate(records, folder, plan, design, product):
         verified.add(digest)
 
     for scenario, packet in packets.items():
-        target = "D" if scenario == "E09" else "N"
+        target = primary_target(scenario)
         doc = read(scenario)
         check_evidence(packet, target, doc, design)
         build = doc["build"]
@@ -106,7 +106,7 @@ def main():
     records = catalog()
     if not args.evidence:
         print(json.dumps({"requirements": obligations(records), "scenarios": {
-            key: packet["runs"]["D" if key == "E09" else "N"] for key, packet in records[1].items()
+            key: packet["runs"][primary_target(key)] for key, packet in records[1].items()
         }}, ensure_ascii=False, indent=2))
         return
     require(not subprocess.check_output(["git", "status", "--porcelain", "--", "docs", "eng/ci"]),

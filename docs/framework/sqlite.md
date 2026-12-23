@@ -39,7 +39,9 @@ M1 的交付是快照、端口输入和手写反例，可独立冻结。无须�
 
 ### S5/S6 部署消费者与历史迁移
 
-在 `Framework/MigrationTests.cs` 按 Local、DO、D1 各建两个全新隔离资源 A/B，记录全部物理操作。手写 LF 结尾的 `001.sql` 为 `CREATE TABLE item(id INTEGER PRIMARY KEY,v INTEGER NOT NULL);`，`002.sql` 为 `ALTER TABLE item ADD COLUMN rev INTEGER NOT NULL DEFAULT 1;`。用 Tool 对只含 001 及含 001、002 的目录各产出快照，再用相同输入执行 --check。冻结文件和快照原字节摘要，部署器只读，不在运行时调 Tool。
+SQ-SERVICES 的部署器仅为测试夹具。保留原 SERV 2 历史和以下手写时序，不在 SQL 包交付部署流程。独立套件只用 SQL 端口和夹具状态，`kx-sqlite` 的 `--migrations` 与 `--database` 仍分别支持新私库回放和一致只读元数据采集。由 [Migrations](migrations.md) 在独立工作区用同一对 SQL 文件重跑 MG01、MG02 和 MG05，禁止将该工具装入 SQ 任务。
+
+在 `Framework/MigrationTests.cs` 按 Local、DO、D1 各建两个全新隔离资源 A/B，记录全部物理操作。手写 LF 结尾的 `001.sql` 为 `CREATE TABLE item(id INTEGER PRIMARY KEY,v INTEGER NOT NULL);`，`002.sql` 为 `ALTER TABLE item ADD COLUMN rev INTEGER NOT NULL DEFAULT 1;`。用 Tool 对只含 001 及含 001、002 的目录各产出快照，再用相同输入执行 --check。冻结文件和快照原字节摘要，部署器只读，不在运行时调 Tool。独立夹具以 `CREATE TABLE kx_schema_history(n INTEGER PRIMARY KEY CHECK(n>0), file_hash TEXT NOT NULL, snapshot_hash TEXT NOT NULL)` 建空表。每步文件后同批执行 `INSERT INTO kx_schema_history(n,file_hash,snapshot_hash) VALUES(?,?,?)`，依次绑定正序号、文件与该前缀快照的 SHA-256 小写十六进制。建表自身不写历史行。测试专属的前缀和外部观察全部由夹具手写。
 
 1. 两资源各初始化历史表并应用 001，写入 (1,7)。只升级 A。核对 A 两条历史、B 一条。新消费者读取 A 得 (1,7,1)，旧消费者显式读取 id,v 仍得 (1,7)。向 A 写空 v 须失败，A 仍只有一行。B 只开放旧消费者，不能将 A 的能力缓存用在 B。
 2. 在 B 的第二步 DDL 与历史插入间注入重复主键错误。独立重读仍只有版本 1 且无 rev。再按原件升级，故意丢掉提交回复。新事件或主库会话确认版本 2 与列投影后再次运行部署器，新增 DDL 和历史写入都为 0。读回不可用时保持隔离，不能因超时重发。只改 001 注释、删历史行 1、切换目标绑定分别测试，均拒绝推进，业务写入 0。
@@ -59,17 +61,16 @@ M1 的交付是快照、端口输入和手写反例，可独立冻结。无须�
 
 ### S8 · 回档不能回滚外部效果
 
-SQ-SERVICES 在 MigrationTests 复制恢复点前的库文件或受控端口状态，另存目标库之外的部署日志和独立回执。SQ-WORKER 单列真实宿主资格。[Data DA10–DA12](data.md) 接手工具与恢复控制面。按 Design 依次执行 inspect、plan、apply、verify；改计划一个字节后仍交原审核摘要，退出 2、execute 为 0。恢复演练在受信驱动登记后运行 `dotnet kx db restore-plan --manifest deploy/orders.json --point 2026-12-23T01:00:00Z --out restore.json`。记录工具触发平台回档次数为 0。
+SQ-SERVICES 在 MigrationTests 复制代际 7、前缀 1、键 k 已提交的库文件或受控端口状态。升级为 2，封存目标库外的提交证据。隔离恢复副本并换代为 8，重开后查到前缀 1、原始 k、旧结构，外部已确认的 2 仍完整，旧连接不得继续查询。恢复过程中不补 DDL、不发业务命令。SQ-WORKER 另列真实宿主读回资格。缺少平台证明时不能用替身签收 PITR。
 
-1. 以代际 7、前缀 1、业务键 k 已提交为恢复点。升级到 2，外部已确认事件 e 但本地尚未标记，另有已发未知 q 和入站已确认而恢复点缺失的订单 r。先停写、停 Relay、封存外部证据。由另行授权的恢复流程还原隔离副本，切到 8。先核对恢复点的前缀、投影和水位，保留原部署日志。已应用的 2 在副本中消失不能当作原尝试回滚。重建版本需按新代重新审核，禁止自动补跑。
-2. 两次重启均拒绝代际 7 的租约、书签和缓存。k 不再提交，e 按外部回执核对后只修复本地去重，新增派发为 0。q 无终局、r 缺业务结果时仍隔离。分别删除外部索引、改变请求摘要或撤销权限，禁止因本地无记录重发。补全独立终局、业务水位和授权证明后，按 DA12 检查每次放行。记录实际恢复标识、代际、各类计数与脱敏证据摘要。未实际执行平台恢复时不得用复制文件或替身证明云端 PITR。
+[MG01–MG03](migrations.md) 接手原 S8 的五条命令、计划篡改、外部事件 e、未知 q、入站 r、停写与恢复顺序，在 F35 跨包复用相同输入。Data DA10–DA12 验证应用准入，Boot BT12 验证可选命令转发。F09 只收 SQL 自身列。禁止将任何组合工程变成第 28 个节点。
 
 ### S9 · 延迟投影不会把当前状态倒退
 
 1. SQ-TX 在 `Framework/CommitTests.cs` 登记 `ProjectionOrder`。SQ-WORKER 复用同一份输入。仅用 SQL 测试自己的事务、参数、计数、精度、故障后读回，不加载其他框架模块。先冻结 Design S9 的手写表、SQL 和原始字节，再用参数化 DSL 生成等价命令。正例与负例各用全新数据库。来源和目标分别运行 Local 文件库与实际 DO/D1 单端夹具。
 2. 以 tenant=A/B、id=o1、代际 7、上限 2 建表。来源先成功写 A v1、v2，再将 v3 的容量更新设为零行。即使前一条业务更新已成功，立即 CHECK 也必须撤销整笔写入。读回 A 版本 2、pending=2、票 2。两次核销同一票只有一次递减。换租户、错 bytes、旧代、错版本、超限和已删键均不得修改目标。逐一让业务、票、发布和核销处的约束失败，重开验证全部行与守卫空表。
 3. D1 单批输入 raw 原始 BLOB，空值、00、ff、00ff 分别比较。A 先写 v2 再 v1，B 独立写 v1。旧版物理修改匹配一行，A 逐列保持 v2。第三版墓碑后第一版不能复活。另建没有同键接收记录、预填 v2 的目标，给不同 image 的 v2 触发零行 CHECK，重读不得残留接收记录或凭据。把约束改为只验版本不验 image，冲突须被负控检出。以 9007199254740993 与前值重跑整数保序和相等判断，走 SQL 精确文本桥。投影枚举用同时间两键跨页，去掉租户括号须能检测串读。
-4. 性能按成功写、过载回滚、重投去重、回源缺失各记录独立物理调用。目标写入只允许一个原子 batch，前置主库核对另计。计数辅助、事务控制和 guard 不得被优化删除。全链路由 F09 和 E14 对照。本地简化原语结果及边界见 [DA14](data.md)。若宿主不能保证直接计数、原子回滚或无损版本，阻断组合部署。
+4. 性能按成功写、过载回滚、重投去重、回源缺失各记录独立物理调用。目标写入只允许一个原子 batch，前置主库核对另计。计数辅助、事务控制和 guard 不得被优化删除。F09 只归档 SQL 侧结果。由 [Projection PJ03–05](projection.md) 消费相同语料，E14 复验 [DA14](data.md) 的应用装配。若宿主不能保证直接计数、原子回滚或无损版本，阻断组合部署。
 
 **2026-12-24 独立原语复验。** 用 SQLite 3.55.0 按 Design 的七列 UPSERT 逐字执行，按 A/v2、A/v1、A/v2 异文、B/v1、A/v3 墓碑、A/v1、A/9007199254740993、A/9007199254740992 写入，直接计数 1、1、0、1、1、1、1、1。较旧输入不改变任何投影字段。另用本地 workerd 1.20261216.1 的 D1 first-primary 会话将版本槽改为 `CAST(? AS INTEGER)`，传十进制文本，输出以 `CAST(version AS TEXT)` 读回。每批为接收登记、UPSERT、计数、守卫、清理。先 A/v2、u1、100、0102，再 A/v1、u2、99、00ff，仍为 v2、u1、100、0102。同版本异文触发 CHECK，前置接收行回滚，计数仍为 2。最后以 9007199254740993 墓碑和较小的 9007199254740992 活记录验证，读回准确大整数、deleted=1、image=ff。使用独立简化 BLOB，未验证产品 DSL、实际消息编解码或远端资格。
 
@@ -98,7 +99,7 @@ SQ-SERVICES 在 MigrationTests 复制恢复点前的库文件或受控端口状�
 | 7 | [D1DatabaseSession.batch](https://github.com/cloudflare/workerd/blob/d5599301371e2e0bc7232da1371eacdffb5c7d5f/src/cloudflare/internal/d1-api.ts#L285-L323) | [testD1ApiQueriesHappyPath 的 batch](https://github.com/cloudflare/workerd/blob/d5599301371e2e0bc7232da1371eacdffb5c7d5f/src/cloudflare/internal/test/d1/d1-api-test-common.js#L303) | `Framework/CommitTests.cs` 增加零行写入、紧邻守卫和唯一冲突，外部消费者另验 Reliability 的 CHECK 中止。 | S5 / F09 无保护时留下事件，受保护时无孤儿，过期版本时三张可靠性表无新增。 |
 | 8 | [SqlStorage::wrapSqlValue](https://github.com/cloudflare/workerd/blob/d5599301371e2e0bc7232da1371eacdffb5c7d5f/src/workerd/api/sql.c%2B%2B#L141-L159) | [SerializeParameters_SafeVsUnsafeIntegers_Preserves64BitPrecision](https://github.com/sebastienros/SharpFlare/blob/88b9809fc8d9d5eebc8f53dede2d2a9756c38941/tests/SharpFlare.Tests/SqlParameterSerializerTests.cs#L42) | `Framework/ParityTests.cs` 将参数测试扩到双向读写，按 ordinal 提取已验证的十进制文本，拒绝丢精度的 Number。 | S6 两端保留 8 个标签，文本等于 9007199254740993，失真的数值不得作为成功结果。 |
 | 9 | [JooqAutoConfiguration 的连接与事务提供者](https://github.com/spring-projects/spring-boot/blob/4f153f065644f55e201867b43911c63b482cc8ea/module/spring-boot-jooq/src/main/java/org/springframework/boot/jooq/autoconfigure/JooqAutoConfiguration.java#L68-L98) | [JooqTestIntegrationTests 的 DSL、数据源和切片排除](https://github.com/spring-projects/spring-boot/blob/4f153f065644f55e201867b43911c63b482cc8ea/module/spring-boot-jooq-test/src/test/java/org/springframework/boot/jooq/test/autoconfigure/JooqTestIntegrationTests.java#L47-L63) | 在步骤 1、2 后分别以独立 Local 与 Scoped 工厂绑定相同表。显式事务回滚后跨连接读取。 | S7 / BT08 比对 DAO、仓库、DSL 的字段与租户，按安装清单排除上层泄漏。 |
-| 10 | [FlywayMigrationInitializer 的策略调用](https://github.com/spring-projects/spring-boot/blob/4f153f065644f55e201867b43911c63b482cc8ea/module/spring-boot-flyway/src/main/java/org/springframework/boot/flyway/autoconfigure/FlywayMigrationInitializer.java#L50-L57) | [customFlywayMigrationStrategy](https://github.com/spring-projects/spring-boot/blob/4f153f065644f55e201867b43911c63b482cc8ea/module/spring-boot-flyway/src/test/java/org/springframework/boot/flyway/autoconfigure/FlywayAutoConfigurationTests.java#L441-L449) | 仅借鉴策略替换。驱动由部署清单选择，应用启动及查询不触发迁移。外部核对是 Kx 新增用例。 | S8 / DA12 核对授权、代际、外部回执和零重发，单列平台恢复证明。 |
+| 10 | [FlywayMigrationInitializer 的策略调用](https://github.com/spring-projects/spring-boot/blob/4f153f065644f55e201867b43911c63b482cc8ea/module/spring-boot-flyway/src/main/java/org/springframework/boot/flyway/autoconfigure/FlywayMigrationInitializer.java#L50-L57) | [customFlywayMigrationStrategy](https://github.com/spring-projects/spring-boot/blob/4f153f065644f55e201867b43911c63b482cc8ea/module/spring-boot-flyway/src/test/java/org/springframework/boot/flyway/autoconfigure/FlywayAutoConfigurationTests.java#L441-L449) | SQL 只提供隔离副本读回。策略迁往 Migrations，普通启用不触发部署。 | S8 无迁移工具仍可核对新旧前缀。外部核对交 MG03。 |
 | 11 | [sqlite3UpsertDoUpdate](https://github.com/sqlite/sqlite/blob/27b37bc52ecc262e032936c5eb5971df212b84cd/src/upsert.c#L308-L367) | [upsert1.test 的 excluded 输入](https://github.com/sqlite/sqlite/blob/27b37bc52ecc262e032936c5eb5971df212b84cd/test/upsert1.test#L107-L113) | 组合 CASE、冲突更新条件与直接计数守卫，保持版本和所有投影列同向前进。 | S9 预填同版本异文应使本批接收记录和凭据同时撤销。 |
 
 第 1 步输出供 2 使用；3、4 在 SQ-API 可用后和 2 并行。5、6 可并行验证独立端口；7 依赖 6 和 SQ-TX，8 汇合 2、5、6。该映射只展开重点路径，全部 27 个包仍按原图开工和验收。若新宿主行为偏离，关闭受影响能力并退回旧适配器，禁止降级为多次数据库请求。

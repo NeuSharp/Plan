@@ -28,7 +28,7 @@ class Product(unittest.TestCase):
             return key
 
         for scenario, packet in self.rows[1].items():
-            lane = "D" if scenario == "E09" else "N"
+            lane = "D" if scenario == "E09" else "M" if scenario in {"E20", "E21", "E22"} else "N"
             build = dict(plan="1"*40, design="2"*40, product=("1" if lane == "D" else "3")*40,
                          input=artifact(scenario), toolchains=artifact("tools"))
             proofs = [dict(id=name, lane=lane, build=build, status="passed", evidence=artifact(scenario+name))
@@ -48,7 +48,7 @@ class Product(unittest.TestCase):
         return pr.validate(self.rows, self.root, "1"*40, "2"*40, "3"*40)
 
     def test_trace(self):
-        self.assertEqual(self.check()[:2], (31, 17))
+        self.assertEqual(self.check()[:2], (39, 22))
         self.assertEqual(self.records["PRD25"]["case"], "T11")
 
     def test_missing_supporting_scenario(self):

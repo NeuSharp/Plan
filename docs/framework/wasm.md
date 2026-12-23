@@ -1,10 +1,10 @@
 # WASM · 当前 NetWasm 的构建、实测和回退
 
-在 Plan 使用 `python3 eng/ci/schedule.py --module wasm` 查看调度。N 是唯一 Worker 编译目标，C 只验证同一 N 原件的远端行为。W1–W8 为测试编号。独立实验只覆盖 W1 的一组输入和 W8 的本地构建控制。
+在 Plan 使用 `python3 eng/ci/schedule.py --module wasm` 查看调度。N 是唯一 Worker 编译目标，C 只验证同一 N 原件的远端行为。W1–W9 为测试编号。独立实验只覆盖 W1 的一组输入和 W8 的本地构建控制。
 
 ## M1 · 定义探针输入
 
-`tests/wasm/fixtures/` 保存 W1–W8 的输入、能力键、期望和拒绝理由。`tests/wasm/consumers/` 在 SDK 11.0.101、SharpFlare.Sdk 与 SharpFlare 0.2.1、NetWasm 0.17.1 的 net10.0-netwasm 运行。每个构建使用独立输出和状态。未来更换编译器只替换宿主实现、版本与资产清单，复用用户声明和验收输入。既有 SQLite 档案中的旧 SDK、锁和其他目标只作历史资料，重跑 SQ-BUILD、SQ-BRIDGE、SQ-WORKER 和 U01–U10 时以本页唯一工具链和锁为准。旧结果不能替代新运行。
+`tests/wasm/fixtures/` 保存 W1–W9 的输入、能力键、期望和拒绝理由。`tests/wasm/consumers/` 在 SDK 11.0.101、SharpFlare.Sdk 与 SharpFlare 0.2.1、NetWasm 0.17.1 的 net10.0-netwasm 运行。每个构建使用独立输出和状态。未来更换编译器只替换宿主实现、版本与资产清单，复用用户声明和验收输入。既有 SQLite 档案中的旧 SDK、锁和其他目标只作历史资料，重跑 SQ-BUILD、SQ-BRIDGE、SQ-WORKER 和 U01–U10 时以本页唯一工具链和锁为准。旧结果不能替代新运行。
 
 * W1 先按 Design 的四项样例验证 `9007199254740993|True|9|2`。补测父 A 取消、父 B 取消、枚举器取消、取消与达到 deadline 同时发生、重复释放。每项恰好一次终止与释放，同时发生时取消优先于 deadline。另测 UTF-8 四字节跨片、UTC 毫秒、泛型值类型、静态 JSON 类型元数据、checked 整数溢出和 nullable。正常路径与异常都对照普通托管消费者。
 * W2 在消费者分别只引入 Core、Core 加单个模块、加入选定适配器。移除一份运行支持文件、引入桌面假实现、丢失导出、保留旧适配文件和泄漏分析器，必须分别阻断，禁止自动换包。
@@ -40,6 +40,13 @@
 * W6 / F26 的四个副本按 M4 逐一验证。恢复后从新目录重建 N 并跑齐相同向量。没有 C 只保留已验证的本地状态。
 * 连接 [U01–U10](../sqlite/acceptance/local.md#host-upgrade-evidence) 的编译、绑定、事务、实际消费证据，缺失任一项时阻止对应 SQLite 后端升级，不阻碍独立的无数据库模块。
 
+### W9 · 单能力与双能力发布
+
+1. M1 在 `tests/wasm/assets/CapabilityClosureTests.cs` 冻结四个独立根。R2 只运行 W7。D1 和 SQLite DO 只走旧 SQL 端口。第四个根在 W7 上追加 SQL 写。各自对选中项目取直接与传递清单，固定生成绑定及宿主导入的名称、参数宽度与返回类型。
+2. M2 从空目录按 W8 还原。仅 R2 的 Kx 清单不得含 Sqlite 家族、Cloudflare.Abstractions、Cloudflare.SharpFlare 或管理面。单一 SQL 入口也不能偷偷引入 Cloudflare.Runtime。分别取 project.assets.json 的目标、构建清单、最终程序集与 shim 对照各自预期。框架和外部资产各列一份，不能只查 DLL 名称。
+3. M3 N 在同一 workerd 配置反复切换绑定并重放 W3、W5。双能力入口读取回执一次，按 S3 写入，重开后读回。旧上下文对两路各自拒绝且零 I/O。把 Cloudflare.Management、Data.Migrations、AI.Mcp 各加一次，仍在部署前失败。只删除一个必须的导入也须失败。
+4. M4 F26 保留四份独立资产差异和同候选 C 证据，给某一根换 shim 仅撤销该根和包含它的组合结论。W8 的真实锁验证不得以资产空壳测试代替。
+
 ## M4 · 发布证据和撤回
 
 归档 `artifacts/framework/<sha>/wasm/M4/<lane>/`。每个键分别存储完整输入摘要、失败日志摘录、警告、API 差异、调用/清理计数、包清单和性能报告。手写及框架两端同负载采集原始 wasm、JS、整体压缩体积、冷启动、p50/p95/p99、吞吐、CPU 与等待时间、线性内存峰值、GC 及跨桥复制字节。缺失观测记 unavailable。先验正确性通过再比较性能，预算按共同门禁。只有相同公开发行包通过 W1–W6、W8、真实绑定、许可和预算后才能独立提升该能力。启用订单入口时另须 W7。模拟缺失资产时必须恢复上一完整清单，在新实例重放只读校验，禁止自动重发未知写入。
@@ -73,6 +80,7 @@
 | 6 | [CfDurableObjectStub.FetchAsync](https://github.com/sebastienros/SharpFlare/blob/88b9809fc8d9d5eebc8f53dede2d2a9756c38941/src/SharpFlare/Bindings/CfDurableObject.cs#L243-L264) | [testDurableObjectWorker](https://github.com/sebastienros/SharpFlare/blob/88b9809fc8d9d5eebc8f53dede2d2a9756c38941/tests/run-integration-tests.mjs#L290) | 比对真实入口，增加代号校验、强制重建和中断读取。 | W5 旧句柄零访问，背压时未结算读至多 1，重建后仅读已提交状态。 |
 | 7 | [ExtractWasmExportNames](https://github.com/sebastienros/SharpFlare/blob/88b9809fc8d9d5eebc8f53dede2d2a9756c38941/src/SharpFlare.Sdk/Tasks/GenerateSharpFlareWorkerTask.cs#L414) | [CollectSharpFlareWasmExportsTask_ExtractsOnlyDefinedSharpFlareFunctions](https://github.com/sebastienros/SharpFlare/blob/88b9809fc8d9d5eebc8f53dede2d2a9756c38941/tests/SharpFlare.Tests/GenerateSharpFlareWorkerTaskTests.cs#L327) | `tests/wasm/assets/` 除导出名外核对 import、函数签名和 JS 文件集，按能力键独立判定。 | W6 / F26 缺导入、错参数、错结果和残留旧脚本均阻断，测试写入 0 次。 |
 | 8 | [GenerateSharpFlareWorkerTask.Execute](https://github.com/sebastienros/SharpFlare/blob/88b9809fc8d9d5eebc8f53dede2d2a9756c38941/src/SharpFlare.Sdk/Tasks/GenerateSharpFlareWorkerTask.cs#L41-L75) 和[输出清单](https://github.com/sebastienros/SharpFlare/blob/88b9809fc8d9d5eebc8f53dede2d2a9756c38941/src/SharpFlare.Sdk/Tasks/GenerateSharpFlareWorkerTask.cs#L120-L147) | [Execute_FetchOnly](https://github.com/sebastienros/SharpFlare/blob/88b9809fc8d9d5eebc8f53dede2d2a9756c38941/tests/SharpFlare.Tests/GenerateSharpFlareWorkerTaskTests.cs#L160-L180)、[Execute_MissingWasmFile](https://github.com/sebastienros/SharpFlare/blob/88b9809fc8d9d5eebc8f53dede2d2a9756c38941/tests/SharpFlare.Tests/GenerateSharpFlareWorkerTaskTests.cs#L218-L228) | 编译相同 Business 输入，发布检查实际清单和能力，拒绝用旧 shim 补缺 | W7 仅 fetch，缺模块时部署次数 0，A 查长度 3 且 B 缺失 |
+| 9 | [ExtractWasmExportNames](https://github.com/sebastienros/SharpFlare/blob/88b9809fc8d9d5eebc8f53dede2d2a9756c38941/src/SharpFlare.Sdk/Tasks/GenerateSharpFlareWorkerTask.cs#L414) | [CollectSharpFlareWasmExportsTask_ExtractsOnlyDefinedSharpFlareFunctions](https://github.com/sebastienros/SharpFlare/blob/88b9809fc8d9d5eebc8f53dede2d2a9756c38941/tests/SharpFlare.Tests/GenerateSharpFlareWorkerTaskTests.cs#L327) | 按入口核验最终导入与生成绑定，分离 SQL 和普通 Worker 的能力清单 | W9 |
 
 第 1 步固定输入后，2、3、4、5 可并行。第 6 步逐列等待 2–5 相应正例，第 7 步封存每列的通过或拒绝记录。失败列回退至最后已通过的完整工具清单，已停止支持的列保留阻塞状态，不跨列重发写入。
 

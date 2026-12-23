@@ -5,7 +5,7 @@
 ## M1 合同与负例
 
 * `src/Kx.Http/{Contracts,HttpEndpointAttribute,HttpRouter}.cs`、`tests/Kx.Http.Tests/` 锁定无 ASP.NET Core 的公开签名。先用手写路由和捕获输出双桩，记录 Status、Headers、Write、Abort、Finish、Dispose 和调用顺序。路由矩阵保存为 `Cases/routes.json`。
-* `src/Kx.Generators/Features/Http/` 与 `tests/Kx.Generators.Tests/Features/Http/` 负责增量图和生成快照。输入 GET /a/{id} 与 GET /a/{name} 得 KXHTTP001，/a/{x}/{x} 或非法 method 得 KXHTTP002，实例方法或缺上下文得 KXHTTP003。校验诊断位置、零可用冲突路由、手写等价异常。改变一份非端点文件，生成文本及相应追踪节点结果不变。生成器缺席时手写路由仍能跑。
+* `src/Kx.Generators/Features/Http/` 与 `tests/Kx.Generators.Tests/Features/Http/` 负责增量图和生成快照。输入 GET /a/{id} 与 GET /a/{name} 得 KXHTTP001，/a/{x}/{x} 或非法 method 得 KXHTTP002，未标记控制器的实例方法或原始静态 handler 缺上下文得 KXHTTP003。校验诊断位置、零可用冲突路由、手写等价异常。改变一份非端点文件，生成文本及相应追踪节点结果不变。生成器缺席时手写路由仍能跑。
 * 明确两条可独立开发的路径，M2 的路由、响应无需等待 Streaming，M3 的 SSE 与宿主适配分别消费已冻结契约，不改变 Http 依赖图。
 
 ## M2 主实现
@@ -79,6 +79,13 @@ print(wire.hex())
 **2026-12-24 上游实验。** 使用末表最后一行固定提交的原始文件，GraalVM JDK 25.0.5.1、Spring Framework 7.1.1 的 core、beans、web、messaging，JUnit Console 6.0.3、Mockito 5.23.0 和 AssertJ 3.27.7。以 `javac -parameters` 编译并将输出目录置于依赖之前，加载 mockito-core javaagent 后直接选择对应测试类。文件为 HttpRange.java 与 HttpRangeTests.java，原始测试 25/25 通过。对照包含旧 If-Range 先于非法范围的分支。Spring 另支持日期与多段，Kx 选择忽略这些条件下的分段读取。无跳过或失败。此实验未加载产品程序集。
 
 **编译反例。** 在仅登记本模块生成特性的独立夹具里，给合法记录增加一个类型为 `sealed class FormFailure : Exception` 的成员，再替换为 KxException 的外部派生类。两次分别断言 KXHTTP005，定位该成员或其所属参数。还原原合同后诊断消失。测试附加引用不进入主包。
+
+### H-Isolation · 普通端点、下载、SSE 与 Worker 四种消费
+
+1. M1 在 `tests/Kx.Http.Tests/IsolationTests.cs` 以单包注册 GET /orders/{id} 和手写准入。允许 id=7，拒绝 8，分别断言一次处理与零次处理。按上游 getHandlerBestMatch 核对字面路由优先级。额外用只读内存提供同版本文件，Range=bytes=1-2 得 206 与两个字节，源释放一次。全程无 Providers、Streaming、Security、ASP.NET 和 Cloudflare 引用。
+2. M2 在 `Features/Http/` 增量夹具只放普通控制器与无标记 DTO。把单值改为 BCL 的 IAsyncEnumerable，在缺 Http.Sse 时只报 KXGEN002。再装 Http.Sse，Routes 恢复，触发 H-Bytes 与 H-Commit。把流声明为非 GET 单独验 KXHTTP005。恢复普通方法后移除 SSE 包，原始路由与 schema 快照相同。
+3. M3 分开组装 Cloudflare.Http 和 Http.Sse。仅 Worker 桥时验证普通响应与取消，不要求原生 SSE 资格。仅 SSE 时只用进程内捕获输出。两者同时装入后复跑首帧阻塞实验，观察一次格式化、一次 Start、一次终止、零重复前缀。转发授权由测试入口显式提供。
+4. M4 对 F12 比较还原与加载。SDK 11.0.101 的本地空壳包实测 Http 还原 Core、Http，另装 Http.Sse 增两项，单独改装 Cloudflare.Http 增 Cloudflare.Http 与 Cloudflare.Runtime，双选共六项。依次强引未装的 Streaming、SignalR、Http.Sse、Rpc 均编译失败。真实包仍须在无开发依赖的消费项目复验，故意增加隐式包或多余导出时阻止发布。
 
 ## 上游行为与实施映射
 

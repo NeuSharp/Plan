@@ -25,3 +25,9 @@ Use [dispatch.py](dispatch.py) with the [verified ledger](../../docs/sqlite/READ
 The [workflow](../../.github/workflows/ci.yml) checks out the actual event head. PRs use the merge base. Pushes use the complete before/after range, including an empty tree on branch creation. NUL-separated Git paths with rename detection disabled preserve deleted and added names. Missing endpoints and shallow merge bases use bounded fetches. A final job always evaluates [verification.py](verification.py). Only one successful documents result passes. `CI / Verification` identifies PRs and `Branch verification` identifies pushes. The workflow publishes checks. No repository ruleset change is implied.
 
 The workflow, dispatcher, verification and parts of the registry and self-tests adapt the MIT-licensed [Korda-Plan CI](https://github.com/IzuLoom/Korda-Plan/tree/f46dc25615da8278c73e3d9b2cf6c126688272d8/eng/ci) and [Korda-Design CI](https://github.com/IzuLoom/Korda-Design/tree/07c7798234b10a14c1d8bace16970843af16d057/eng/ci). See the [original license](LICENSE).
+
+## 单项目检查
+
+`python3 eng/ci/framework.py --package Rpc.Http` 输出手工选择的框架项目及传递依赖。多个项目用空格分隔。`python3 eng/ci/framework.py --impact rpc` 检查工作单元、相关消费者和联合验收。前者只查询引用表，后者运行文档校验。改变项目归属、角色、增加同层引用或删去直接边都须独立审核 [允许的直接引用](boundaries.py)。
+
+`python3 eng/ci/schedule.py --package Data.Sharding` 列出最小前置。`python3 eng/ci/schedule.py --invalidate PK.Data.Sharding` 列出应重验的项目及其后继。`python3 eng/ci/schedule.py --scenario E20 --target M` 返回宿主外验证及其 AOT 证明。CI 不以 NuGet 标记包探针或合成记录签收真实产品。

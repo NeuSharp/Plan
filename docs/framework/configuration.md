@@ -70,6 +70,13 @@ CFG08 另从活动版本 7 同时准备 8 与 9，在控制面临界区外挂起
 
 **2026-12-24 本地对照。** 在隔离的 net11.0 控制台项目使用 SDK 11.0.101，清空 NuGet 源，以 `dotnet build -p:UseAppHost=true -c Release` 构建，直接运行宿主三次，逐字节比较输出一致。直接按优先级选三层的最后一项，用 Int32 对 5、哨兵字符串依次转换，再删除覆盖项。预期 Environment 成功、Environment format、Profile 成功。该实验只检验手写对照的区分能力，产品实现和 NetWasm 仍按本页验收。
 
+### CFG12 · 配置与宿主解耦
+
+1. M1 `tests/consumers/Configuration/Fixed/` 仅直接引用 Configuration，静态源给 app.limit 默认 2、Profile 5、KX__APP__LIMIT 7。用手写 binder 和 check，断言 7。引用 WorkerSources 的负夹具编译失败。
+2. M2 在独立 Generated 工程显式启用生成器，调换输入顺序仍为 7。让 check 返回 false，旧租约不变，模拟秘密源的调用次数始终为零。
+3. M3 `Worker/` 单独加 Cloudflare.Configuration，变量按白名单读取，验证同样的快照。两次调用换绑定，第二次不得读取旧环境。移除变量后按层得到 5，属于绑定故障时不回落。
+4. M4 比对 Fixed、Generated、Worker 的依赖和公开 API。前两者无宿主，三者都不需要 Validation、Cache 或 Security。另建联合消费项目用真实校验器复跑 CFG08 和 F03。
+
 ## M4 独立消费与放行
 
 在 Plan 运行 `python3 eng/ci/schedule.py --module configuration` 查阅任务和依赖。以下均为将来的验收要求。以手写/生成的相同消费者运行普通 .NET、NativeAOT、当前 NetWasm，按目标报告。1/64/256 个字段对比绑定分配、Capture p95、生成增量时间和压缩体积。热读一万次宿主调用数为 0。最小消费包不得携带 CF、Validation、Roslyn。把 CFG01–11 实际值与错误码、诊断位置、版本时序、包依赖和宿主矩阵存入 `artifacts/framework/<sha>/configuration/M4/`。新配置键只允许带兼容默认值，删除、重命名、转换规则变化先升级配置版本，在独立部署中回放旧样本并阻止混用。
@@ -91,5 +98,6 @@ CFG08 另从活动版本 7 同时准备 8 与 9，在控制面临界区外挂起
 | 7 | [ValidationBindHandler.validateAndPush](https://github.com/spring-projects/spring-boot/blob/7d86639408f0a37eeb3fddb484b2dc393626a5c9/core/spring-boot/src/main/java/org/springframework/boot/context/properties/bind/validation/ValidationBindHandler.java#L125) | [ValidationBindHandlerTests.validationErrorsForCamelCaseFieldsShouldContainRejectedValue](https://github.com/spring-projects/spring-boot/blob/7d86639408f0a37eeb3fddb484b2dc393626a5c9/core/spring-boot/src/test/java/org/springframework/boot/context/properties/bind/validation/ValidationBindHandlerTests.java#L192) | `WorkerSecretSource.UseAsync` 与输入绑定分离。拒绝值不能进入错误，回调只在名称和实际绑定同时有效时执行。 | CFG05 合成秘密在错误、日志、证据均为 0 次。CFG06 取消后回调不重放。CFG08 同版仅首个成功，清单冲突读取 0 次。 |
 | 8 | [Profiles.getAccepted](https://github.com/spring-projects/spring-boot/blob/7d86639408f0a37eeb3fddb484b2dc393626a5c9/core/spring-boot/src/main/java/org/springframework/boot/context/config/Profiles.java#L191-L193) | [ProfilesTests.iteratorIteratesAllDefaultProfilesWhenNoActive](https://github.com/spring-projects/spring-boot/blob/7d86639408f0a37eeb3fddb484b2dc393626a5c9/core/spring-boot/src/test/java/org/springframework/boot/context/config/ProfilesTests.java#L258-L265) | ConfigProfiles.Select 按根选择一组覆盖，默认与显式组不叠加。 | CFG10 default、prod、环境覆盖分别得 2、3、5，未知组不启动。 |
 | 9 | [ConfigurationPropertySourcesPropertySource](https://github.com/spring-projects/spring-boot/blob/7d86639408f0a37eeb3fddb484b2dc393626a5c9/core/spring-boot/src/main/java/org/springframework/boot/context/properties/source/ConfigurationPropertySourcesPropertySource.java#L43) | [ConfigurationPropertySourcesPropertySourceTests](https://github.com/spring-projects/spring-boot/blob/7d86639408f0a37eeb3fddb484b2dc393626a5c9/core/spring-boot/src/test/java/org/springframework/boot/context/properties/source/ConfigurationPropertySourcesPropertySourceTests.java#L56) | 检查实际胜出层，仅显示声明中的路径，不公开用户值。 | CFG11 按环境、分组与基线依次撤去覆盖，再给环境传入坏值。 |
+| 10 | [SystemEnvironmentPropertyMapper.map](https://github.com/spring-projects/spring-boot/blob/7d86639408f0a37eeb3fddb484b2dc393626a5c9/core/spring-boot/src/main/java/org/springframework/boot/context/properties/source/SystemEnvironmentPropertyMapper.java#L52) | [SystemEnvironmentPropertyMapperTests.mapFromStringShouldReturnBestGuess](https://github.com/spring-projects/spring-boot/blob/7d86639408f0a37eeb3fddb484b2dc393626a5c9/core/spring-boot/src/test/java/org/springframework/boot/context/properties/source/SystemEnvironmentPropertyMapperTests.java#L28) | 外部命名映射由独立来源进入，主包只保留固定三层合并 | CFG12 |
 
 并行顺序按 1 固定输入后，以 2–3 实现合并、4–5 实现静态构造、7 建立环境替身，三路独立。6 在两条转换路径同值后合并，真实环境与 F03 按调度图放行。回退时保留当前已验证快照，重新发布旧内容必须使用更大的 Revision。秘密源失败时关闭依赖该秘密的操作，禁止用旧明文顶替。

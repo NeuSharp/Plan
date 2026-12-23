@@ -19,17 +19,23 @@ class Brief(unittest.TestCase):
         self.assertEqual(inputs["core"], [])
         self.assertEqual(inputs["testing"], ["core"])
         self.assertEqual(inputs["serialization"], ["generators"])
-        self.assertEqual(inputs["generators"], ["core"])
+        self.assertEqual(inputs["generators"], ["batch", "core", "scheduler"])
         self.assertEqual(inputs["harness"], ["ai", "core", "execution", "generators", "messaging",
                                              "reliability", "streaming"])
         self.assertNotIn("sqlite", inputs["execution"])
         self.assertEqual(inputs["ci"], [])
         self.assertEqual(inputs["wasm"], ["cloudflare", "sqlite", "streaming", "testing"])
-        self.assertEqual(inputs["boot"], ["core", "generators"])
-        self.assertEqual(inputs["data"], ["analyzers", "boot", "core", "reliability", "sqlite"])
-        self.assertEqual(inputs["repositories"], ["core", "data", "generators", "sqlite"])
+        self.assertEqual(inputs["boot"], ["core", "generators", "migrations"])
+        self.assertEqual(inputs["data"], ["analyzers", "boot", "cache", "core", "messaging", "migrations", "projection", "reliability",
+                                          "routing", "sharding", "sqlite"])
+        self.assertEqual(inputs["repositories"], ["core", "data", "generators", "projection", "sqlite"])
         self.assertTrue({"data", "repositories"} <= set(inputs["analyzers"]))
-        self.assertEqual(len(inputs), 31)
+        self.assertEqual(inputs["cloudflare"], ["boot", "providers", "sqlite"])
+        self.assertEqual(inputs["projection"], ["cache", "core", "data", "messaging", "reliability", "sqlite"])
+        self.assertEqual(inputs["sharding"], ["core", "data", "migrations", "projection", "routing"])
+        self.assertEqual(inputs["migrations"], ["boot", "sqlite"])
+        self.assertEqual(inputs["mcp"], ["ai", "core", "diagnostics", "harness"])
+        self.assertEqual(len(inputs), 39)
         for consumer, names in inputs.items():
             self.assertNotIn(consumer, names)
 
@@ -40,6 +46,7 @@ class Brief(unittest.TestCase):
                   "docs/sqlite/runtime/transactions.md": "## C# entry points\nTx\n## Batch contract and direct counts\nCount\n"}
         packet = b.public_contract("sqlite", "data", source.__getitem__)
         self.assertIn("projection_gate", packet)
+        self.assertIn("projection_gate", b.public_contract("sqlite", "projection", source.__getitem__))
         self.assertNotIn("Never", packet)
         self.assertNotIn("projection_gate", b.public_contract("sqlite", "reliability", source.__getitem__))
         source["docs/framework/sqlite.md"] = source["docs/framework/sqlite.md"].replace("UPSERT", "")
@@ -74,6 +81,8 @@ class Brief(unittest.TestCase):
         self.assertEqual(set(files), {"Plan.md", "Design.md", "dependencies/core.md"})
         self.assertNotIn(b"Never", files["dependencies/core.md"])
         self.assertIn(b"F25", files["Plan.md"])
+        self.assertIn(b"tests/framework/F25/CrashBarrierTests.cs", files["Plan.md"])
+        self.assertIn(b"PK.Testing", files["Plan.md"])
         self.assertNotIn(b"F24", files["Plan.md"])
         self.assertIn(b"dotnet kx test-slice ai", files["Plan.md"])
         self.assertNotIn(b"RP04", files["Plan.md"])
@@ -82,7 +91,7 @@ class Brief(unittest.TestCase):
 
     def test_frozen_dispatch_oracle(self):
         self.assertEqual(self.finish["SQ-ORACLE"], {"sqlite.M1", "SQ-CI", "SQ-SURFACE"})
-        expected = "40003af8956a022ea8ca8391e3e79c9c3074a57108e7372dea382edec6d69358"
+        expected = "84a44fe9a1ac79abe10b35ba09b927080108be809446ca890a0d86accc331583"
         sheet = b.ci_oracle(self.start, self.finish)
         self.assertEqual(sha256(sheet.encode()).hexdigest(), expected)
         packages, refs, gates = self.data
