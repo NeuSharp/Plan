@@ -60,10 +60,20 @@ class Examples(unittest.TestCase):
             with self.subTest(name=name, before=before), self.assertRaises(ValueError):
                 validate(prefix + "```jsonl" + examples.replace(before, after, 1))
 
+    def test_raw_utf8_offsets_are_not_character_indexes(self):
+        text = (fw.ROOT / "serialization.md").read_text()
+        samples.offsets(text)
+        for before, after in [("/Tags/1\t37", "/Tags/1\t35"), ("duplicate\t/Id", "missing\t/Id"),
+                              ("missing\t/Tags", "missing\t/-"), (r'"I\u0064"', r'"I\u0065"')]:
+            self.assertIn(before, text)
+            with self.subTest(before=before), self.assertRaises(ValueError):
+                samples.offsets(text.replace(before, after))
+
     def test_frames_and_dto_must_match(self):
         samples.dto(fw.ROOT)
         read = Path.read_text
-        for old, new in [("000000003b", "000000003c"), ("0000ee48", "0000ee49"),
+        for old, new in [("65481", "65480"), ("59933", "59932"),
+                         ("000000003b", "000000003c"), ("0000ee48", "0000ee49"),
                          ("7b22416d", "7b22416e"), ('"Id":"9007199254740993"', '"Id":"9007199254740992"')]:
             def damage(path):
                 return read(path).replace(old, new)

@@ -33,6 +33,8 @@
 4. CF8 在 `tests/Kx.Cloudflare.Runtime.SharpFlare.Tests/BridgeStatsTests.cs` 注入 2 项各 3 字节的 sendBatch，桥各自复制一次，首次回应丢失再晚到成功回调。预期 Dispatches=1、Completions=1、Unknown=1、BytesOut=6、BytesIn=0、Copies=2，关闭后 LiveHandles=0。再测调用前取消、能力缺失，均零增量。将计数夹具设为 long.MaxValue−1 后加 6 必须饱和并置 Overflow。对照独立账单记录，在没有供应方计量时不得因 1 次提交或 2 项消息自动记费。
 5. CF9 按入口分别建立两个 RuntimeBindings，同一流分片长度为 0、3、1，目标缓冲长度为 2。预期返回长度 2、1、1、0，不能在处理中途把空块当 EOF。关闭首个实例后其旧包装拒绝，第二实例仍可使用。注入缺失 BodyBytes、重复消息 ID 和清单冲突时不允许任何 Ack。相同的工作流二进制 [0,255] 只接受 v=1、base64=AP8=，未知版本和非法填充不推进。
 
+CF6 / E06 在 `tests/Kx.Cloudflare.Runtime.SharpFlare.Tests/R2UploadTests.cs` 预置已有键，分别用不匹配的 ifMatch 和仅创建条件。上传 65537 字节，在首片 65536 字节的 WriteAsync 内受控触发 writer 关闭和同一次宿主 put 返回条件失败。交换两个通知次序，各应抛 `CfPortException("cloudflare.precondition_failed", Submission.NotSubmitted)`，宿主 put=1，Complete=0。调用方 Abort 和 Dispose 各一次后底层 writer 只关闭一次，LiveHandles=0。仅保留 writer 错误并丢失 put 结论，必须得到 cloudflare.transport 与 SubmittedUnknown。另把拒绝推迟到 CompleteAsync，结果应为 null。替身验证时序，真实宿主若无法触发提前拒绝则该路径单列未验证。
+
 ### CF10–CF15 管理端独立验收
 
 M1 先冻结 ResourceAdmin、WorkerAnalytics 的 DTO 与两类 transport，在 `tests/Kx.Cloudflare.Management.Tests/Fixtures/` 按 CF 编号分别存放原始请求、响应及预期。M2 复用 CF5 的 UTF-8、状态和限流规则，按以下文件并行实现。M3 合并只读消费者，分别用缺权限、拒绝、空数据、格式漂移和正常响应验收。每项先用离线夹具，远端仅在有授权的专用账号单独验证。
@@ -45,6 +47,12 @@ M1 先冻结 ResourceAdmin、WorkerAnalytics 的 DTO 与两类 transport，在 `
 6. CF15 `ResourceAdmin.Usage.cs`。授权夹具请求 2025-05-01 到 2025-05-31，额外一天零 I/O。相同单位分别传入 0、缺失、0.125 和 9007199254740993，预期保留精确数字文本或 null。Correction 不覆盖旧项。未启用 Alpha 的配置在派发前拒绝，远端 403 单独记为受限。不得发起 POST 成本查询或拼造账单。
 
 CF10–CF15 使用不同的凭据句柄，混入 Worker env、执行未注册的 Hyperdrive 或专业处理、将 AI Search 请求误送 Vectorize、经管理 HTTP 代理工作流时要求零派发。每个向量记录路径模板、操作、授权范围、页数和拒绝码，日志不得包含真实路径参数、脚本名、账户用量与凭据。任一资源资格失效只关闭对应操作。
+
+### 组合入口故障复测
+
+1. CF1/2/3/9 在 `tests/Kx.Cloudflare.Runtime.SharpFlare.Tests/CapabilityTests.cs` 输入同槽同版本但不同签名的两项，必须在注册前失败。仅为槽 K 开放 kv.get，读取成功，PUT 报 cloudflare.unsupported 且 Observation=NotSubmitted。换未授权别名报 cloudflare.denied。只给 queue.send 时调用 send_batch，单发和批发计数均为 0。移除 retry 后禁止注册消费入口，平台留存原消息。只给 r2.put 不给 create_only 时不触发条件创建。仅授权 management 平面的 r2.buckets.list 不产生任一 R2 运行时能力。每次检查 CF8 计数未增加。
+2. CF10/12 在 `ResourceAdmin.ScanTests.cs` 对 AllDnsAsync 和 AllAccessAsync 分别返回两页。首 50 条 ID 为 d01..d50，末页为 d51，page 为 1、2，per_page=50，total_count=51、total_pages=2，预期按顺序交付 51 条且仅两次 GET。第二页 total_pages 改 1 或删 d51 且仍声明 count=1，分别得到 cloudflare.malformed。仅改 d51 为 d50 得 cloudflare.cursor。去掉两页 total_pages，改为首 49 条、末 2 条，仍读满 51。两次并发扫描不得共用已见 ID 表。累积解压 8 MiB 加 1 字节时拒绝全表，禁止交付前缀。
+3. CF14 使用可控时钟的离线数据验证二分，首次正好 100 行是触顶信号，不加入结果。改为每次都返回 100 行且窗口足够长，最多 63 次调用，达到限制即 cloudflare.cursor。真实授权查询使用实际保留期内的一小时，账号和脚本来自测试部署，不能用离线的 1970 年窗口证明服务支持。缺适用数据时空响应只验证协议，非空样本与分页能力保留未验证。
 
 ## M4 · 独立消费与证据
 

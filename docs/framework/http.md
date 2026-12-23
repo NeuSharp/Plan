@@ -51,6 +51,12 @@ print(wire.hex())
 | 去掉末尾 24 字节，或只去掉尾帧最后的 LF | 第 1 项已提交，随后报 http.sse，禁止当作成功完成 |
 | 首项的 sequence 改成数值 1，尾帧 data 改为 null，分别执行 | 前者零项，后者一项，均异常结束。传输层不自动重连 |
 
+### H-Boundary · 同一请求的所有者
+
+* M2 在 RouteTableTests 登记 POST /p/x、GET /p/{id}。GET /p/x 得 405、Allow=OPTIONS, POST，参数 handler 零次。HEAD 回退 GET SSE，准入一次，200、Write=0、源 Get=0、Finish=1。拒绝的跨站预检没有 Access-Control-Allow-Origin。
+* M2 在 EndpointCases 分别令 32 项中第 17 项预检拒绝与执行前撤权。前者 403、服务调用 0 次。后者 200、索引 16 为 403 security.forbidden、索引 17 成功，调用 31 次。32 条长度 2048 的错误路径令 problem 超限，只保留装得下的最长完整前缀，严格 UTF-8，大小 ≤16384。普通异常不带 errors。
+* M3 在 ResponseStateTests 让首帧写成功后撤权，第二帧与 kx.end 都不得下发。Finish 抛错另跑，Finish、Abort、Body.Dispose 各一次。未提交时只耗尽业务预算，有效独立写预算得到一次 503，断线同时发生则零响应、一次 Abort。
+
 ## 上游行为与实施映射
 
 唯一主参照为 Spring Framework 的 WebFlux，锁定提交 `6774ccd8e29d35898ef2fa47073e86ade0fc0501` 的 [请求映射源码](https://github.com/spring-projects/spring-framework/blob/6774ccd8e29d35898ef2fa47073e86ade0fc0501/spring-webflux/src/main/java/org/springframework/web/reactive/result/method/RequestMappingInfoHandlerMapping.java) 与 [请求映射测试](https://github.com/spring-projects/spring-framework/blob/6774ccd8e29d35898ef2fa47073e86ade0fc0501/spring-webflux/src/test/java/org/springframework/web/reactive/result/method/RequestMappingInfoHandlerMappingTests.java)。沿用分层匹配与单事件写出，将反射调用与 Reactor 调度改为静态路由和显式 await。缓存写条件、Webhooks、批次、Worker 和流式终态作为 Kx 附加场景逐项验证。

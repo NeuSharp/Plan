@@ -1,6 +1,6 @@
 # NeuSharp Plan · Kx
 
-[模块实施与联合验收](docs/framework/README.md) · [调度器](eng/ci/schedule.py) · [Design 版本锁](docs/framework/design.lock.json) · [当前阶段](CURRENT-PHASE.md)
+[模块实施与联合验收](docs/framework/README.md) · [调度器](eng/ci/schedule.py) · [各参与方的测试清单](docs/framework/acceptance.tsv) · [Design 版本锁](docs/framework/design.lock.json) · [当前阶段](CURRENT-PHASE.md)
 
 本仓给出 C# WASM AOT 企业框架的模块实施顺序、文件归属、失败样本与验收条件。每个模块都有单独的合同、实现、集成和发布检查点。Core 可独立交付，上层可以先写自己的契约和反例。共享协议的更改同时追踪提供者和消费者。
 
@@ -12,6 +12,8 @@
 python3 eng/ci/run.py --all
 python3 eng/ci/schedule.py --module core --ready
 python3 eng/ci/schedule.py --module execution --waves
+python3 eng/ci/schedule.py --gate F24
+python3 eng/ci/schedule.py --invalidate execution.M3
 python3 eng/ci/framework.py --impact serialization
 python3 eng/ci/run.py --event pull_request --base origin/main --head HEAD --list --json
 ```

@@ -14,7 +14,7 @@ F06 的跨模块样本由本模块在 M3 定义，先用受控替身跑通。实
 
 - `src/Kx.Cache/{MemoryCache,EntryIndex,PendingLoad}.cs` 先实现字节所有权及 LRU，再实现加载登记、加入、替换和 finally 清理。CA03 同一上下文 20 个同键并发读取，仅运行一个 load，结果对象各自独立。两次同租户不同上下文的读取同时遇到未完成加载，各用自己的 load，只有登记者回填。分别令 load 抛错、取消、过期，所有等待者见对应失败，字典与活跃计数归零。第 33 个并行 load、同一上下文不同 TTL 加入在途加载或超过 32 个附加等待者均报 busy。
 - 由 `src/Kx.Generators/Features/Cache/` 发射 CacheId 函数，在 `tests/Kx.Generators.Tests/Features/Cache/` 用 [null,"é",false,12] 得到 `-1:2:é1:02:12` 的独立对照，将手工与生成键交叉读写。空清单和不可读属性分别验证 KXCACHE001、002。只调换源码属性次序不改变生成物。
-- CA04 固定先后顺序为启动 L1、Remove、启动 L2、完成 L1、加入 L2、完成 L2。断言 L1 不得覆盖或清除 L2，随后只读到 L2。替换 Remove 为显式 Put 后重复，L1 不能覆盖显式值。容量 2 时写 a,b，读 a，写 c，b 被淘汰。字节上限单独触发淘汰，单项过大不得驱逐旧数据。修改第一次命中的 DTO 后再读，数据仍为原值。
+- CA04 固定先后顺序为启动 L1、Remove、启动 L2、完成 L1、加入 L2、完成 L2。断言 L1 不得覆盖或清除 L2，随后只读到 L2。第二条时序为启动 L1、显式 Put(P)、GetOrLoad、完成 L1、再次读取。两次都得 P，新的加载次数 0，L1 仅交付其原等待者。容量 2 时写 a,b，读 a，写 c，b 被淘汰。字节上限单独触发淘汰，单项过大不得驱逐旧数据。修改第一次命中的 DTO 后再读，数据仍为原值。
 - CA05 组合应用中先填充受保护键，权限或验证失败时缓存读数 0，授权通过命中时目标调用数 0，未命中时目标调用一次并在成功后回填。业务提交失败不得驱逐，已提交后驱逐失败不得重放写入。故障只记载静态类别，不泄露键值。
 
 ### CA08 线格式金样与变异
@@ -42,9 +42,15 @@ empty1      4b58433100000000000003e800000000000007d0
 | CA07 provider 读取中断、Put 后确认丢失、取消先发生 | 确认失败时 cache.unknown，零自动重写；读取 provider 失败只允许一次经授权的无副作用回源。预取消时宿主调用数 0；正常读写删各一次 |
 | F06 对同一 Id 在租户 A 挂起加载后失效并重发，租户 B 的 provider 局部故障 | 旧 A 无权发布，B 只得 B 数据或明确失败。切换配置版本使新 Schema 的缓存为空，身份复验先于任何命中。两端分别记录声明一致性 |
 
+### CA09 并发与取消的精确结算
+
+1. M2 在 `FlightsTests.cs` 让同一上下文的 1 个登记者与 32 个附加等待者同时读取，下一位立即 busy。屏障释放前 load=1、Decode=0，释放后 Encode=1、Decode=33，返回 33 个独立 DTO。令加载者试读失败，所有已加入者得 corrupt，缓存仍为空，后续可重新加载。同键另一个请求绕过登记，先完成 B 后完成 A，仅 A 入缓存，B 的 DTO 修改不影响 A。令 32 个登记分别 Remove 但不结束加载，第 33 个仍 busy，结束一项后才准入。
+2. 在 `LocalTests.cs` 暂停过期项的按引用删除，显式写入 P 后恢复，P 不被删除且重新查找命中 P。另在加载期间 Put 一个超过预算的值，Put 得 limit，旧加载仍能发布。命中键携带 TTL=0 调 GetOrLoad，得 ttl，Decode 和 load 均 0。把 Schema 从 1 切到 2，版本 1 的挂起加载在切换后完成，只填版本 1；按对象版本 8 回滚读旧 Schema 时不能命中对象版本 7。
+3. M3 在 `tests/Kx.Cloudflare.Cache.Tests/SettlementTests.cs` 注入 transport+NotSubmitted、denied+NotSubmitted、SubmittedUnknown 和正常完成后父取消。写删分别得可重试 provider、不可重试 provider、unknown、成功，提交均只尝试一次。读遇前两类的授权回源次数为 1、0，回源后无自动 Put。读过程中父取消只传播原取消。每次归还环境前在途数 0，已发出写入未结算时不得提前归还。与本地测试分档记录，不把桩结果记作真实绑定测量。
+
 ## M4 发布验收
 
-在 Plan 运行 `python3 eng/ci/schedule.py --module cache` 查阅依赖。将来以独立消费者比较直接读取、冷 miss、命中、同请求重叠、跨请求重叠与容量饱和，分别用 32 B、4 KiB、60 KiB 的值。普通 .NET、NativeAOT、NetWasm、.NET 12 WASI 记录每项错误码、帧字节、等待者释放、实际宿主次数、p95、峰值和压缩体积。主包消费不得携带 KV、SharpFlare 或编译器。CA01–08 的时序、计数、包闭包与平台资格放 `artifacts/framework/<sha>/cache/M4/`。F06 的双租户状态与复验计数在联合用例单独归档。迁移只切新 Schema，旧读者独立过期，回滚恢复旧命名空间并重新核验权限和版本。
+在 Plan 运行 `python3 eng/ci/schedule.py --module cache` 查阅依赖。将来以独立消费者比较直接读取、冷 miss、命中、同请求重叠、跨请求重叠与容量饱和，分别用 32 B、4 KiB、60 KiB 的值。普通 .NET、NativeAOT、NetWasm、.NET 12 WASI 记录每项错误码、帧字节、等待者释放、实际宿主次数、p95、峰值和压缩体积。主包消费不得携带 KV、SharpFlare 或编译器。CA01–09 的时序、计数、包闭包与平台资格放 `artifacts/framework/<sha>/cache/M4/`。F06 的双租户状态与复验计数在联合用例单独归档。迁移只切新 Schema，旧读者独立过期，回滚恢复旧命名空间并重新核验权限和版本。
 
 ## 上游行为与实施映射
 
@@ -61,6 +67,6 @@ empty1      4b58433100000000000003e800000000000007d0
 | 7 | [DefaultHybridCache.MutableCacheItem.TryGetValue](https://github.com/dotnet/extensions/blob/ec513f282588f3913b27da41b51bca01c333b3a7/src/Libraries/Microsoft.Extensions.Caching.Hybrid/Internal/DefaultHybridCache.MutableCacheItem.cs#L39) | [StampedeTests.MutableTypesNeverShareFinalTask](https://github.com/dotnet/extensions/blob/ec513f282588f3913b27da41b51bca01c333b3a7/test/Libraries/Microsoft.Extensions.Caching.Hybrid.Tests/StampedeTests.cs#L456) | `MemoryCache.GetOrLoadAsync` 共享私有字节，每个读者独立解码，禁止将同一可变结果交付多个请求。 | CA04 修改第一次命中的对象后，第二个读者仍得到原始值。 |
 | 8 | [DefaultHybridCache.GetOrCreateStampedeState](https://github.com/dotnet/extensions/blob/ec513f282588f3913b27da41b51bca01c333b3a7/src/Libraries/Microsoft.Extensions.Caching.Hybrid/Internal/DefaultHybridCache.Stampede.cs#L17) | [StampedeTests.CompletedOldOperationDoesNotRemoveReplacement](https://github.com/dotnet/extensions/blob/ec513f282588f3913b27da41b51bca01c333b3a7/test/Libraries/Microsoft.Extensions.Caching.Hybrid.Tests/StampedeTests.cs#L82) | `PendingLoad.cs` 为每次加载分配独立登记，`MemoryCache.RemoveAsync` 与显式 Put 撤销旧登记，完成时按引用复核归属。 | CA04 旧 L1 完成后 L2 仍可加入，最后只能读到 L2。F06 不得跨租户回填。 |
 | 9 | [DefaultHybridCache.RemoveAsync](https://github.com/dotnet/extensions/blob/ec513f282588f3913b27da41b51bca01c333b3a7/src/Libraries/Microsoft.Extensions.Caching.Hybrid/Internal/DefaultHybridCache.cs#L281) | [FunctionalTests.RemoveSingleKey](https://github.com/dotnet/extensions/blob/ec513f282588f3913b27da41b51bca01c333b3a7/test/Libraries/Microsoft.Extensions.Caching.Hybrid.Tests/FunctionalTests.cs#L23) | `MemoryCache.RemoveAsync` 只在已确认提交后由组合根驱逐。授权与验证优先于命中短路，驱逐失败不得重放写入。 | CA05 拒绝路径读取次数 0，写失败保留旧值，驱逐失败无业务重放。 |
-| 10 | [DefaultHybridCache.SetDirectL2Async](https://github.com/dotnet/extensions/blob/ec513f282588f3913b27da41b51bca01c333b3a7/src/Libraries/Microsoft.Extensions.Caching.Hybrid/Internal/DefaultHybridCache.L2.cs#L82) | [UnreliableL2Tests.WriteFailureInvisible](https://github.com/dotnet/extensions/blob/ec513f282588f3913b27da41b51bca01c333b3a7/test/Libraries/Microsoft.Extensions.Caching.Hybrid.Tests/UnreliableL2Tests.cs#L23) | `KvCache.PutAsync` 保留字节快照，显式区分未提交和发出后失联，禁止把远端写入失败隐藏为成功。 | CA07 发出后确认丢失为 cache.unknown，自动重写 0 次，预取消不发起 I/O。 |
+| 10 | [DefaultHybridCache.SetDirectL2Async](https://github.com/dotnet/extensions/blob/ec513f282588f3913b27da41b51bca01c333b3a7/src/Libraries/Microsoft.Extensions.Caching.Hybrid/Internal/DefaultHybridCache.L2.cs#L82) | [UnreliableL2Tests.WriteFailureInvisible](https://github.com/dotnet/extensions/blob/ec513f282588f3913b27da41b51bca01c333b3a7/test/Libraries/Microsoft.Extensions.Caching.Hybrid.Tests/UnreliableL2Tests.cs#L23) | `KvCache.PutAsync` 保留字节快照，显式区分未提交和发出后失联，禁止把远端写入失败隐藏为成功。 | CA07 发出后确认丢失为 cache.unknown，自动重写 0 次，预取消不发起 I/O。CA09 已确认提交后取消仍成功。 |
 
 并行顺序按 1 建立可控时序替身，2–5 依次冻结键与编码，6–8 使用替身并行开发本地索引、读者副本和登记撤销。9 等待本地状态机合并，10 只等待帧规范与 ICfKv。最后合跑 F06。回退时禁用新 Schema 的读写，先恢复旧编码器和键清单，过期或未验证的旧值直接绕过缓存读取权威数据，不跨版本猜测解码。

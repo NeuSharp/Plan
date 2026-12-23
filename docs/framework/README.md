@@ -10,6 +10,8 @@
 python3 eng/ci/schedule.py --module core
 python3 eng/ci/schedule.py --ready core.M1
 python3 eng/ci/schedule.py --waves
+python3 eng/ci/schedule.py --gate F24
+python3 eng/ci/schedule.py --invalidate execution.M3
 python3 eng/ci/schedule.py --design ../Design --module harness
 python3 eng/ci/framework.py --impact serialization
 ```
@@ -62,6 +64,23 @@ python3 eng/ci/framework.py --impact serialization
 * Core 仅凭自己的 M1→M2→M3→M4 独立推进。Security、Aop、Http 等在自身 M1 和 Core.M1 后即可并行主包工作。Serialization 无运行时前置，静态生成的验收需 generators.M2。生成驱动与分析器先交基础设施，领域实现者并行开发各自特性。F07 再用全套特性重放跨程序集、双桥和 DTO；F08 验证两个插件的诊断归属。
 * sqlite.M1 后可同时准备 SQ-BUILD、SQ-CI、SQ-SURFACE 和 SQ-ORACLE。最早只有 SQ-BUILD 可独立结案。SQ-PORTS 为 Cloudflare 的契约来源，SQ-BRIDGE 为真实适配前置。平台团队不能新建同名端口。Reliability 的原子适配需要 SQ-TX。RPC 双桥需要 Http.Sse 在 http.M3 就绪。SQL 详情以 [SQLite](sqlite.md) 和原 SQ 任务逐项合取，旧分支名仅用于追溯。
 * 核心、可选编解码、生成驱动、Testing 和宿主探针与 SQL 可以同时准备。若同一负责人暂时只能取一个已就绪任务，先处理阻断下游的合同修正，再取 SQ、Core、编译期工具、Testing、WASM，其他按本页表序。该优先级只用于分配空闲时间，不产生新依赖。
+
+## 从联合用例到可实施的测试
+
+[联合测试清单](acceptance.tsv) 给每个 F 指定一个测试入口、按参与方排列的测试编号、独立目标和一个必须能检出的错误。先用 `python3 eng/ci/schedule.py --gate F24` 领取单项。`path` 归 owner，`cases` 每组等号左侧对应同名模块文档，右侧的加号表示全部执行。F 编号指向该页具名的组合片段，不新增调度依赖。`stimulus` 和 `oracle` 是联合输入与判据，`negative_control` 指定只在测试夹具里制造的故障。先运行无故障原例，再证明夹具能令指定断言失败，最后撤销注入，换独立命名空间复跑。所有参与方出具同一关联 ID 下的记录。只给联合测试项目添加所需包，不能修改产品项目间的边。
+
+| 目标 | 固定执行范围 |
+| --- | --- |
+| M、A | net10.0 与 net11.0 两个托管消费者，以及 linux-x64 NativeAOT 发布后的独立程序。涉及数据库的基准先跑本地 SQLite |
+| R | 生成和分析驱动，两版编译器及真实安装。对比全新、增量、无插件和双插件输出 |
+| N、N+、W | 按 [WASM](wasm.md) 的三列分别发布并在对应宿主执行，N 和 N+ 使用隔离的 workerd。W 从公开资产开始，受阻时只报告失败点，不运行不匹配的替代 DLL |
+| B | 相同场景使用 .NET 和浏览器消费者，Hub 逐个验证官方 .NET、Blazor WebAssembly 及 JS 客户端。纯 HTTP 的 B 只验证 fetch 和浏览器端流 |
+| C | 真实 Cloudflare 的隔离资源，列出区域、部署摘要、调用限制、清理和已消费预算。未获分配不运行，保留 blocked |
+| D | 两仓纯文档校验，只有 F27。三个产品参与方只提供待损坏的 Markdown 副本，禁止将其 M 阶段作为开工条件 |
+
+选择某个目标时固定产品提交、候选版本、Design 锁、工具链、协议版本、宿主和能力集合，一份验收集合只记录这一组配置。跨目标对照使用同一输入摘要，分列判断。组合以表内目标和本次声明能力为准，不能将某个目标的 `--ready` 列表挪到另一目标使用。R、B 和 C 是编译、消费与部署的附加证明，不能单独替代运行列。不需要公共云的配置可以单独验收，但不得把结论扩展到云端。标称所有目标通过时每一列都必须有证据。候选 W 阻塞不影响独立的 N 结果。
+
+**撤销与复验**　运行 `python3 eng/ci/schedule.py --invalidate execution.M3` 获取该阶段及验收依赖的所有后继。该命令不改记录。对目标配置的已验收集合减去报告中的编号，保留原始失败证据，用剩余集合运行 `--ready`。例如撤销 execution.M3 会撤销 F19、F24 和 E05，但 Core 和独立文档验收仍有效。接口变化以提供方 M1 为起点，另对 `framework.py --impact` 命中的非引用协作者逐项核对。独立宿主变更只撤销对应配置的结果。
 
 ## 文件归属与交接
 

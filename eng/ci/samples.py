@@ -70,8 +70,49 @@ def diagnostics(text):
             == [1000000000, 1001000000, 1002000000], "Telemetry timeline")
 
 
+def offsets(text):
+    fixtures = block(text, "tsv")
+    require(fixtures[0].split("\t") == ["code", "path", "offset", "input"], "J08 header")
+    # A fixed, independent index of the offending tokens in the raw payloads.
+    failures = [("duplicate", "/Id", rb'"I\u0064"'), ("type", "/Tags/1", b"false"),
+                ("missing", "/Tags", b"}"), ("duplicate", "-", b'"a"'),
+                ("syntax", "-", rb'"\uD800"')]
+    require(len(fixtures) == len(failures) + 1, "J08 fixture count")
+    for row, (code, pointer, token) in zip(fixtures[1:], failures):
+        actual, path, offset, source = row.split("\t")
+        start = source.encode().rfind(token)
+        require(start >= 0 and (actual, path, offset) == (code, pointer, str(start)), "J08 fault location")
+        if code == "duplicate":
+            try:
+                json.loads(source, object_pairs_hook=unique_object)
+            except ValueError as error:
+                require("Duplicate JSON key" in str(error), "J08 wrong duplicate fault")
+            else:
+                raise ValueError("J08 expected duplicate")
+        elif code == "missing":
+            require("Tags" not in json.loads(source), "J08 missing property")
+        elif code == "type":
+            require(json.loads(source)["Tags"] == ["你", False], "J08 multibyte position")
+        else:
+            require(ord(json.loads(source)["more"]) == 0xd800, "J08 unmatched surrogate")
+
+
+def budgets(text, message, cache):
+    def size(*lengths):
+        obj = {"Amount": "1", "Id": "1", "Tags": ["x" * n for n in lengths]}
+        return len(json.dumps(obj, separators=(",", ":")).encode())
+
+    require(size(0) == 35, "J10 empty string size")
+    for lengths, header, limit in [([65481], cache, 65536), ([60000, 59933], message, 120000)]:
+        original = size(*lengths)
+        require(original + len(header) == limit and str(original) in text
+                and all(str(n) in text for n in lengths), "J10 boundary changed")
+        lengths[-1] += 1
+        require(size(*lengths) + len(header) == limit + 1, "J10 over-limit case")
+
 def dto(root):
     doc = (root / "serialization.md").read_text()
+    offsets(doc)
     line, = block(doc, "json")
     raw = line.encode()
     require(len(raw) == 59 and json.loads(raw, object_pairs_hook=unique_object) ==
@@ -81,6 +122,7 @@ def dto(root):
     require(match and raw.hex() == "".join(match.groups()), "J01/RPC bytes differ")
     message = b"KXM\x01\x01A\x06change\x00\x01" + bytes(10) + len(raw).to_bytes(4, "big")
     cache = b"KXC1" + (1000).to_bytes(8, "big") + (61000).to_bytes(8, "big")
+    budgets(doc, message, cache)
     require(message.hex() in doc and cache.hex() in doc and len(message + raw) == 88
             and len(cache + raw) == 79, "Unexpected F28 frame")
 

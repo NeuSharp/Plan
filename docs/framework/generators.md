@@ -10,9 +10,13 @@
 2. G01 在空程序集、仅引用 Core 但无声明、仅有同名不同命名空间特性、只有 SQLite 声明四组中，除内部标记外领域文件为零。给无 Core 程序集增加真实 KxComposition 与 KxExport，预期 KXGEN002。未知 schema、强制 hint 冲突、重复输入逻辑名各自只报 001、003、004，不污染独立有效根。
 3. G02 `Features/Core/GraphDiagnosticsTests.cs` 从有效根逐次只改一处。删必要依赖→KXDI001，两个无键实现满足同一标量→002，A→B→A、自环、集合含自己、已命中可选回边、工厂参数回边和装饰额外依赖回环→003，Singleton→Transient→Scoped/Context 和 Singleton→列表→Scoped→004，双构造或未闭合泛型→005，重复 id、装饰优先级冲突、导出重名→006。断言 location、附加路径和受影响根无输出。把缺失参数改为可空默认 null 后恢复；把已解析回边改成可空但仍可解析，仍拒绝。
 
+G11 `OutputOwnershipTests.cs` 锁定 Design 的三个 hint 样本，给 Demo 改名为 Demo2 只有业务 hint 变化。新增两份测试特性产物，分别预留同一命名空间中的 Reader 和 Reader，交换注册先后仍各在所属声明报 KXGEN003，均无输出。第三份独立 Writer 始终可编译。第二份改为 reader 后恢复两份输出。再保留不同 C# 名称并单独注入仅大小写不同的 hint，仍阻断二者。预占 __KxSlots 只报 KXDI006。专用变异来自测试注册路径，不向生产生成器增加配置项。
+
 ## M2 增量生成与装配
 
-- 先实现 `KxGenerator.cs`、`Pipeline/Models.cs`、`Pipeline/HintNames.cs`、`Pipeline/Diagnostics.cs`，再并行开发 `Features/Core/Markers.cs`、`BindingReader.cs`、`Graph.cs`、`SlotEmitter.cs`。驱动只注册特性。特性把符号变成值模型，图阶段输出已解析节点、导出及拓扑顺序，发射阶段只读模型。按 Design 分开位置和内容。生成源通过最终编译和实际执行才算正确。
+G03、G04 独立运行时以测试程序集 Kx.Core 提供与版本 1 完全同签名的最小槽、作用域缓存和释放夹具。记录每次 resolver.Get 的目标槽，核对边和实际构造，不能以这些结果替代 Core 的所有权证明。F07 换成真实候选 Core 后重跑两项及 C11。签名变化先修夹具和错误向量，再更新所有特性。
+
+- 先实现 `KxGenerator.cs`、`Pipeline/Models.cs`、`Pipeline/HintNames.cs`、`Pipeline/Diagnostics.cs`、`Pipeline/KxOutputs.cs`，再并行开发 `Features/Core/Markers.cs`、`BindingReader.cs`、`Graph.cs`、`SlotEmitter.cs`。驱动只注册特性。特性把符号变成值模型，图阶段输出已解析节点、导出及拓扑顺序，发射阶段只读模型。按 Design 分开位置和内容。生成源通过最终编译和实际执行才算正确。
 - G03 `CompositionTests.cs` 用 edge 和 local 两根，各含键 main、other，两条无键注册 id=b,a，闭合泛型 Order 和 Item，两个顺序 20、10 的装饰器、静态工厂与可选 null。分别检查键选择、列表 a,b、Order/Item 独立、进入 10→20、退出 20→10、未启用 Profile 名字不出现在生成文本。比较手写版的上下文、单例共享、两次 scope 隔离和异步释放次数。变更 id 只影响列表的明确排序。
 - G04 `GrowthTests.cs` 为 8、32、128、512 个连续菱形创建同构图。每层左右引用同一前驱，合并点依赖两边，全部 Singleton。预期基础节点 1，加每层 3 个槽和 4 条边，目标调用后每节点仅构造一次。按语法树统计节点及边引用，不得内联展开全部路径。另建未导出大子树，检查不生成其槽。构图深度以显式堆栈处理，4096 节点长链只编译并验证终点回边，不以堆栈溢出作为诊断。
 
@@ -20,15 +24,15 @@
 
 **独立验收边界。** M3、M4 只检验本生成器、准确的程序集签名夹具和当前已登记的本地特性。先固定本次应有的注册清单，再与实际驱动比对；已登记项丢失即失败。未接入的领域公开面由夹具提供，涉及其发射结果、运行时副作用和最终协议的断言只在 F07 记账。不能用夹具冒充实际生成、编译或执行。独立里程碑不等待其他领域的包和 F07。
 
-- G05 `IncrementalityTests.cs` 重用同一 driver 的返回值，基线是两个程序集、每个两个根。依次无修改、只改空白、改 alias、改一个已用构造参数类型、移除首声明、交换文件输入顺序、换绝对工程路径。前三轮和最后两轮所有保留的输出字节一致；变更类型只重发受影响根；删除后旧文件消失。检查每个 Emit 的 TrackedSteps 与输出键，New/Modified 必须有内容变化。另将同一错误向下移动两行，诊断位置同步移动。对应 Roslyn [MultipleInputs_RemoveFirst_ModifySecond](https://github.com/dotnet/roslyn/blob/41e834187be12e62d01cfc2255765abbf8ab36b7/src/Compilers/CSharp/Test/Semantic/SourceGeneration/GeneratorDriverTests_Attributes_FullyQualifiedName.cs)。
+- G05 `IncrementalityTests.cs` 重用同一 driver 的返回值，基线是两个程序集、每个两个根。依次无修改、只改空白、改 alias、改一个已用构造参数类型、移除首声明、交换文件输入顺序、换绝对工程路径。前三轮和最后两轮所有保留的输出字节一致；变更类型只重发受影响根；删除后旧文件消失。检查每个 Emit 的 TrackedSteps 与输出键，同一输入次序的空白变更不可触发 New/Modified。增删、重排另按 hint 对照字节和实际重算次数，单列驱动位置变动。另将同一错误向下移动两行，诊断位置同步移动。对应 Roslyn [MultipleInputs_RemoveFirst_ModifySecond](https://github.com/dotnet/roslyn/blob/41e834187be12e62d01cfc2255765abbf8ab36b7/src/Compilers/CSharp/Test/Semantic/SourceGeneration/GeneratorDriverTests_Attributes_FullyQualifiedName.cs)。
 - G06 `FailureTests.cs` 在语义读取、图遍历和 AddSource 前分别取消，取消不变为用户错误或 CS8785；从最后成功的 driver 重跑与新 driver 完全相同。向一个根注入图错误，其他根继续生成。交换本插件与两个提供 JSON 和 SQLite 输入边界的测试生成器的注册顺序，使用用户声明和预编译引用，两次结果相同；刻意引用另一生成器刚输出的类型时必须拒绝依赖该顺序的方案。
-- F07 联合复验由本模块组织，使用 Rpc、Configuration、Core 真实声明，分开编译公共 DTO 与应用。先仅改注释，再将 DTO 的公开 wire 字段从 int 改为 long 并同步期望。前者零内容变化；后者引用该签名的绑定器与代理必须更新，无关 DI 根不变。候选包驱动的两端消费者必须编译、执行大于 Int32 的无损值且运行时不含 Roslyn。
+- F07 联合复验由本模块组织，使用 Rpc、Configuration、Core 真实声明，分开编译公共 DTO 与应用。先仅改注释，再将 DTO 的公开 wire 字段从 int 改为 long 并同步期望。前者零内容变化；后者依赖具体字段的读取器和描述符必须更新。只转发 DTO 类型的代理及无关 DI 根不变。候选包驱动的两端消费者必须编译、执行大于 Int32 的无损值且运行时不含 Roslyn。
 
 ### 从独立夹具到 F07 联合复验
 
 独立阶段的 G07 检查 Core/Composition 和当前已接入特性的角色、顺序及输出。G08 核对协议版本、缺失签名和通用冲突，专属诊断只对已登记特性运行。G09 用 DTO 签名夹具验证字段值模型、引用程序集可见性和增量失效。G10 用手写同签名服务和槽夹具验证生成装配的图、槽导出与工厂绑定。分别记录在本模块执行的断言集合。
 
-F07 使用真实领域实现，完整复跑 G07、G08 的领域诊断、G09、G10 和双程序集增量用例。联合验收必须覆盖全部 15 个特性，记录各自的实际输入、角色和消费结果。以下列出完整向量。
+F07 使用真实领域实现，完整复跑 G03、G04、G07、G08 的领域诊断、G09、G10 和双程序集增量用例。联合验收必须覆盖全部 15 个特性，记录各自的实际输入、角色和消费结果。以下列出完整向量。
 
 G07 `FeatureRegistrationTests.cs` 根据 Design 表逐一启用 15 个特性。其中 Core/Composition 为生成器本身交付，Core 的运行时单独验收。其余 14 个领域分别提供能触发每个 Role 的最小声明和同域反例。每轮只安装该领域必需的包及候选插件，比较 `(Module,Role,Owner)` 集合、生成文件名、公开成员和可执行输出。另将全部 15 个特性在同一消费者中启用，输出键集合必须等于独立集合按所有者归一后的并集，每个键仅一次。SQLite 专用插件不进入这 15 项。仅启用一个特性时不允许产生其他模块的服务、路由或导入。对 @assembly 聚合表随机打乱输入顺序 20 次，输出必须保持逐字节一致。
 

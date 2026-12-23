@@ -18,7 +18,7 @@
 
 ## M3 代理与跨模块故障
 
-A06 `Features/Aop/ProxyEmitter.cs` 读取用户接口和特性，生成代理构造器、各方法强类型调用和静态阶段顺序。用手写实现、手写管道和生成代理运行 A02–A05 同一输入。void、普通值、可空引用、Task、Task<R>、ValueTask、ValueTask<R>、流逐一执行。用只能取一次结果的 ValueTask 源验证包装不重复消费。由 scope 提供同一份可释放策略，重复调用后仍存活，关闭 scope 时仅一次异步释放。跨程序集引用公开接口，消费生产的包，不依赖任何动态代理。
+A06 `Features/Aop/ProxyEmitter.cs` 读取用户接口和特性，生成代理构造器、各方法强类型调用和静态阶段顺序。用手写实现、手写管道和生成代理运行 A02–A05 同一输入。void、普通值、可空引用、Task、Task<R>、ValueTask、ValueTask<R>、流逐一执行。用只能取一次结果的 ValueTask 源验证包装不重复消费。由 scope 提供同一份可释放策略，重复调用后仍存活，关闭 scope 时仅一次异步释放。跨程序集引用公开接口，由接口库的 public 工厂创建 internal 代理。应用直接引用代理类的负例必须因访问级别失败。删除工厂只在方法体出现的生成类型引用后，接口库仍可单独编译。
 
 A07 对合法程序集逐次单点变异，定位到最小语法片段，错误数 1。修正后恢复代理，其他接口输出逐字节不变。
 
@@ -31,19 +31,27 @@ A07 对合法程序集逐次单点变异，定位到最小语法片段，错误�
 | Task 套 Transaction、流套 Cache 或回放 | KXAOP005 |
 | 已存在同名代理类 | KXAOP006 |
 
-F02 联合集成由本模块持有场景。一个已填充缓存的键对未经授权者拒绝，再以有权主体发送无效 DTO，最后有效请求缓存未命中。依次核对 0/0/1 次缓存读取，合计目标 1 次，Trace 结束 3 次。由外层 Trace 包住真实 SecurityGate，授权后才开 scope，并运行实际 Validation、Cache、Resilience。禁止测试使上述包反向依赖 Aop。另在真实 DO 同步事务夹具中将目标写后抛错，重建后读取旧值。没有真实事务能力的适配器在入内前拒绝该绑定。
+F02 联合集成由本模块持有场景。一个已填充缓存的键对未经授权者拒绝，再以有权主体发送无效 DTO，最后有效请求缓存未命中。依次核对 0/0/1 次缓存读取，合计目标 1 次，Trace 结束 3 次。由外层 Trace 包住真实 SecurityGate，授权后才开 scope，并运行实际 Validation、Cache、Resilience。禁止测试使上述包反向依赖 Aop。E02 合并 F02、F10 等结果后，另在真实 DO 同步事务夹具中将目标写后抛错，重建后读取旧值。此项不作为独立 M3 或 F02 的前置。没有真实事务能力的适配器在入内前拒绝该绑定。
+
+A08 独立阶段只使用版本 1 的标记与绑定签名夹具。F07 以真实 RPC、Security 与两套传输重跑，不要求 Aop.M3 先安装它们。
 
 A08 `CrossContractTests.cs` 将 `[RpcService("catalog",1)]`、`[KxProxy("catalog.v1")]` 和操作 `[RpcOperation("find","GET")]` 写在同一用户声明的接口与方法上。方法名 FindAsync，期望 RPC、Security 与 Trace 全部使用 catalog.v1.find。只改 KxProxy 前缀或合法授权标识时各得 KXAOP007。把动词本身改为不支持的值，由 RPC 负责原始错误，不级联发 007。再拆为显式手写授权表，保留完全相同的入口 ID 与一次验证。
 
 A08 再用 `[RpcService("order_api",1)]`、`[KxProxy("order_api.v1")]` 和同一 find 操作，授权表使用 `order_api.v1.find`。生成应无诊断，HTTP 路径为 `/rpc/v1/order_api/find`，Hub target、代理 Operation 和授权表逐字相等。仅将代理改成 `orderapi.v1` 时，在 KxProxy 上报一次 KXAOP007，不生成该代理。
 
-在组合夹具 `AuditUsageTests.cs` 重跑以下三组。以固定 TraceId `00000000000000000000000000000001` 调用 `order_api.v1.find`，核对每条回调的两个字符串。每组分别开关诊断采样，结果应相同。使用真实 Usage 存储时由外层测试工程引用，Aop 保持单一依赖。
+在组合夹具 `AuditUsageTests.cs` 重跑以下三组。以固定 TraceId `00000000000000000000000000000001` 调用 `order_api.v1.find`，核对每条回调的两个字符串。每组分别开关诊断采样，结果应相同。独立阶段使用签名夹具，F02 才由外层测试工程引用真实 Usage 存储，Aop 保持单一依赖。
 
 | 用例 | 输入 | 审计与资源观测 |
 | --- | --- | --- |
 | A02 | 分别拒绝授权、校验失败、复用幂等结果、命中缓存。入口已挂 Trace，代理不再挂载 | 每次恰好一条，依次 Failed、Failed、Completed、Completed。目标供应商派发 0 次。另让回调抛错，原拒绝异常或成功值保持，回调不重调 |
 | A04 | 单独运行无事务的异步只读链，受控供应商前两次响应为可重试错误，第三次成功。供应商逐次确认 request/count 为 1，EventId 为 d1、d2、d3，时间为 100、101、102 ms。重送 d2 的原始观测 | 审计仅 Completed 一次。相同 Meter 下三次 Inserted、一次 Duplicate，数量合计 3。另跑一次已派发但用量缺测且不可重放的失败，审计一次 Failed，Quantity 为 null。让采集端失败时标记快照不完整，派发次数不变 |
 | A05 | 独立代理的流未开始即释放、读一项后 break、取消后再次 Dispose | 分别为 0 次、一次 Abandoned、一次 Canceled。流的每个元素和重复 Dispose 均不追加审计 |
+
+A09 `JoinRaceTests.cs` 同一策略保存 next，先在目标的同步前缀中重入，后在目标挂起期间重入，最后在代理完成后调用。三次均为 aop.invalid_next，副作用始终只有一次。第二组由外层抛 E1、内层等闸门后抛 E2，开闸前代理不能完成，开闸后保留 E1 引用，E2 已观测且 lease 已释放。外层改为直接成功则报 aop.unjoined。内层改为立即完成且外层只保存任务未等待，运行时不推断漏等，返回既定值。直接返回 next 产生的 Task 必须得到正常目标值。
+
+A10 `AttemptBoundaryTests.cs` 用 replaySafe 的只读操作和单一 Resilience 测试策略，固定时钟 100，父截止 200，第一次尝试缩到 110 后仅取消 Q1，第二次缩到 150 且 Q2 未取消。外层 Attempt 始终 1，内层依次得到 (1,110)、(2,150)，父令牌保持未取消。通过 F02 重跑熔断已开、准入满和第三次成功，前两者保留原领域错误、目标计数零，不报 missing_next。直接对无标记方法传预取消令牌，目标零调用。手写异步步骤插入 Transaction、手写流插入 Cache 均拒绝，零 Enter。
+
+A11 `StreamSnapshotTests.cs` 在 Stream 返回后清空调用方步骤列表，首次拉取仍进入原先两个策略。源 Current 自增一次，外层读取两次得到相同值且源计数仅 1。源正常结束后 Dispose 抛 E1，内层 Exit 抛 E2，外层必须看到 Failed 和同一 E1，最后抛 E1。改成在 Move 内抛与当前令牌无关的取消，终态为 Failed。只有关联令牌确已取消的路径记 Canceled。先 Dispose 后尝试 Move 返回 false，不能重新打开源。
 
 ## M4 发布验收
 

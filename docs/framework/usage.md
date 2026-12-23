@@ -34,6 +34,13 @@
 
 四条样本依次为 99、98、150、116 字节。用前两条独立重算第三条，再与第四条核对，Delta=-2。首条数量改为 null 则 NanoCost 和 Delta 都未知。改为数字、`"01"`、`"-0"`、`"1e3"` 或加一字段分别为 usage.format，超 Int64 为 usage.overflow，异常后无写入。迁移演练用同一语料写影子快照，在复制第 2 行、切换前、切换后丢确认各停止一次。旧读者始终读到旧四行，新读者只见完整快照。将影子数量错改为 9007199254740992 必须阻止切换，保留原始数据。
 
+### US-08 · 逐段不确定性与来源完整性
+
+* `SnapshotGuardTests.cs` 使用事件 ID U+E000 和 U+10000，在内存与持久来源各读一次，预期 U+10000 先出。获取枚举器后、首次 MoveNext 前插入的 e3 可见，首次 MoveNext 后插入的 e4 仅下次可见。负数量拒绝，null 不转零。首条返回后取消，不发布任何局部报价。
+* `PricingTests.cs` 以 US-04 的两段和免 10 为基准，第一段为 7 和 null（Estimated），第二段 5，预期两段 (Units,Free,NanoCost) 分别 (7,7,null)、(5,0,null)，合计 null、HasEstimates=true，Check=Unknown。完整空快照两个成本均为 0。首段上界=0、起点比账期早 1 均 usage.tariff，Reader 调用 0 次。
+* `InvoiceComparisonTests.cs` 同票 a=-2 更正 z=37 按键先 a 后 z，核对 30 得 Delta=5。将 z 移到另一张票或再让 z 更正 a 均 usage.snapshot。发票单行为 Int64.MinValue，估算 0 的 Delta 保持该值，估算 1 则 usage.overflow。报价总额从 30 篡改为 31，拒绝后不读发票。未知估算用不同币种检查先报 usage.currency。
+* `ImportTests.cs` A、B 两个租户共用同一模型账户，宿主分配不同运行键，实测分别 (10,3,4)、(10,3,null)，只能发布五行。B 仅落 output 时拒绝发布，补齐后同键重放无新增。再给 A 添加 input_total 即拒绝发布，前一快照仍是五行。B 仅有 cached=4 而输入未知时 input_total=null，禁止默认估算为 4。
+
 ## M4 · 发布与证据
 
 以下命令在 Plan 中查阅文档依赖与门禁，实际产品测试结果另行归档。
@@ -42,7 +49,7 @@
 python3 eng/ci/schedule.py --module usage
 ```
 
-归档 US-01..07、F22 的输入输出差异、价表快照、签名、数值跨 JS 回读、NuGet 独立消费、NativeAOT 和两个 WASM 目标的状态、内存与吞吐对照。离线门禁仅用合成价格和发票。云验收在隔离账户按真实账期留存脱敏供应商观测、价目证据和实际已出具的账单核对记录。若无法取得某一维度或最终票据，该项保持未验证。
+归档 US-01..08、F22 的输入输出差异、价表快照、签名、数值跨 JS 回读、NuGet 独立消费、NativeAOT 和两个 WASM 目标的状态、内存与吞吐对照。离线门禁仅用合成价格和发票。云验收在隔离账户按真实账期留存脱敏供应商观测、价目证据和实际已出具的账单核对记录。若无法取得某一维度或最终票据，该项保持未验证。
 
 ## 上游行为与实施映射
 

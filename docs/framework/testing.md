@@ -4,7 +4,7 @@
 
 ## M1 契约和可检出的错误
 
-在 `src/Kx.Testing/` 按类型建立 ManualClock.cs、ScriptedIds.cs、Scenario.cs 和 ScenarioEvents.cs，公开面对应 Design。`tests/Kx.Testing.Tests/` 放以下 T01–T06，`tests/consumers/Kx.Testing.cs` 仅安装该包验证公开入口。额外的宿主驱动和 F 用例归各自模块测试消费者，不进测试包。
+在 `src/Kx.Testing/` 按类型建立 ManualClock.cs、ScriptedIds.cs、Scenario.cs 和 ScenarioEvents.cs，公开面对应 Design。`tests/Kx.Testing.Tests/` 放以下 T01–T08，`tests/consumers/Kx.Testing.cs` 仅安装该包验证公开入口。额外的宿主驱动和 F 用例归各自模块测试消费者，不进测试包。
 
 * T01 ClockTests 起点 100，读两次不变，Advance(5) 后 UTC=105、elapsed=5，SetWallTime(90) 后 90/5，Advance(-1) 失败。把墙钟设为 long.MaxValue 再加一失败，经过时间仍为 5。用 Core 的截止值 105 验证等号，另给 Resilience 的计时替身检查 UTC 倒退不增加单调剩余预算。
 * T02 IdTests 构造自 [a,a,b] 后改原数组，读取仍为 a、a、b，Remaining 3→0，第四次失败。空白项与 null 失败。Scenario 重复键、0 序号、非法点、在 before_send 丢回执、负容量在运行前失败，控制组有合法构造。
@@ -12,15 +12,25 @@
 
 ## M2 时序和故障
 
-T01/T02 与 Scenario 可并行。T03 ScenarioTests 先放行空计划，再将 `db.before_send` 第 2 次设 Pause、`db.after_commit` 第 1 次设 LoseReply、`consumer.read` 第 1 次设 Fail。放行首读，等待第二个发送到达暂停点。Snapshot 应为 Order 1、2，Occurrence 1、2。Resume 第二项后重复 Resume 必须失败。模拟一次已确认写，LoseReply 后新读仍见该行，追加访问会失败的 consumer.read。保留的旧 Snapshot 长度仍为 2，新长度为 4，AssertComplete 成功。
+T01/T02 与 Scenario 可并行。T03 ScenarioTests 先放行空计划，再将 `db.before_send` 第 2 次设 Pause、`db.after_commit` 第 1 次设 LoseReply、`consumer.read` 第 1 次设 Fail。先订阅第二次 `db.before_send` 的 WaitForPauseAsync，第一次发送直接放行，当第二次暂停信号到达时读取快照。Snapshot 应为 Order 1、2，Occurrence 1、2。Resume 第二项后重复 Resume 必须失败。模拟一次已确认写，LoseReply 后新读仍见该行，追加访问会失败的 consumer.read。保留的旧 Snapshot 长度仍为 2，新长度为 4，AssertComplete 成功。
 
 把限额改成 3 后第 4 次访问失败，AssertComplete 报出未执行计划。另以取消先于恢复、恢复先于取消、释放先于恢复各重复 1000 次。每次检查终态、无重复 continuation、等待数与注册数恢复基线。无真实睡眠，不假设线程可用。普通托管宿主再加入两线程竞争，两种获胜顺序均不得留下第二个结果。
+
+### T07 暂停、取消与释放可观测性
+
+* 在 `ScenarioBarrierTests.cs` 分别创建 maxVisits=3 和 4 的场景，计划为 a 第 2 次和 b 第 2 次 Pause。前者构造失败，后者按 a、b、b、a 运行，暂停次序 b2、a2。先为 b2 登记两个观察者，只取消一个，另一个须在 Order=3 后成功。晚到且尚未恢复的第三观察者立即成功。恢复 b2 后再次观察抛 InvalidOperationException。恢复 a2 后超额访问失败，快照仍只到 Order=4。
+* 在 `RegistrationTests.cs` 的内部测试接缝暂停在“等待项已入表”和“注册已返回”之间。在此窗口分别执行取消、Resume、Dispose，再允许注册返回。对照顺序互换与并发 1000 轮。仅一个终态，预先取消不留 Visit，已登记后取消保留 Visit。Dispose 并发调用两次后都等到清理完成。对已完成订阅取消令牌，用户回调次数不再变化。测试接缝不进入公共面，不依赖 sleep。
+* 单独只订阅未到达的 a2，随后释放，观察任务抛 ObjectDisposedException，旧快照为空。预取消的 ReachAsync 不能使观察任务成功。按测试超时退出并报告等待点，不把超时记成故障脚本命中。
 
 ## M3 隔离、恢复与联测
 
 * T04 FixtureTests 复用只读编译产物，A/B 两租户各以相同局部键写入不同值。分别运行 AB、BA、AB 交错和全新进程。B 初读空，清 A 不改变 B。记录 dispose 顺序。中途故意共享连接或全局缓存，须检出污染。对照 Spring 清理与 Workers 默认文件级隔离，另跑同文件单 Worker 和跨文件多 Worker。
 * T05 RecoveryTests / F25 先对显式替身执行 `step.before_commit` 故障与 `step.after_commit` 丢失回复。再在外部驱动强制终止写入进程，以同一持久命名空间新建实例。提交前恢复到旧 checkpoint，提交后读到新 checkpoint，独立新命名空间读不到两者。分别记录脚本故障和实进程恢复。实际宿主组合按 [W1–W6](wasm.md) 验收。
-* T06 ContractTests 给每个 [F 用例](gates.tsv) 单独建立维护者、输入摘要、手写参考、目标、故障、断言和清理记录。每个组合运行成功、单故障、清洁重跑。删除一条结果、复用上次提交、替换宿主标识、合并两个租户轨迹、用 workerd 代替云端，各须令该组合证据失效。联合消费者在单独目录，不给 Core 引入上层依赖。
+* T06 ContractTests 以 [联合测试清单](acceptance.tsv) 为唯一分工，给每个 [F 用例](gates.tsv) 单独建立维护者、输入摘要、手写参考、目标、故障、断言和清理记录。每个组合运行成功、单故障、清洁重跑。删除一条结果、复用上次提交、替换宿主标识、合并两个租户轨迹、用 workerd 代替云端，各须令该组合证据失效。联合消费者在单独目录，不给 Core 引入上层依赖。
+
+### T08 实进程切断与证据归属
+
+在 `tests/framework/F25/CrashDriver` 由父进程创建新的数据库文件和两个单向管道。子进程先提交 fixture=1，下一事务写 fixture=2。分别在 COMMIT 前和确认提交后发出仅含试验编号与切点的信号并阻塞读取放行令牌。父进程收到信号后终止子进程、等退出，再以新进程打开同一文件，期望读到 1、2；两组各自另开独立文件应无该记录。未收到精确切点、子进程自行成功退出或第二进程复用了连接均判实验无效。重复 10 轮，每轮清理数据库、日志、管道和进程。此处用测试消费者直连 SQLite，不依赖 Kx.Execution 或 Kx.Sqlite。对应工作进程及真实云端按目标单列，只有能确认切断和隔离的目标可通过。T06 对 F27 只检验文档事件记录格式，不能使其等待产品包。
 
 ## M4 独立消费和性能
 
@@ -39,5 +49,6 @@ T01/T02 与 Scenario 可并行。T03 ScenarioTests 先放行空计划，再将 `
 | 3 | [FakeTimeProvider.AddWaiter](https://github.com/dotnet/extensions/blob/c6f509d560aca7c03cf60cd5105046e029a56594/src/Libraries/Microsoft.Extensions.TimeProvider.Testing/FakeTimeProvider.cs#L217) / [RemoveWaiter](https://github.com/dotnet/extensions/blob/c6f509d560aca7c03cf60cd5105046e029a56594/src/Libraries/Microsoft.Extensions.TimeProvider.Testing/FakeTimeProvider.cs#L209) / [WakeWaiters](https://github.com/dotnet/extensions/blob/c6f509d560aca7c03cf60cd5105046e029a56594/src/Libraries/Microsoft.Extensions.TimeProvider.Testing/FakeTimeProvider.cs#L229) | [Delay_TokenCancelled_ThrowsTaskCanceledException](https://github.com/dotnet/extensions/blob/c6f509d560aca7c03cf60cd5105046e029a56594/test/Libraries/Microsoft.Extensions.TimeProvider.Testing.Tests/FakeTimeProviderTests.cs#L313)、[Advance_TimeInCallback_PreventsInfiniteLoop](https://github.com/dotnet/extensions/blob/c6f509d560aca7c03cf60cd5105046e029a56594/test/Libraries/Microsoft.Extensions.TimeProvider.Testing.Tests/FakeTimeProviderTests.cs#L483) | Scenario.ReachAsync 用显式点位和次数挂起，唯一获胜方取走等待者，锁外交付 continuation | T03，取消、释放、恢复交错各 1000 次，注册与等待者归零 |
 | 4 | [DefaultContextCache.clear](https://github.com/spring-projects/spring-framework/blob/6774ccd8e29d35898ef2fa47073e86ade0fc0501/spring-test/src/main/java/org/springframework/test/context/cache/DefaultContextCache.java#L416) | [LruContextCacheTests.clearClosesContextHierarchyBottomUp](https://github.com/spring-projects/spring-framework/blob/6774ccd8e29d35898ef2fa47073e86ade0fc0501/spring-test/src/test/java/org/springframework/test/context/cache/LruContextCacheTests.java#L123) | FixtureTests.cs 复用编译输出，资源由每例独占，先释放子资源再关根 | T04，交换执行顺序不串租户，共享连接变体能检出污染 |
 | 5 | Workers vitest-plugin 运行池的 [getProjectMiniflare](https://github.com/cloudflare/workers-sdk/blob/ba7384c8d0f4706e5e7ef8543994bd258884ee2f/packages/vitest-plugin/src/pool/index.ts#L595) | isolation.test.ts 的 [isolated storage with single worker](https://github.com/cloudflare/workers-sdk/blob/ba7384c8d0f4706e5e7ef8543994bd258884ee2f/packages/vitest-plugin/test/isolation.test.ts#L69) 与 [shared storage with single worker](https://github.com/cloudflare/workers-sdk/blob/ba7384c8d0f4706e5e7ef8543994bd258884ee2f/packages/vitest-plugin/test/isolation.test.ts#L128) | RecoveryTests.cs 保持持久名重启，另做空命名空间对照，ContractTests.cs 核对宿主及输入指纹 | T05、T06、F25，旧状态仅在原名可见，冒用云端结果必须失败 |
+| 6 | [CancellationTokenRegistration.DisposeAsync](https://github.com/dotnet/runtime/blob/ee358105ac01d75539f3b08a5afd8230664af4ff/src/libraries/System.Private.CoreLib/src/System/Threading/CancellationTokenRegistration.cs#L69) | [DisposeAsyncWhileCallbackRunning](https://github.com/dotnet/runtime/blob/ee358105ac01d75539f3b08a5afd8230664af4ff/src/libraries/System.Runtime/tests/System.Threading.Tasks.Tests/CancellationTokenTests.cs#L1668) | Scenario 的注册发布与完成分开，取消观察不取消工作 | T07，回调与释放竞争后等待者及注册数均为 0 |
 
 1、2 与 3 只共享时钟契约。4 在资源日志可用后与 5 的进程夹具并行。若控制变体未能使断言失败，撤回该测试驱动生成的所有同版本证据。修复后从空命名空间重放控制与实际场景，不能只重试失败的一例。

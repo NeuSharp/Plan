@@ -23,6 +23,11 @@ Kx 的模块目录为 `src/Kx.Messaging/`、`src/Kx.Messaging.Cloudflare/`，测
 
 MSG09 将 Design 两个帧分别交原始 codec，以及装配了应用静态 JSON codec 的另一 Kind。原始 ff 和空字节均合法；JSON 目标必须隔离相同原始正文。核对第二个帧中两个 ID 都是 A，修改外层版本或未注册的内层版本只产生一条隔离记录。恢复旧 handler 后原帧重放，Id、父 ID、时间与版本全部不变。MSG10 同一条消息第 1 次保存原帧成功但隔离回执丢失，第 2 次消费原始 Host Receipt，不能出现两个隔离对象。
 
+### 主机与协议边界
+
+- MSG11 在 `MessageBusTests.cs` 输入 A/B/C，假传输依次返回 B/Accepted、A/Accepted、B/Accepted、X/Accepted。结果为 A/Accepted、B/SubmittedUnknown、C/SubmittedUnknown，调用一次。Cloudflare 绑定整批抛带 NotSubmitted 的 CfPortException 时三项均 NotSubmitted，普通断线三项均未知。单条仅命中单发方法。
+- MSG12 `QueueConsumerTests.cs` 将第二条 Attempts 设 0、重复第一条宿主 ID、换到未经核验的共享队列，三次整批均零处理零结算。将 MSG01 最后五字节换成 00000000，长度 24、空 Body 可读。换未知 Kind 或坏 DTO 分别核对 unknown_kind 与 malformed。使隔离端遇同一来源同一回执不同原帧，期望只保留首份、第二次 Retry(5)。释放第一条作用域时抛异常不允许 Ack。
+
 ## M4 发布验收
 
 独立恢复两份包，纯 Messaging 消费者不得引用 Cloudflare、数据库或生成器程序集。手写与生成分发重放同一帧。NetWasm 与 .NET 12 WASI 分轨发布，比较 1/10/100 条每条 256 字节的手写直连对照、编码分配峰值、每批提交次数、每秒消息数和失败批 p99。门槛为每批 1 次提交，最多 1 个在处理条目，结束无挂起作用域，未使用的 codec 不进入最小 Worker。

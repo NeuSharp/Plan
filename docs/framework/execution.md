@@ -16,7 +16,7 @@
 
 ## M3 集成故障
 
-- EX08 组合 Messaging 与 Relay，分别丢启动响应、重复回执、重复携不同载荷、入队确认后尚无业务结果。期望同一 Job、同一回复、冲突、继续等待。时钟设为 1000，首次等待 Due=31000。30999 不查，31000 的已入队空回复仅续到 61000，零步骤租约，零新增发送。暂停后 61000 让核对与有效 Signal 竞争，双顺序均为 Paused、pausedFrom=Ready、waitKey 与 Due 清空、已保存原回复。重启再 Resume 只推进一次。另一路给 NeedsReview，确认不重发且暂停标记保留。断开 Streaming 后任务继续，重新订阅 Sequence 归 1、Number 接续，错误租户和过期 Cursor 拒绝。
+- EX08 组合 Messaging 与 Relay，分别丢启动响应、重复回执、重复携不同载荷、入队确认后尚无业务结果。期望同一 Job、同一回复、冲突、继续等待。时钟设为 1000，首次等待 Due=31000。30999 不查，31000 的已入队无回复（Response=null）仅续到 61000，零步骤租约，零新增发送。暂停后 61000 让核对与有效 Signal 竞争，双顺序均为 Paused、pausedFrom=Ready、waitKey 与 Due 清空、已保存原回复。重启再 Resume 只推进一次。另一路给 NeedsReview，确认不重发且暂停标记保留。断开 Streaming 后任务继续，重新订阅 Sequence 归 1、Number 接续，错误租户和过期 Cursor 拒绝。
 - EX11 以 Harness 的单步 Wait→Complete 为例，手动停在提交前、提交后、唤醒后与终态。ReadCheckpointAsync 必须依次返回 null、Wait 的快照、同一已提交快照、终态快照。篡改调用者持有的 Data 后回读无变化；撤销主体权限后必须拒绝读取。JobEvent 不得包含工具载荷。
 - EX09 先用 workerd，再用受控云 DO。一次设置 30/10/20 秒任务，验证单闹钟依次服务；模拟提交后设闹钟前崩溃，由 Cron 发现。注入迟到唤醒与重复队列，任务不重复推进。分别记录输出门故障、资源耗尽、用户异常的重试证据，无法真实触发的项目单列模拟来源。Workflow 创建响应丢失时先查询同 ID，禁止启动新 ID。
 - EX10 100 个任务同一租户并发，4 个槽同时占用后无第 5 个未过期租约，切到第二租户不受阻。低优先级等待 9 分钟后与新到最高优先级同优先，先运行较早到期者。
@@ -26,6 +26,12 @@
 - EX12 在 `tests/Kx.Execution.Tests/Persistence/` 手录 Design 的 Request、Checkpoint、Step、Event、Slot 字节。每个样本双向逐字节比对，再对每个切点截断、追加 00、交换类别、长度前缀改成 ffffffff、非法 UTF-8 和可空标签 02。预期零新 job、零大缓冲分配、零外部调用。把错误码 null 改为长度 0 的显式字符串，必须拒绝空码。未知头与损坏载荷分别断言 incompatible、corrupt。
 - EX13 构造 128 步，先完成第 1、8、9 步，前两字节应为 81 01；第 128 步对应最后一字节 80。测试补偿集合超出完成集合、悬空快照引用、跨 Job 引用、Cell.Version 落后于指针、已取消任务还有租约，全部停止推进。读取 A 的检查点同时写 B 的进度，使用已读取的引用获得完整 A 快照，不能混合 A 的 Schema 与 B 的 Data。
 - EX14 覆盖 v1 写→双读旧写→双读新写→回退双读。测试专用 v2 外壳在 v1 尾部追加固定 00 并改版本为 02，存储中同时保留旧步骤与新作业。旧程序处理 v2 必须零写且保留原值，双读程序复用原先的 Signal 去重结果。此 v2 只作试验夹具。故意让分区偏移比区间大 1 或失败数与跳过表不符，验证零新批次。
+
+### 停机与控制面交错
+
+- EX15 `ControlTests.cs` 定时 Wait(7000)，5000 暂停，断电后 6000 Resume。暂停时只有 pausedDue=7000，恢复后 6999 不执行、7000 正好一次。换成 8000 恢复则立即有资格。无效 Wait 同时带时间与意图，断言 Failed、invalid_result、旧快照不变、Outbox 增量 0。让第 5 次抢占后强停，租约到期后确认无第 6 次调用。
+- EX16 `SignalTests.cs` 按键 k 先写取消待核对，Relay 先 NeedsReview 后 Accepted/null，保持 cancelPending 且步骤零调用。核准 Signal(k,ff) 后 Cancelled，重复返回同一历史视图，无新事件；Signal(k,00) 冲突。未取消目标改用已登记允许空字节的最终回复，Ready 的 Payload 长度为 0。检查 Dead 与 missing_effect 均无自动补投。
+- EX17 `ScheduleTests.cs` 预置 9 个定义，首 8 个 nextSlot=10000 且前任仍 Running，末个 11000，当前时刻 12000。第一轮只把 8 个检查时间推至 13000，所有 nextSlot 不动。重启立即扫描仍能创建第 9 个。前 8 个结束后再按 EX04 核验原逻辑槽，禁用重启不得重复高水位。类别 06、07 各测新增可空时间戳的 00、01+八字节、截断和状态不匹配，拒绝遗漏标签。
 
 ## M4 发布验收
 

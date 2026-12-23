@@ -14,7 +14,7 @@ M1 的交付是快照、端口输入和手写反例，可独立冻结。无须�
 
 汇合 SQ-BUILD、SQ-CI、SQ-PORTS、SQ-CORE 的实测通过证据，后续包按独立开工边接续。本节 S1/S2 先交固定语料，实际三端运行并入 M3。
 
-* SQ-PORTS 后立即启动 SQ-BRIDGE。SQ-CORE 与端口齐备后启动 SQ-D1、SQ-DO。SQ-LOCAL、SQ-MODEL、SQ-API、SQ-PARSER、SQ-TX 依各自开工边独立推进。SQ-API 之后分别铺开 SQ-EXPR、SQ-SELECT、SQ-DML、SQ-DDL、SQ-MAPPING、SQ-GEN、SQ-CONSUMER。SQ-SERVICES、SQ-WORKER、SQ-DIFF、SQ-ACCEPT 均可先写验收器，实际通过必须满足图中的全部验收边。
+* 以下只列开工边，均等左侧节点通过，另按原图逐项检查 acceptance_dependencies。SQ-PORTS 后启 SQ-BRIDGE。SQ-CORE 后启 SQ-LOCAL、SQ-MODEL、SQ-PARSER、SQ-TX。SQ-CORE 加 SQ-PORTS 后启 SQ-D1、SQ-DO。SQ-CORE 加 SQ-SURFACE 后启 SQ-API。SQ-API 后启 SQ-EXPR、SQ-SELECT、SQ-DML、SQ-DDL、SQ-MAPPING。SQ-API 加 SQ-SCHEMA 后启 SQ-GEN、SQ-CONSUMER。SQ-MODEL 后启 SQ-SERVICES。SQ-BRIDGE 加 SQ-ORACLE 后启 SQ-WORKER。SQ-ORACLE 加 SQ-CORE 后启 SQ-DIFF。SQ-CI 加 SQ-SURFACE 后启 SQ-ACCEPT。例：可先写 SQ-PACKAGE 的夹具，但 SQ-SERVICES、SQ-D1、SQ-DO 未通过时不可封存六包。
 * S1 用含 `(1,7)` 的源表向含 `(1,2)` 的目标表执行 `INSERT INTO dst SELECT * FROM src WHERE true ON CONFLICT(id) DO UPDATE SET v=excluded.v`。删掉 WHERE 应无法正确解析，渲染器必须保留已有谓词或补真谓词。结果只有 (1,7)，对照 Java 渲染与每端绑定列表。S2 用行 (A,2,9)、(A,2,8)、(B,1,4)，按组首选 rank 降序、id 升序，每组仅得 8、4。打乱插入顺序、UNION ALL 同表再测，内外 LIMIT 和重复标签保持度数与行数。
 * 每个 SQL 启动点验证顺序参数、NULL/空字节、重载推断、静态映射、取消、错误位置和有无 I/O。生成器及打包不能自动引入 Core、其他生成器或 SDK。对每份用户代码先仅引用 SQL，再叠加 Core、Aop、Reliability，比较公开符号、生成文件、最终 SQL 和绑定，框架叠加不得产生第二份 Mapper。
 
@@ -23,14 +23,28 @@ M1 的交付是快照、端口输入和手写反例，可独立冻结。无须�
 收口必须有 SQ-LOCAL、SQ-D1 和 SQ-DO 通过记录。F09 复用 S5/S6 的输入，另对 [Reliability](reliability.md) 生产守卫模板注入过期版本并验证整批回滚，kx_op、kx_guard 和 kx_effect 均不能残留新行，不能拿下述单 CAS 的空操作替代真实回滚。
 
 1. S3 每个 DO 单独建表，外层插入 1，内层插入 2 后抛错，外层捕获后插入 3，新请求只读出 1、3。再让外层失败，内层成功也须回滚。顺序消耗两列同名的 raw 游标，跨 await、过期及跨对象访问不得发出调用。S4 用 first-primary 创建 D1 session，读取书签、顺序 batch 后再取书签，原样传给新 session。伪造迟到响应只在受控夹具验证，交叠调用须在发送前拒绝。
-2. S5 建 `t(id INTEGER PRIMARY KEY)`、`event(id INTEGER PRIMARY KEY)`，t 初始化为 1。D1 一个 batch 先 `UPDATE t SET id=2 WHERE id=3` 再无条件插入事件 1。独立查询应见孤儿事件，证明负例有效。清空事件表后改用 `INSERT INTO event SELECT 1 WHERE changes()=1`，预期两表不变。把谓词改为 id=1，预期两步均为 1。恢复初值，预置重复事件主键，预期批失败、t 仍为 1。两次派发间断网不得模拟同批。截断已提交响应，禁止重试，查键核对。多行 CAS 直接拒绝。
+2. S5 建 `t(id INTEGER PRIMARY KEY, version INTEGER NOT NULL)`、`event(id INTEGER PRIMARY KEY)`，t 初始化为 (1,1)。D1 一个 batch 先 `UPDATE t SET version=2 WHERE id=1 AND version=0` 再无条件插入事件 1。独立查询应见孤儿事件，证明负例有效。清空事件表后改用 `INSERT INTO event SELECT 1 WHERE changes()=1`，预期两表不变。保持 id=1 并将版本谓词改为 version=1，预期两步直接影响均为 1，t 为 (1,2)。恢复初值，预置重复事件主键，预期批失败、t 仍为 (1,1)。两次派发间断网不得模拟同批。截断已提交响应，禁止重试，查键核对。多行 CAS 直接拒绝。
 3. S6 执行 `SELECT 5 AS "3",6 AS "1",7 AS "__proto__",8 AS "constructor",9 AS x,10 AS x,9007199254740993 AS i,CAST(9007199254740993 AS TEXT) AS t`。原生数值若失真须拒绝，文本精确读取。追加 signed 64 位两端、超界和空行。执行 `sqlite_version()` 单独记录错误并继续功能探针。按租户 A、B 交错相同局部主键，缺少租户或绑定重用时 I/O 计数为零。
 
 2026-12-23 在 macOS arm64、Node 24.23.0、Wrangler 4.176.0、workerd 1.20261216.1、compatibility_date 2026-12-01 做了独立的本地 JS 绑定复核。S3 的内层失败留下 1、3。S5 零行未保护版本留下事件 1，保护版无事件，另一次空表中批插入两次同键报错且最终为空。S6 两端 raw 均保留八个标签，最后两项为数值 9007199254740992 和字符串 “9007199254740993”，版本函数两端都被拒绝。以上仅为所列分支的宿主证据，其他向量、C# 产品包及云端尚待执行。
 
+### S5/S6 部署消费者与历史迁移
+
+在 `Framework/MigrationTests.cs` 按 Local、DO、D1 各建两个全新隔离资源 A/B，记录全部物理操作。手写 LF 结尾的 `001.sql` 为 `CREATE TABLE item(id INTEGER PRIMARY KEY,v INTEGER NOT NULL);`，`002.sql` 为 `ALTER TABLE item ADD COLUMN rev INTEGER NOT NULL DEFAULT 1;`。用 Tool 对只含 001 及含 001、002 的目录各产出快照，再用相同输入执行 --check。冻结文件和快照原字节摘要，部署器只读，不在运行时调 Tool。
+
+1. 两资源各初始化历史表并应用 001，写入 (1,7)。只升级 A。核对 A 两条历史、B 一条。新消费者读取 A 得 (1,7,1)，旧消费者显式读取 id,v 仍得 (1,7)。向 A 写空 v 须失败，A 仍只有一行。B 只开放旧消费者，不能将 A 的能力缓存用在 B。
+2. 在 B 的第二步 DDL 与历史插入间注入重复主键错误。独立重读仍只有版本 1 且无 rev。再按原件升级，故意丢掉提交回复。新事件或主库会话确认版本 2 与列投影后再次运行部署器，新增 DDL 和历史写入都为 0。读回不可用时保持隔离，不能因超时重发。只改 001 注释、删历史行 1、切换目标绑定分别测试，均拒绝推进，业务写入 0。
+3. 将旧消费者故意改成要求两列的 SELECT * 位置映射，增加 rev 后必须在放行前检出度数变化。还原原始旧制品的显式列查询并复测，不能直接删除 rev。记录旧副本恢复后的行数、值和最后提交水位。未证实恢复能力的宿主不宣称已具备此升级路径。
+
 ## M4 · 独立发布验收
 
 先完成 SQ-PACKAGE 的六包清单与五包可移植子集，独立消费者、NativeAOT、双端打包 Worker、差分和所有 U01–U10 基线及故障列必须回到同一提交。以 [SQ-ACCEPT](../sqlite/tasks/SQ-ACCEPT.md) 汇总 27 个任务。在 Plan 运行 `python3 eng/ci/schedule.py --module sqlite` 只查文档调度。未来产品验收另行核对摘要与 S1–S6、依赖快照和最后一笔真实提交后的新读结果，输出 `artifacts/framework/<sha>/sqlite/M4/`。发布声明按平台列分开，[WASM](wasm.md) 的替换列或真实云端未通过时不能声明相应兼容。宿主退回上一通过版本，数据库迁移不自动反向执行，失败资源隔离并从旧指纹恢复后再接流量。
+
+### U01–U10 与新框架的交接
+
+1. 在 `Framework/UpgradeConsumerTests.cs` 核对原 27 节点的 ID、开工边、验收边及原锁摘要，再核对本轮 Design 锁。改一个历史端口字节应在旧锁检查失败。仅改框架消费向量应要求更新框架验收，不能伪造新的旧合同。所有新增证据指向同批次的 SQ-ACCEPT 清单。
+2. U01/02 核对两根实际 SDK、独立还原源及导入。U03/04 重放端口和 ABI 反例。U05/06 在两根运行 S3–S6。U07/08 比对同一候选的五套冻结包、实际 DLL 路径与摘要、MVID、旧消费者二进制及新生成输出，工具与分析器按实际加载路径核对。U09 两次部署使用独立空状态，随后将旧 Worker 重新指向试验数据，用旧查询和新事件恢复验收。U10 按 Design 分级，留存两个清单摘要和判定原因。
+3. 固定包不动，仅把 Sqlite 选中资产从 net10.0 改为 net11.0，其他证据等价时必须判 asset-review。保持选中资产但改变 Mapper 输出判 contract-review。删除一个必测 Worker 响应判 blocked。完整等价的仅宿主对照才是 host-only。旧分支历史报告、独立五包任务或本地私有替换包均不得顶替正式六包消费。
 
 ## 上游行为与实施映射
 

@@ -57,6 +57,12 @@ print(len(data), len(raw), len(escaped))
 | HTTP 返回 200 HTML、204 有正文、错误体 16385 字节、错误体 status 与 HTTP 不符 | 前两项 rpc.payload，后两项 rpc.remote，Body 都释放一次 |
 | Hub arguments 为包含一段 JSON 字符串的数组，或包含两个对象 | 形状拒绝，禁止二次 JSON 解码和丢弃多余参数 |
 
+### R-Consumer · 使用两个独立应用验证
+
+1. M2 在 ServerEmitterTests 将 Find.Id 线名改成 key，仅配置 ResourceMember="Id" 时 KXRPC006，改 key 后重编。GET key=7 与 Hub [{"key":"7"}] 的选择器均返回 "7"。将重复 key 写成转义同名，授权与 DTO 构造计数均 0。用同 TraceId 交错两次校验异常，HTTP 错误数组独立，Hub 只出现 validation.invalid。
+2. M3 在 Clients/Blazor 和 Clients/Browser 两个样例分别接 HTTP 和官方 Hub。Find 输入 9007199254740993 按字符串原样抵达，Submit 返回缺失 result 成功、显式 null 失败，Watch 首项阻塞后端直到 UI 收到再继续。JS 检查发送的首实参是对象，Blazor 检查 JsonElement.GetRawText() 等价。逐一记录浏览器、SDK、裁剪参数及网络轨迹。
+3. 流只构造不读取时打开 0 次；取得响应后在读首字节前取消，Body 释放一次；切换页面后观察读循环结束，订阅注销一次。伪造 403/security.unavailable、未知 404 或带前缀的 Hub 错误，均为 rpc.remote。首项后断网归 rpc.interrupted。M4 分别归档已发布客户端结果，未能在某 SDK 保留 null 存在性或流式首项则该组合不通过。
+
 ## 上游行为与实施映射
 
 唯一主参照为 Spring Framework 的 HTTP Service Clients，锁定提交 `6774ccd8e29d35898ef2fa47073e86ade0fc0501` 的 [HttpServiceMethod 源码](https://github.com/spring-projects/spring-framework/blob/6774ccd8e29d35898ef2fa47073e86ade0fc0501/spring-web/src/main/java/org/springframework/web/service/invoker/HttpServiceMethod.java) 与 [HttpServiceMethodTests 测试](https://github.com/spring-projects/spring-framework/blob/6774ccd8e29d35898ef2fa47073e86ade0fc0501/spring-web/src/test/java/org/springframework/web/service/invoker/HttpServiceMethodTests.java)。采用声明、参数、请求和响应四个边界。静态生成、跨语言数字精度、Hub 绑定和双主版本并存由 Kx 补齐，Java 侧没有等价断言的部分必须使用本页额外语料验证。

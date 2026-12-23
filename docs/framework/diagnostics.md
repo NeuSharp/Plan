@@ -36,9 +36,15 @@ python3 eng/ci/schedule.py --module diagnostics
 
 请求体分别为 326、299 字节。先观测 Meter 得 Count=1、Duration=2。两个响应均为 200 JSON `{}` 时，报告 Sent=4。若第二个返回 `{"partialSuccess":{"rejectedLogRecords":"1","errorMessage":"canary"}}`，整批报告 Sent=0、Unknown=4，计数器仍为 1，不补投，报告不含 canary。首个响应给 204 或畸形 JSON 时，日志请求次数为 0。旧实例等首个请求时启动新会话，验证其消息与旧快照隔离且不重发历史批次。
 
+### DG-07 · 丢弃、异常与确认的精确边界
+
+* `ObservationTests.cs` 在同会话采样 1000，先建根 SpanId=1，再以其 Current 作父，ID 源第二次也给 1（均左补零至 16 位）。子 Current=null，记录日志后结束子、根。ID 源恰 2 次，队列含 1 个 Span、2 个 Count、2 个 Duration，无 Log，报告 (Sent,5,1,0)。将第二次改为抛异常，结果相同。独立未采样且 ID 合法的单根得到 (Sent,2,0,0)，禁用得到 (Sent,0,0,0)。
+* `FlushSessionTests.cs` 先用另一主体 Flush 得 (Failed,0,0,0)，原会话仍可写。合法会话队列 33 项，无先前丢弃，批一进行中同时取消和到期且传输失败，结果 (Cancelled,0,1,32)。仅截止到达且首批已经成功，第二批不发，结果 (Expired,32,1,0)。完成后重复 Flush 报告相同，Start 不增加发送或丢弃。
+* `OtlpWriterTests.cs` 把 DG-06 首个响应的 rejectedSpans 依次改为 0、"0"、"01"、-1、1.0、重复键、超出 65536 字节，前两项继续发日志，其余均只发一次 trace 且 Unknown=4。时间取 18446744073709，输出 "18446744073709000000"，再加 1 时不产生 trace 请求，绝不截断。
+
 ## M4 · 证据与发布
 
-归档 DG-01..06 与 F21 的断言、去敏 OTLP 解析记录、包依赖、API 快照、独立 NuGet 消费、NativeAOT、NetWasm、.NET 12 WASI 的结果。比较关闭、未采样、全采样的同一 10,000 次空调用，记录分配、峰值、延迟和发布体积。空句柄热路径分配必须为 0，导出并发为 1，队列从不超过 256，关闭桥后不得根化 OTel SDK 或日志服务。任何未运行目标单独标记。
+归档 DG-01..07 与 F21 的断言、去敏 OTLP 解析记录、包依赖、API 快照、独立 NuGet 消费、NativeAOT、NetWasm、.NET 12 WASI 的结果。比较关闭、未采样、全采样的同一 10,000 次空调用，记录分配、峰值、延迟和发布体积。空句柄热路径分配必须为 0，导出并发为 1，队列从不超过 256，关闭桥后不得根化 OTel SDK 或日志服务。任何未运行目标单独标记。
 
 ## 上游行为与实施映射
 

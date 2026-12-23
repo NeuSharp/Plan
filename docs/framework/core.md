@@ -6,7 +6,7 @@
 
 1. 按 Design 的 core.md 锁定公开签名。用 `Context/KxContext.cs`、`Context/KxContextLease.cs`、`Context/IClock.cs`、`Context/IIdSource.cs`、`Errors/KxError.cs`、`Errors/KxException.cs` 和 `Composition/` 下按类型同名文件组织。测试项目运行 MSTest，消费者在 net10.0 和 net11.0 都编译。负向编译夹具只作为测试输入，禁止进入生产编译。比较 DTO 可空性和可访问性，不能以签名数量替代。
 2. `ContractTests.cs` C01 使用 TraceId `0123456789abcdef0123456789abcdef`。拒绝大写、长度 31/33、全零、非十六进制和空引用。拒绝给 Context 属性赋值、异步跨 await 缓存 KxResolver、Root.Get、以 int 创建槽。分别校验错误所在标记位置与语义类别；另有正确消费者排除错误引用或目标框架不匹配导致的假阴性。断言包依赖集合为空。
-3. `ContextTests.cs` C02 用固定时钟 100 和截止 105，匿名→u/A→Child(default,200) 仍是 u/A、105，原对象匿名。重复 u/A、改 u/B、u/null 补 A 均抛 core.identity_bound。空白、换行 ID 拒绝，大小写不同的租户不能合并。Child 取 104、null、long.MinValue、long.MaxValue，分别得 104、105、最小值、105。100/104 放行，105/106 抛 core.deadline_exceeded。双方 null 保持无限。用先失败再修复的变异证明不会因漏测而通过。
+3. `ContextTests.cs` C02 用固定时钟 100 和截止 105，匿名→u/A→Child(default,200) 仍是 u/A、105，原对象匿名。重复 u/A、改 u/B、u/null 补 A 均抛 core.identity_bound。空白、换行、孤立 U+D800 或 U+DC00 均拒绝。合法代理对通过，U+00E9 与 U+0065 U+0301 保持不同，大小写不同的租户不能合并。Child 取 104、null、long.MinValue、long.MaxValue，分别得 104、105、最小值、105。100/104 放行，105/106 抛 core.deadline_exceeded。双方 null 保持无限。用先失败再修复的变异证明不会因漏测而通过。
 
 ## M2 实现与单元验收
 
@@ -30,9 +30,13 @@ C03 的替身在测试编译变体替换内部双令牌链接工厂；禁止增�
 
 C10 `BoundaryTests.cs` 使用同一个导出槽模型，手写代理外层槽依赖一个实际处理器槽。只取槽零构造，第一次 Get 后构造计数 1，再次 Get 仍为 1。换作用域得到新代理，根级时钟仍为同一对象。用另一个 root 复用该槽，验证没有跨 root 共享实例。恢复输入附带不同的 SubjectId、TenantId 和更长的 deadline，拒绝把它们直接绑定回 Core。生成装配等价性由 G10 反向复核，Core 测试不安装生成器。
 
+C11 `OwnerFrameTests.cs` 用 Design 的 H/S/D 图并给每个实例分配可见的递增编号。A、B 使用同一 TraceId 但不同主体。正常关闭的日志精确为 A 的 HA、D2，B 的 HB、D3，根的 S、D1。使第一次 S 在 D1 后抛错，工厂捕获后读取自己的 Context 并创建回退 D2，第二次解析 S 才成功并创建 D3。A 的回退只能读 A，根最终释放 S、D3、D1，A 只释放 D2 与其回退服务。反向让 HA 在登记 D2 后失败，重试时 S 构造数仍为 1，A 的释放顺序为成功 HA、重试 D、D2。四种路径均不能残留路径节点。
+
+C12 `CloseRaceTests.cs` 让 A 的最外层释放器在首次 await 挂起。B 在此窗口取 A 同一可释放实例，断言 core.owner_conflict，原实例释放回调仍只有一次。另一无关槽在 B 中立即可用，A 的缓存命中请求抛 ObjectDisposedException，根仍报 core.scopes_active。放行、关闭 B、关闭根，三次均可完成。托管端再用屏障分别强制 Get 先入和 Close 先入，前者登记并释放一次，后者构造零次。单 reactor 只用显式挂起点，不能阻塞等待另一线程。
+
 ## M4 发布验收
 
-用只安装候选 Core 的独立消费者运行 C01 正例和 C02–C09 的适用切片，逐目标记录差异。托管、linux-x64 NativeAOT、NetWasm/workerd、.NET 12 WASI 候选独立记录。对比直接构造、只带 Context、三种槽深度 1/8/32、有无异步释放四组。固定 10000 次解析，记录实际槽创建数、峰值活跃数量、每次分配、CPU、墙钟、冷启动、压缩字节；托管并发单列。未使用 DI 的 Worker 不得根化生成器、反射扫描、上层模块和宿主 SDK。若链接器不能处理 ref struct 工厂、异步清理或取消链接，阻断对应目标声明，保留最小复现并重跑 C03/C07/C08。
+用只安装候选 Core 的独立消费者运行 C01 正例和 C02–C12 的适用切片，逐目标记录差异。托管、linux-x64 NativeAOT、NetWasm/workerd、.NET 12 WASI 候选独立记录。对比直接构造、只带 Context、三种槽深度 1/8/32、有无异步释放四组。固定 10000 次解析，记录实际槽创建数、峰值活跃数量、每次分配、CPU、墙钟、冷启动、压缩字节；托管并发单列。未使用 DI 的 Worker 不得根化生成器、反射扫描、上层模块和宿主 SDK。若链接器不能处理 ref struct 工厂、异步清理或取消链接，阻断对应目标声明，保留最小复现并重跑 C03/C07/C08/C11/C12。
 
 ```sh
 python3 eng/ci/schedule.py --module core

@@ -8,7 +8,7 @@ import re
 import subprocess
 
 from checks import distinct, keys, load, require
-from framework import MODULES, ROOT, flows, read_catalog, selected_flows
+from framework import MODULES, ROOT, acceptance, flows, read_catalog, selected_flows
 
 LOCK = ROOT / "design.lock.json"
 SQ = Path("docs/sqlite/implementation-graph.json")
@@ -113,6 +113,23 @@ def ready(start, finish, done):
             for key, graph in (("can_start", start), ("can_finish", finish))}
 
 
+def invalidated(finish, failed):
+    require(failed and failed <= finish.keys(), "Unknown or empty changed steps")
+    result = set(failed)
+    for step in TopologicalSorter(finish).static_order():
+        if finish[step] & result:
+            result.add(step)
+    return sorted(result)
+
+
+def gate_packet(key, gates, start, finish):
+    spec = acceptance(gates, MODULES)
+    require(key in spec, "Unknown joint gate " + key)
+    gate = next(row for row in gates if row["id"] == key)
+    return {**gate, **spec[key], "start": sorted(start[key]), "finish": sorted(finish[key]),
+            "path": "eng/ci/tests" if key == "F27" else f"tests/framework/{key}/{spec[key]['driver']}Tests.cs",
+            "scenarios": selected_flows(flows(gates), [key])}
+
 def verify():
     validate_lock(load(LOCK))
     start, finish = schedule(read_catalog(), load(SQ)["nodes"])
@@ -128,6 +145,8 @@ if __name__ == "__main__":
     parser.add_argument("--ready", nargs="*", help="Already accepted steps, including prerequisites")
     parser.add_argument("--waves", action="store_true", help="Simulate earliest acceptance groups")
     parser.add_argument("--module", choices=sorted(MODULES))
+    parser.add_argument("--gate", help="Show the assigned consumer, cases, targets and negative control")
+    parser.add_argument("--invalidate", nargs="+", help="Trace a failed milestone through all dependent acceptances")
     args = parser.parse_args()
     if args.pin:
         if not re.fullmatch("[0-9a-f]{40}", args.pin):
@@ -142,6 +161,10 @@ if __name__ == "__main__":
         current = load(LOCK)
         require(lock_data(args.design, current["commit"]) == current, "Wrong Design objects")
         print("Verified Design framework", current["commit"])
+    if args.gate:
+        print(json.dumps(gate_packet(args.gate, read_catalog()[2], start, finish), indent=2, ensure_ascii=False))
+    if args.invalidate:
+        print("Reopen:", *invalidated(finish, distinct(args.invalidate, "changed steps")))
     if args.ready is not None:
         print(json.dumps(ready(start, finish, distinct(args.ready, "accepted steps")), indent=2))
     if args.waves:

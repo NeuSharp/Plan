@@ -40,9 +40,24 @@ python3 eng/ci/schedule.py --module harness
 
 再部署 a/v2，一次保留 v1，一次卸下 v1。前者只使用旧处理器，后者停在 Paused。会话影子分区写完前插入并发修订，验证指针 CAS 失败、原版仍有新消息。丢失一个 Result 或去重映射时不允许迁移成功。
 
+### HA-09 · 状态接续和用量联合回放
+
+1. 在 `tests/Kx.Harness.Tests/SessionPolicyTests.cs` 令未压缩首轮顺序为 System、历史 User/Assistant、参考 User、当前 User。策略每条 10，Window=50，MaxOutput=10，availableTokens=40。删参考后仍需 50，整轮历史也删，最终上界 20。随后工具回复后重新 prepare 必须保留当前 User、Assistant(Call)、Tool(Result) 与 System，已删消息不得重新出现，预算不足时模型调用数不增加。
+2. 在 `AgentMachineTests.cs` 首轮 prepare.1 获未知回执，事件 2 为 Suspended 并保留 .1。以原成功回执恢复，事件 3 为 ModelPending，Intent 和 Request 同为 .2。连续两次恢复同键第二次得 harness.stale。初始 Tokens=100，上界 60，MaxOutput=20，实测 (50,null,4)，剩 30；Input 总量包含缓存，不得再扣 4。派发时刻 1000，回执落地后停止，时刻 2000 再消费。Observer 输出 null、输入 46、命中 4，三条 AtUnixMs 均为 1000，重复补录只得到 Duplicate。若实测 61+10 仍保留实际观测且没有后继调用。
+3. 在 `tests/Kx.Harness.Execution.Tests/RecoveryTests.cs` 分别强停于子帧压入后、弹出前和父提交后。父历史 1 次读取、子历史 0 次，子文本只能写入匹配的父槽，深度 1→0→1，调用数减一。两轮提交分别返回 6、7，按第一轮 RunId 恢复只得到修订 6 的答复。以修订 7 伪造第一轮确认不得发布 Completed。重复保存同一大回执取得同一 ID。把角色 result 换为 intent 重新引用时类型校验失败。cursor 恰等水位无输出，前导零报 harness.cursor。
+4. LocalAgent 并发重入报 harness.busy。工具派发中取消后 LastState 保留 ToolPending，调用者改写返回数组不影响二次读取。确认未发后 Apply(harness.cancelled) 进入 Cancelled；无法证明未发则不得走该分支。审批扫描分别注入 ready、leased、needs_review、Accepted 无结果和最终回执，仅最后一种推进，原模型和工具均无新增请求。
+
+### HA-10 · E05 持久审批接线
+
+在 `tests/Kx.Harness.Execution.Tests/ApprovalBindingTests.cs` 组装受信分区、可撤销委托源、IJobAccess、强读作业库、对象存储与批准外层 Sink。固定 E05 的 RunId 末位 1，Agent a/v7，Job 协议 v1，原键为该运行的第 3 个意图。按 [AI-03](ai.md) 的 schema 构造 callId=c1、Name=sum，参数 `{"X":2,"Y":3}`，返回 Result.Value 必须为 `{"Total":5}`。E05 使用会记录一次不可重复效果的远端测试工具，固定 ToolMode.Uncertain，批准后实际工具不复用键。另以 Pure 版本只作无外部效果的本地对照，两个注册清单分开。先执行一次小状态与内联意图，再用上一轮的 32768 个 ASCII 字母 h 的历史文本和 32768 个 ASCII 字母 d 的 Tool.Description 使检查点与意图各自转为引用。使用手写目录，模型为受控本地测试适配器，Window=65536、Tokens=65536、MaxOutput=128、该适配器给出的每次输入上界固定 48000、实际 12000，输出 32。其余 7 行成功轨迹使用短样本的独立预算。两次使用独立夹具。逐次记录不含正文的调用顺序和计数。
+
+1. 分区定位 → Resolve → send 授权 → Get → ReadCheckpoint → 展开 state → 比对 pending → 展开 intent → 再读 Revision → Pending CAS。内联对象读取 0 次，双引用各读取 1 次，审批记录固定 v7，未批准工具 0 次。运行请求截止 4000，原授权 3000，Start 和快照均为 3000，审批截止 2000，当前时钟 1000，短 Tick 截止 1001。新建 Pending 的 ApprovalDeadlineUnixMs 与 DueUnixMs 都是 2000，时刻 1100 用新上下文仍可批准，合法派发只返回一次 5。重启后将授权缩短到 1500，1500 派发应为 0 次，不能等待 30 秒复查后再判断。
+2. 依次更换分区、主体、RunId 末位为 2、撤销委托、把序号改为 03，均无检查点或对象读取，无新增审批。给权限正确的任务依次返回 null 检查点、schema=2、错误定义 v1、错误 pending 键、目标或 ReusableKey，均不读取 intent。替换意图引用为其他主体对象、篡改 sum(2,7)、把剩余截止改为 4000 或只改审批记录截止，不得获得更长权限，工具 0 次。
+3. 两次 Get 之间提交取消、替换 Revision 或暂停，旧快照不可触发审批。另在 approved 派发前撤权，禁止用旧批准继续执行。短 Tick 在读取中超时，原键下一次核对仍受绝对截止 2000 限制。把扫描 Due 改为 31999 但保留批准有效期 2000，于 2000 派发仍拒绝。已发未确认时重复唤醒和审批只核对原键，确认原结果 5 后仅推进一步。
+
 ## M4 · 验收
 
-归档 HA-01..08、F24 的提交/发送/确认轨迹、旧版快照回读、公开 API 和两个 NuGet 单独消费结果。核查主包不带 Execution、Reliability、HTTP、SignalR、供应商 SDK 或真实密钥。NativeAOT、NetWasm、.NET 12 WASI 各自重放短循环、16 次决策、32 个工具、3 层子任务和 1 MiB 临界输入。记录峰值、字节量、模型与工具次数、每步互操作和冷恢复时延。离线假模型仅证明编排，真实服务幂等、宿主唤醒和资源消耗另存独立证据。
+归档 HA-01..10、F24 的提交/发送/确认轨迹、旧版快照回读、公开 API 和两个 NuGet 单独消费结果。核查主包不带 Execution、Reliability、HTTP、SignalR、供应商 SDK 或真实密钥。NativeAOT、NetWasm、.NET 12 WASI 各自重放短循环、16 次决策、32 个工具、3 层子任务和 1 MiB 临界输入。记录峰值、字节量、模型与工具次数、每步互操作和冷恢复时延。离线假模型仅证明编排，真实服务幂等、宿主唤醒和资源消耗另存独立证据。
 
 ## 上游行为与实施映射
 
@@ -72,4 +87,4 @@ number	phase	intent	key	remaining	revision	output
 7	Completed	-	-	0,0,45	1	1
 ```
 
-两次 prepare 都回同一修订的可信计数。第一个模型回 Calls、callId=c1、sum(2,3)，工具返回 5，第二个模型回 Completed 与文本 5，提交确认版本 1。运行两遍，第二遍每行后都销毁进程，用同一个存储和已确认回执恢复。原始工具参数、记录顺序、预算、一次修订和输出须相同。另在第 3 行截断，宿主存入待批项，重放批准和同键不同参数，后者拒绝。只有受理确认时行号仍为 3，工具已执行却无确定结果时保留原记录并进入核对，取得原业务结果才能进入第 4 行。第 6 行提交后响应丢失只能以原键与原字节核对，修订仍为 1。回退时停接新定义，保持旧定义、审批绑定和去重表到未决运行清零，不能降级为本地新运行。
+两次 prepare 都回同一修订的可信计数。第一个模型回 Calls、callId=c1、sum(2,3)，工具返回 `{"Total":5}`，第二个模型回 Completed 与文本 5，提交确认版本 1。运行两遍，第二遍每行后都销毁进程，用同一个存储和已确认回执恢复。原始工具参数、记录顺序、预算、一次修订和输出须相同。另在第 3 行截断，宿主存入待批项，重放批准和同键不同参数，后者拒绝。只有受理确认时行号仍为 3，工具已执行却无确定结果时保留原记录并进入核对，取得原业务结果才能进入第 4 行。第 6 行提交后响应丢失只能以原键与原字节核对，修订仍为 1。回退时停接新定义，保持旧定义、审批绑定和去重表到未决运行清零，不能降级为本地新运行。

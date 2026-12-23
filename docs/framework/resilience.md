@@ -21,6 +21,11 @@ RS07 对 Never、ReadOnly、ProviderKey 各注入第一次提交未知、二次�
 
 RS09 将策略置 Open 并挂起另一策略的等待者，重建实例。新实例快照应为 Closed、Active=Waiting=Sampled=Failed=Generation=0，旧等待者不恢复，未决副作用仍在持久层。更换选项版本时提供重复 MaxAttempts、未知字段、过大整数三种输入，拒绝生成可执行策略。重放分类数值越界时零回调。
 
+### 时间与提交竞态
+
+- RS10 在 `RetryLoopTests.cs` 使用 t=0、TotalMs=3000、StableKey=k，证明截止为 3000 则回调 0 次，改 3001 后第一次 Unknown、下一次 NotSubmitted 且不再重试，最终仍 Unknown。改第二次为已确认成功，返回原值并只记一次成功。将证明在退避期撤销，第二次调用计数 0。四参构造器即使提供 k 也必须拒绝 ProviderKey。
+- RS11 `AdmissionTests.cs` 让释放槽、排队 100ms 和总限 100ms 同刻发生，等待者回调 0 次、NotSubmitted、timeout，仍在运行者释放后 Active=Waiting=0。同刻父取消改为抛父令牌。RS12 `BreakerTests.cs` 用 RS04 的迟到成功验证 Sampled=Failed=1，接着及时永久拒绝计数不变。抖动返回 exclusiveUpperBound、非法观察值、成功携重试头分别断言拒绝及无第二次发送。
+
 ## M4 发布验收
 
 从实际 NuGet 分别消费单次、全策略两个程序，对比直调完成值、同步抛错、异步完成、退避取消与 8 个并发请求，NativeAOT、NetWasm、.NET 12 WASI 分轨记录 p50/p99、每次所分配对象与 CPU、排队峰值、压缩尺寸。10000 次拒绝后无遗留等待者、没有后台任务、无超预算新尝试，运行时依赖中不允许 Polly、ASP.NET Core 或宿主 SDK。

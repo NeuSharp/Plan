@@ -10,7 +10,7 @@
 ## M2 · 独立实现
 
 1. P1 在 `ProviderMap.cs` 按已验证上下文查精确二元键。A、a、B、b 分别断言大小写、未登记和租户隔离。让 a 的请求重用 b 的 store，拒绝且零访问。含前缀的键长度 1024 字节通过，1025 拒绝，中文按 UTF-8 算。路径 ../k、非法长度、过期上下文不得进入 SDK。
-2. P2 在 `src/Kx.Providers.Cloudflare/R2Store.cs` 按能力转换，写入 [0,1,2,3]，Range(1,2) 得 [1,2]，读取长度超过剩余部分时提前 EOF。错误 ETag 的 Get 只给 metadata，错误 ETag 的 Put 不改对象。零长度正确匹配返回 body，缺失返回 Missing。关闭条件写能力，断言没有 HEAD/PUT 回退。
+2. P2 在 `src/Kx.Providers.Cloudflare/R2Store.cs` 按能力转换，写入 [0,1,2,3]，Range(1,2) 得 [1,2]，Range(3,2) 得 [3] 后正常 EOF，Range(4,1) 报 providers.range。错误 ETag 的 Get 只给 metadata，错误 ETag 的 Put 不改对象。零长度正确匹配返回 body，缺失返回 Missing。关闭条件写能力，断言没有 HEAD/PUT 回退。
 3. P3 在 `UploadPump.cs` 处理一次只读一片、取消、EOF、Complete、Abort 与清理。假响应让 Complete 之后丢回执，返回 Unknown，后续不重试也不 Delete。跨请求传输被拒绝，清理另抛异常时仍保留首个原因。源和目标释放次数分开断言。
 4. P4 在 `ObjectListings.cs` 重放三页，第一张不满 limit，第二张为空且 truncated，第三张终止。仍读取三页。再次重放 x→x、x→y→x、truncated 无 token 及无限产生新 token，分别在重复、缺失或页数上限停止。中途取消、租户前缀污染均不得交付下一页。
 
@@ -21,6 +21,12 @@
 
 * P7 在不同租户、相同租户不同 store、更换 prefix 或 limit 后复用 cursor，断言零次远端 List。token 大小 4096/4097、累计 262144/262145 字节分别允许/拒绝。返回超量项、重复键、缺 ETag、Size 为 9007199254740992、跨前缀对象和非截断页附游标，整页拒绝且消费计数为零。含百分号的键原样往返，组合字符和预组字符不混为一键。
 * P8 声明源长 65536，实际 65535、65536、65537，分别观察短读终止、EOF 后单次提交、额外一字节触发单次 Abort。注入错误 ETag、错误 Size 的写回执，返回 Unknown 且无后续删写。范围长度 2 且实际只读出 1 时，下次 EOF 报 providers.length，reader 关闭一次。校验固定泵缓冲、尾片与单字节探针上界，分离 SDK 内部内存。
+
+### P3/P6/P8 消费者复核
+
+1. 在 `UploadPumpTests.cs` 令宿主只有在 readable 被订阅后才能完成第一个 Write。分别传 0、65536、65537 字节，进入 Complete 前宿主启动次数为 0、0、1，已送字节为 0、0、65536。此时 Abort，三个键均不可见。另跑一次 Complete，精确读回全部字节。E06 在带 ifMatch 和仅创建两种请求中分别注入 `CfPortException("cloudflare.precondition_failed", Submission.NotSubmitted)`。Begin 抛出时读源、Abort、Dispose、Complete 均为 0。改为 65537 字节输入，首片 65536 字节的 WriteAsync 抛出时读源=1、Write=1、Abort=1、upload.Dispose=1、Complete=0，宿主 put=1。两者返回 PreconditionFailed 且 Info=null，source 均由调用方释放。清理再抛错也不改结果。再将首片错误改为 cloudflare.transport 与 SubmittedUnknown、仅将先前的 Observation 改为 SubmittedUnknown、取消写入条件却保留原错误，三组均为 Unknown、Info=null，清理次数不变，不再发起 put 或 Delete。
+2. `CreateOnlyTests.cs` 分别替换为未实现 ICfR2Create、缺 create_only、缺 abort_before_commit 的桥。三次 Create 都在读取源之前拒绝，不允许触发 HEAD。先后及并发向新键 `s1` 创建 [1] 和 [2]，用独立绑定回读只见唯一胜者。顺序测试为 Committed、PreconditionFailed，健康并发时各一个，失败方 Info=null。丢掉胜者回执时只能得到 Unknown 和 PreconditionFailed，确认无覆盖。真实宿主若不支持通配条件，关闭 CreateOnly 并保留读写其他资格。
+3. 外层消费夹具 `SnapshotObjectTests.cs` 使用主体隔离的两个前缀和同一对象名，写入 32769 字节。篡改读回内容的最后一个字节、丢掉写回复、重启后撤销权限，均不得提交新引用。授权正常的重启读取应与原文逐字节一致。覆盖、清理和跨主体读取次数为 0。复用 E05 的大对象输入，主包测试不引用任务引擎。独立的对象键编码测试使用 tenant=a、subject=u、runId=operationId=`00000000000000000000000000000001`、role=start，data 为 32769 个 0 字节。这组原始输入只测试对象层，不作为合法 Start 解码。精确 ID 为 `s_0dd1057c09db69ac116673e6570e8b7a8c4100bc3873a998d77ae15b84234ac2`。同输入重试返回相同 ID，正文最后一字节改为 1 时取得另一 ID，原值不变。
 
 ## M4 · 按能力验收
 

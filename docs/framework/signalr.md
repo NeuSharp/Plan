@@ -55,6 +55,18 @@ print((b'{}' + rs + answer).hex())
 3. 在一条挂起的反向 RPC 回复中分别注入无 result、result:null、error 与 result:null 共存、同 ID 第二条完成。前两项保留差异，后两项关闭 1002。对没有 ID 的通知，不能生成伪造 ID 作为回包。
 4. 上传包含 `\u001E` 的字符串必须解成一个带控制字符的值，记录数仍为一。改成原始 0x1E 时断为非法记录并关闭。连入两个连接障碍测试，一侧刻意卡住写入，另一侧握手和 Ping 仍可推进，证明没有跨连接共享写锁。
 
+### H09–H11 · 连接全生命周期复验
+
+1. H09 在 Clients 同时启动 .NET、Blazor WebAssembly 和 JS 的真实应用，以 [官方流客户端](https://learn.microsoft.com/en-us/aspnet/core/signalr/streaming?view=aspnetcore-11.0) 分别订阅两项、首项取消、上传两项和发送无结果通知。记录帧与完成回调。组件卸载后订阅归零，另一连接仍能调用。两次同时消费同一协商句柄，只有一次 101，另一次 404。29999 ms 与 30000 ms 用不同句柄分别得 101 与 404。直连端报告空 ID 时仍比对服务端目录。
+2. H10 在 CallRegistryTests 先上传 s1，再反向请求，目标选号 s2。先让上传所属业务失败，再发迟到 s1 数据及终态，s2 仍只收到自己的结果。注入另一条 s1 Completion 则关闭 1002。用同步回送输出验证登记先于发送。撤销出站授权后通知发送数 0。
+3. H11 在 CfHubBridgeTests 构造两个短生命周期出口 A/B。A 的流首项写出后挂起，B 在休眠配置接收 Ping 和取消，只有 B 发一次 Ping 回复并先退出。销毁 B 后放行 A，仅 A 发一次无错误终态，B 零次失效写。另在常驻配置阻塞 A 写，推进到上次确认写后的 15 秒并调用 TickAsync(B,context)，B 未完成且实际写入为零。放行 A 后 B 仅发已入队的 Ping，全局并发写峰值为 1，两路出口均无跨借用期访问。注入 A 写失败，B 的待发工作失败并退出，A 的帧不在 B 重试。累计 4095 个 ID 保存并恢复，再接一个成功，多一个只关闭并允许重连。连接创建后 3599999 ms 唤醒成功，重新保存后 3600000 ms 拒绝，期间握手应答累计恰好 1。目录丢失、计数不一致或零长度附件分别验证不执行业务。
+
+### H12 · E03 连接占号和逐次入场
+
+* M2 在 CallRegistryTests 注册连接 c1，路径 /hub，主体 A，租户 T，trace 为 32 个 1，取消令牌 ct，now=100、截止 150。入站 Echo 调用 ID 7，目录记录先收到 (c1,7,A,T)，再进入 HubAdmission，入参主体和租户均为 null，trace、ct 和 150 均保持。让验证器返回同租户主体 B，到期 140，权限明确 Permit。只允许在 A 的连接分区占号一次，B 分区零写入，短租约释放一次，返回 ID 7 的 security.forbidden，scope 和 handler 均为 0。重复 ID 7 在目录拒绝，关闭 1002，Gate 调用总数仍为 1。
+* 新建独立会话让验证器返回 A/T，同样到期 140。等待 release 挂起时 scope 为 0，放行后 scope 只开一次，业务见 A/T 与截止 140。改成公开操作，验证器调用 0，业务见匿名。再分别注入已绑定的 Gate 入参、错误连接租户、准入尚未完成时收到取消，依次断言 security.forbidden、关闭 1008 且占号 0、业务调用 0。
+* M3 在 CfHubBridgeTests 对照两个时间点。恢复时受控会话已变 B/T，拒绝恢复，零占号。唤醒时仍是 A/T，流首项写成功后变成 B/T，第二项写入 0 次，原 scope 释放一次，错误终态一次。重新认证为 A/T 并以已确认游标新订阅，序号重新从 1 开始，旧会话不再写入。
+
 ## 上游行为与实施映射
 
 唯一主参照为 ASP.NET Core SignalR，锁定主线提交 `115002ae995bb61bf4e25b725a6be81e88355207` 的 [DefaultHubDispatcher 源码](https://github.com/dotnet/aspnetcore/blob/115002ae995bb61bf4e25b725a6be81e88355207/src/SignalR/server/Core/src/Internal/DefaultHubDispatcher.cs) 和 [HubConnectionHandlerTests 测试](https://github.com/dotnet/aspnetcore/blob/115002ae995bb61bf4e25b725a6be81e88355207/src/SignalR/server/SignalR/test/Microsoft.AspNetCore.SignalR.Tests/HubConnectionHandlerTests.cs)。按官方状态机核对 JSON v1。主线用来补充边界，实际兼容结果分别以锁定的 .NET 11.0.1 和 JS 11.0.0 客户端判定。DO 休眠、限额与重授权是额外约束。

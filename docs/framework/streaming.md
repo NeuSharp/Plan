@@ -55,6 +55,12 @@ print(writes, sum(sizes))
 | 16 个 4096 字节块，第一个写仍挂起 | 峰值含挂起项为 65536，下一字节不得入队。挂起项结算后释放全部对象，无后续 Move |
 | 同时触发父取消与独立枚举取消，再注入清理失败 | 仅一次取消出口，清理错误只记诊断，lease 已解除注册，禁止执行第二遍释放 |
 
+### S-Ownership · 按实际调用顺序验证
+
+* M2 在 LifecycleTests 中先 Get 后立刻 Dispose，源 Get、网络打开、取消注册均为 0，第二次 Get 抛 streaming.consumed。另用 getter 读取两次就抛的源，连读 Guard.Current 两次得同一条事件且 getter 次数为 1。令 getter 在返回时取消，外层 Move 抛取消、无 Current、源 Dispose=1、lease 活跃数=0。
+* M3 在 ReplayTests 先读 H=44，登记前插入 45，复读即交付。再在登记后插入 47 并丢弃通知，46 被谓词过滤，推进脚本时钟 999 ms 无项，1000 ms 交付 47，Sequence 仍连续。下轮等待时取消，等待者和读事务均为 0。篡改租户且位置已过期仍得 streaming.cursor，正确归属已裁剪位置才得 streaming.expired。
+* M3 在 AdapterPressureTests 固定在途一项 4096 字节与 15 个等大待发项。第 17 个回调不得复制，退订同步回调第 18 项也不入队。先释放 15 个未发缓冲，当前写实际完成才释放最后一个，overflow 一次、退订一次、无尾部成功信号。独立模拟正常完成与两项排队，必须先交付两项再返回 false。
+
 ## 上游行为与实施映射
 
 唯一主参照为 Reactive Streams JVM，锁定提交 `a625d3aba756e9842ad1291a5b73f5db280b6168` 的 [AsyncIterablePublisher 源码](https://github.com/reactive-streams/reactive-streams-jvm/blob/a625d3aba756e9842ad1291a5b73f5db280b6168/examples/src/main/java/org/reactivestreams/example/unicast/AsyncIterablePublisher.java) 和 [PublisherVerification 测试](https://github.com/reactive-streams/reactive-streams-jvm/blob/a625d3aba756e9842ad1291a5b73f5db280b6168/tck/src/main/java/org/reactivestreams/tck/PublisherVerification.java)。以下 do 系列方法属于内部 SubscriptionImpl，测试名是该验证类的方法。采用需求量、顺序和终止语义，将 Executor 和 request(n) 转为 C# 枚举器逐项拉取。持久游标与字节上限采用 Kx 专用断言，不能从 JVM 测试合格推导恢复性。

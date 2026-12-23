@@ -18,7 +18,9 @@
 | N03 `Rules/ProxyBypass.cs` | 具体变量、new 后直调、隐式 this、显式 this、base 调受保护成员 | 前两条各 KXANA002，后三条各 KXANA003，不重复。接口变量调用和未标记同名重载无诊断。以实现映射确认引用程序集的接口 |
 | N04 `Rules/ContinuationEscape.cs`、`Rules/DroppedAwait.cs` | 返回 next、存字段、返回捕获委托、局部函数转换后赋属性、直接丢弃异步 next、丢弃 Pipeline.InvokeAsync、直接丢弃两种 DisposeAsync | 前四项 KXANA004，中两项 KXANA005，末两项 KXANA006。内部局部函数即时执行、直接 await、返回实际 Task、await using、无关同名方法均无诊断 |
 
-另做盲区对照。把 continuation 存为 object 后再经未分析的委托传出，不要求静态规则发现；在实际代理返回后再调用，运行时必须拒绝 aop.invalid_next。只保留 Task 未 await 时检查 aop.unjoined。静态缺失不得视为放行结论。
+另做盲区对照。把 continuation 存为 object 后再经未分析的委托传出，不要求静态规则发现；在实际代理返回后再调用，运行时必须拒绝 aop.invalid_next。用闸门使 Task 在策略退出时仍未完成，实际代理在 F08 检查 aop.unjoined。独立阶段只判定静态诊断。静态缺失不得视为放行结论。
+
+N09 `OperationShapeTests.cs` 逐次替换同一方法体，直接 `next();`、`_ = next.Invoke();`、`Task<int> _ = next();`、`return next();` 的 KXANA005 个数依次为 1、1、0、0，前两者 span 分别为 next 和 Invoke。另以 `Task<int> _;` 预先声明真实变量再赋值，也为 0。普通 await 和 await using 无额外规则命中。静态 object 字段初始化为 Context、赋给同名实例字段、直接 Context 自动属性加初始化器，KXANA001 个数为 1、0、1。两个接口同时映射同一实现，this 调用只报 003，this.other 调用只报 002，显式接口变量零条。将调用名改成隐藏基类成员的非接口方法，零条。
 
 ## M3 集成与故障
 
@@ -30,6 +32,8 @@
 - F08 单独使用实际 Aop 运行库、Generators 与 Analyzers 的联合消费者，重跑 N01 的真实规则去重和 N08 全部向量。经别名声明带 ref 的代理接口方法，另有生成文件内同签名普通成员，预期恰好一条定位用户参数的 KXAOP002，零 KXANA 重复。改成单 DTO 后诊断清空、代理可调用。把代理替换为具体目标验证新增一条 KXANA002。领域专有异步事务、重试嵌套和逃逸向量各自复用 N05–N07 骨架。
 
 N08 `VersionAndOwnershipTests.cs` 独立阶段用版本 1 的公开签名夹具对每条已接入规则运行已知违规，确认依赖解析与回调实际命中。缺失引用时不生成虚假诊断。注入版本 2 或删去必要签名后，仅分析器消费者的正向命中测试必须失败，不能将零诊断判为可用。F08 换成真实运行库，先重放合法基线和版本变异。双插件消费者分别收到唯一 KXGEN001/002。为一个用户 DTO 同时声明 KxJson 和 RPC，嵌入 CredentialRef 后确认 Security 检查只在同一用户成员发 KXSECURITY004 一次。将字段改为普通 string 并只引入非法 JSON 版本，仅报 KXSERIALIZATION001，零 KXANA 重复。
+
+N10 `DomainOperationTests.cs` 在已接入领域规则的版本 1 夹具运行，F08 换真实包。CommitAsync 的 stage 由具名参数传入 async void 方法组、直接把 writer 装箱存字段、在同一 store 内再次提交，按次只得 KXRELIABILITY001、002、003。修正为普通同步方法、只调用 Put、把第二次提交移至外层 await 之后，各为零。用两个默认 Options 实例嵌套 RunAsync 得 KXRESILIENCE001，内层改成 MaxAttempts=1 清零。Never 回调中先等待 vendor.WriteAsync(req)，若返回 Unknown 再写同一 req 得 KXRESILIENCE002，换成 vendor.LookupAsync(req) 清零。相同源放在标记为自动生成的树中不报告，交换语法树顺序后用户位置不变。Sqlite 叶包缺席时只停用 CommitSqliteAsync 检查，基础提交违规必须仍命中。
 
 ## M4 发布验收
 

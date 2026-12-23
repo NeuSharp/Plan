@@ -23,7 +23,7 @@ def table(name, columns):
         reader = csv.DictReader(file, delimiter="\t")
         require(reader.fieldnames == columns.split(), name + " header")
         rows = list(reader)
-    require(all(None not in row and all(row.values()) for row in rows), name + " shape")
+    require(all(None not in row and all(v and v == v.strip() for v in row.values()) for row in rows), name + " shape")
     return rows
 
 
@@ -54,6 +54,16 @@ def catalog(packages, gates):
     for name, row in by_name.items():
         if name.lower() in MODULES:
             require(row["module"] == name.lower(), "Wrong primary owner " + name)
+    # The portable contracts can gain a reverse edge without forming a cycle.
+    # Keep the optional DTO codec and the legacy data slice independent.
+    require(all("Serialization" not in edges for edges in refs.values()), "Codec must be opt-in")
+    require(not refs["Sqlite"] and not refs["Cloudflare.Abstractions"], "SQL baseline dependency")
+    require(refs["Testing"] == {"Core"}, "Test fixture leakage")
+    require(all(by_name[target]["module"] == "sqlite"
+                for name in by_name if by_name[name]["module"] == "sqlite"
+                for target in refs[name]), "SQL slice must not import upper modules")
+    require(all(by_name[name]["module"] == "sqlite" or "Sqlite" not in edges
+                or name == "Reliability.Sqlite" for name, edges in refs.items()), "SQL adapter leakage")
     tuple(TopologicalSorter(refs).static_order())
     require(distinct([g["owner"] for g in gates], "gate owners") == MODULES, "Gate coverage")
     require(distinct([g["id"] for g in gates], "gate IDs") ==
@@ -96,6 +106,12 @@ def flows(gates):
         require(len({row[k] for k in ("fixture", "cut", "assertion", "recovery")}) == 4,
                 "Incomplete scenario " + row["id"])
     require(covered == {g["id"] for g in gates}, "Unknown or unreachable gate")
+    by_flow = {row["id"]: set(row["gates"].split(",")) for row in rows}
+    require({"F02", "F09", "F10", "F17"} <= by_flow["E02"], "Missing rollback prerequisite")
+    require({"F11", "F19", "F23", "F24"} <= by_flow["E05"], "Missing recovery prerequisite")
+    require(by_flow["E09"] == {"F27"} and all("F27" not in group for key, group in by_flow.items()
+                                            if key != "E09"), "Document work is independent")
+
     return rows
 
 
@@ -135,10 +151,36 @@ def references(content, path):
     return len(rows)
 
 
+def acceptance(gates, modules):
+    """Require one named fixture from every actor, even those without a package."""
+    rows = table("acceptance.tsv", "gate driver cases targets negative_control")
+    by_id = {g["id"]: g for g in gates}
+    require(distinct([r["gate"] for r in rows], "test packets") == set(by_id), "Incomplete test packets")
+    distinct([r["driver"] for r in rows], "joint drivers")
+    content = {m: (ROOT / (m + ".md")).read_text().partition(MAPPING)[0] for m in modules}
+    for row in rows:
+        key = row["gate"]
+        require(row["negative_control"].strip(), key + " missing negative control")
+        require(re.fullmatch("[A-Z][A-Za-z0-9]+", row["driver"]), key + " driver")
+        targets = distinct(row["targets"].split(","), key + " target")
+        require(targets == {"D"} if key == "F27" else targets <= {"M", "A", "N", "N+", "W", "B", "C", "R"},
+                key + " incompatible targets")
+        actors = []
+        for assignment in row["cases"].split(","):
+            module, sep, refs = assignment.partition("=")
+            actors.append(module)
+            require(sep and refs, key + " invalid case reference")
+            for case in distinct(refs.split("+"), key + " cases"):
+                if module in content:
+                    require(re.search(r"(?<![\w.-])" + re.escape(case) + r"(?![a-zA-Z0-9_-])",
+                                      content[module], re.ASCII), f"{key}: unknown case {module}/{case}")
+        require(actors == by_id[key]["participants"].split(","), key + " participant drift")
+    return {r["gate"]: r for r in rows}
+
 def documents(modules, gates):
     require(modules and modules <= MODULES, "Empty or unknown module selection")
     expected = {f"{m}.md" for m in MODULES} | {"README.md", "packages.tsv", "gates.tsv", "flows.tsv"}
-    expected.add("design.lock.json")
+    expected.update({"design.lock.json", "acceptance.tsv"})
     require({p.name for p in ROOT.iterdir() if p.name != ".DS_Store"} == expected, "Framework file roster")
     nav = (ROOT / "README.md").read_text()
     for name in MODULES:
@@ -152,8 +194,9 @@ def documents(modules, gates):
         require(content.count("\n```") % 2 == 0, f"Unclosed code block in {path}")
         gate = next(g["id"] for g in gates if g["owner"] == path.stem)
         require(re.search(rf"\b{gate}\b", content), f"Missing {gate} in {path}")
-        steps = re.findall(r"^##+\s+.*?\b(M[1-4])\b", content, re.M)
+        steps = re.findall(r"^##[ \t]+(M[1-4])\b", content, re.M)
         require(steps == ["M1", "M2", "M3", "M4"], f"Stage order {path}: {steps}")
+    acceptance(gates, modules)
     samples.verify(ROOT, modules)
     print(f"Checked {total} implementation mappings in {len(paths)} module plans")
 
