@@ -89,9 +89,19 @@ class Brief(unittest.TestCase):
         self.assertIn(b"PRD25", files["Plan.md"])
         self.assertNotIn(b"PRD29", files["Plan.md"])
 
+    def test_core_packet_stays_independent_of_end_to_end_apps(self):
+        spec = b.acceptance(self.data[2], {"core"})
+        files = b.material("core", self.data, spec, self.start, self.finish, lambda _: "Own", lambda _: "Core")
+        self.assertEqual(set(files), {"Design.md", "Plan.md"})
+        body = files["Plan.md"].decode()
+        self.assertIn("PK.Core", body)
+        self.assertNotIn("### 负责 E", body)
+        self.assertFalse(self.start["core.M1"])
+        self.assertEqual(self.finish["PK.Core"], {"core.M1"})
+
     def test_frozen_dispatch_oracle(self):
         self.assertEqual(self.finish["SQ-ORACLE"], {"sqlite.M1", "SQ-CI", "SQ-SURFACE"})
-        expected = "84a44fe9a1ac79abe10b35ba09b927080108be809446ca890a0d86accc331583"
+        expected = "dcf524ae3280fd9738784266c43cd8d014938633a6507dad13da768c5bd988b6"
         sheet = b.ci_oracle(self.start, self.finish)
         self.assertEqual(sha256(sheet.encode()).hexdigest(), expected)
         packages, refs, gates = self.data

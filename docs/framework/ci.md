@@ -54,7 +54,7 @@ vectors = python3 eng/ci/vectors.py
 
 [应用表](experience.tsv) 按 F 的 owner 逐一绑定首个消费用例。对 minimal 固定 app，另五种取同名切片。执行 `python3 eng/ci/schedule.py --experience repositories`，断言 data、data、RP04 以及入口、变体和结果三项非空且互异。`brief.py` 仅附该模块行。故意删除行、把 web 改配 app、用别的模块用例代替或复制变体作断言，必须失败。表中模板名仅用于确定业务夹具，Python 不执行产品 CLI。
 
-给 Boot 增加领域引用、让数据主包直接接桥、删仓库的 Data 依赖，分别失败。去掉 E11 的 F30 或交换 E13 首项，虽有其他场景覆盖仍须失败。E10、E11、E13、E15 要 F29@R，E02、E11、E12、E14、E18 要 F09@M、F17@M。测试撤销 SQ-TX 时重新打开 Data 的集成和 E11、E12、E14，保持 Core 的独立结论。
+给 Boot 增加领域引用、让数据主包直接接桥、删仓库的 Data 依赖，分别失败。把 E01 的 owner 改成 Core、去掉 E11 的 F30 或交换 E13 首项，虽有其他场景覆盖仍须失败。E10、E11、E13、E15 要 F29@R，E02、E11、E12、E14、E18 要 F09@M、F17@M。测试撤销 SQ-TX 时重新打开 Data 的集成和 E11、E12、E14，保持 Core 的独立结论。
 
 变更 data.md、repositories.md、routing.md、sharding.md、projection.md 或 migrations.md 时除 framework 还触发 outbox。DA08 的 `shop_controls()` 用两个文件库分别重跑有无行数保护的批次，每次关闭重开。固定 A 库存 (1,2)、B (7,1)，首批多取一行 03、02、01，返回 03、02，以 02 继续得 01、o1。去掉保护，陈旧版本更新影响零行却产生 o2 及事件。恢复保护后再用新库重跑。人工制造事件唯一键冲突，订单和库存必须一同回滚。该检查只验证本地 SQLite 断言的区分能力。
 

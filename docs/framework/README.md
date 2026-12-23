@@ -88,12 +88,12 @@ python3 eng/ci/framework.py --impact serialization
 | M3 模块集成 | 本模块主包、适配层实际依赖的 M2 及指定桥就绪。验证本模块所有桥、版本升级和失败恢复 | 本模块拥有的真实实现通过，表外协作者以固定输入或端口替身重放。真实跨模块回归归对应 F，记录不能互用 |
 | M4 模块验收 | M3 后可立即准备包、全新安装、裁剪、负例、成本和回退 | 依赖模块的指定验收节点齐全，按目标单独裁定。主包可被独立验证；缺桥的目标不得宣称整个组合通过 |
 | F 联合验证 | [参与方](gates.tsv)全部 M3 已就绪，由 owner 组装真实组合 | 参与方 M4 和真实断言通过。F31 为 RP17 另等 PK.Data.Projection。F39 只与 PK.Cloudflare.Runtime 比对清单。F27 只使用文档夹具和两个文档仓，在 ci.M3 后开始，ci.M4 后结案 |
-| E 端到端 | [场景表](flows.tsv)所列 F 全部通过。归该行首个 F 的 owner 执行 | 原始输入、故障分支、恢复和清洁重跑全部满足该行断言，未决副作用逐条有归属 |
+| E 端到端 | [场景表](flows.tsv)所列 F 全部通过。由该行独立的 owner 执行 | 原始输入、故障分支、恢复和清洁重跑全部满足该行断言，未决副作用逐条有归属 |
 
 * `--ready` 接收**已验收且含全部前置**的 ID 集合。`can_start` 允许并行准备，`can_finish` 表示证据前置已齐，仍需审查实际结果。传入孤立 M4、越过已知依赖、重复或未知 ID 都失败。不得将 `--waves` 的推演回填为实际进度。
 * Core 仅凭自己的 M1→PK.Core→M2→M3→M4 独立推进。Security、Aop、Http 等在自身 M1 和 Core.M1 后即可并行主包工作。Serialization 无运行时前置，静态生成的验收需 generators.M2。生成驱动与分析器先交基础设施，领域实现者并行开发各自特性。F07 再用 17 个特性重放跨程序集、双桥、DTO 与 REL17 的提交后监听。F08 验证两个插件的诊断归属，并用真实 Data 和 Repositories 重放同步与不透明委托。F17 加入 DA08 对照 REL20 的两条原子写入口。
 * sqlite.M1 后可同时准备 SQ-BUILD、SQ-CI、SQ-SURFACE 和 SQ-ORACLE。最早只有 SQ-BUILD 可独立结案。SQ-PORTS、SQ-BRIDGE 仅是数据库端口和实现的前置。普通 Worker 独立推进，F10 才合验两侧的生命周期。Reliability 的原子适配需要 SQ-TX。流式 RPC 的 HTTP 桥需要 Http.Sse 在 http.M3 就绪，单项 Rpc.Http 消费不等待它。SQL 详情以 [SQLite](sqlite.md) 和原 SQ 任务逐项合取，旧分支名仅用于追溯。
-* Boot 的运行时只接 Core。Scheduler 和 Batch 共用 Execution 的编译特性，两者 M2 各自对接 generators.M2，双桥同装只在 E19 进行。boot.M2 与 repositories.M2 需要 generators.M2，后者同时需要 SQ-GEN。data.M2 等待分析器的同步写入诊断，data.M3 等待 SQ-TX、sqlite.M3 与 reliability.M3，迁移工具的 M4 另验 PK.Boot.Tool 兼容入口与 PK.Sqlite.Tool 的快照交接。Reliability 的生成声明复用 Messaging 特性。分析器的元数据夹具只读取 Data、Projection 和 Repositories 等公开声明，不等待两个运行时包，避免循环。
+* Boot 的运行时只接 Core。Scheduler 和 Batch 共用 Execution 的编译特性，两者 M2 各自对接 generators.M2，双桥同装只在 E19 进行。boot.M2 与 repositories.M2 需要 generators.M2，后者同时需要 SQ-GEN。data.M2 等待分析器的同步写入诊断，data.M3 等待 SQ-TX、sqlite.M3 与 reliability.M3，迁移工具的 M4 另验 PK.Boot.Tool 兼容入口与 PK.Sqlite.Tool 的快照交接。Reliability 的生成声明复用 Messaging 特性。分析器的元数据夹具只读取 Data、Projection 和 Repositories 等公开声明，不等待相应运行时包，避免循环。
 * 核心、可选编解码、生成驱动、Testing 和宿主探针与 SQL 可以同时准备。若同一负责人暂时只能取一个已就绪任务，先处理阻断下游的合同修正，再取 SQ、Core、编译期工具、Testing、WASM，其他按本页表序。该优先级只用于分配空闲时间，不产生新依赖。
 
 ## 从联合用例到可实施的测试
@@ -127,7 +127,7 @@ python3 eng/ci/framework.py --impact serialization
 
 ## 应用级联合验收
 
-所有路径由首个 F 的负责人保留整组输入，按 [场景表](flows.tsv) 的故障点复验。每次在全新目录重建并先跑无故障对照。各 F 的目标与独立证明由 `schedule.py --scenario Enn` 展开。每个场景开始前先运行它列出的全部 F。
+所有路径由场景表指定的负责人保留整组输入，按 [场景表](flows.tsv) 的故障点复验。每次在全新目录重建并先跑无故障对照。各 F 的目标与独立证明由 `schedule.py --scenario Enn` 展开。每个场景开始前先运行它列出的全部 F。
 
 | 编号与负责人 | 输入、顺序与故障 | 通过条件和回退 |
 | --- | --- | --- |

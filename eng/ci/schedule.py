@@ -165,7 +165,6 @@ def primary_target(scenario):
 
 def scenario_packets(gates, spec):
     """Compile obligations per host, keeping build and external probes separate."""
-    owners = {g["id"]: g["owner"] for g in gates}
     supported = {k: set(v["targets"].split(",")) for k, v in spec.items()}
     require(all(ts <= {"M", "A", "N", "R", "B", "C", "D"} for ts in supported.values()), "Unknown target")
     result = {}
@@ -194,7 +193,7 @@ def scenario_packets(gates, spec):
         for entry in additional:
             gate, target = entry.split("@")
             require(target in supported[gate], key + " missing " + entry)
-        result[key] = {**row, "owner": owners[steps[0]],
+        result[key] = {**row,
                        "runs": {t: list(dict.fromkeys([s + "@" + t for s in runtime] + additional))
                                 for t in ("M", "A", "N", "D") if t in targets}}
     return result

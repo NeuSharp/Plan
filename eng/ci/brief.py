@@ -68,7 +68,7 @@ def providers(name, data, finish):
         "boot": {"migrations"},
         "migrations": {"sqlite", "boot"},
         "execution": {"scheduler", "batch"},
-        "scheduler": {"generators"}, "batch": {"generators"},
+        "scheduler": {"generators", "batch"}, "batch": {"generators"},
         "management": {"boot", "cloudflare", "resilience"},
         "cloudflare": {"boot", "providers", "sqlite"},
         "generators": {"scheduler", "batch"},
@@ -177,6 +177,7 @@ def material(name, data, spec, start, finish, plan, design):
     instructions += f"{requirement['outcome']}。{requirement['recovery']}。\n"
     route = experience(gates, spec)[name]
     instructions += "\n\n## 应用验收\n\n"
+    instructions += "下列命令供上层消费验证。基础项目的独立构建只使用本页的直接引用，不等待模板或联合验收。\n\n"
     project = "Inventory" if name == "management" else "Shop"
     instructions += f"`dotnet kx new {project} --starter {route['starter']}` → `cd {project}` → `dotnet tool restore` → "
     instructions += "`dotnet kx build` → "
@@ -189,7 +190,7 @@ def material(name, data, spec, start, finish, plan, design):
         instructions += "模板仅提供对照应用。验收在宿主外独立执行 M 和 A，工具或服务不得打进 Worker。"
     instructions += f"\n\n{route['case']} · {route['entry']}\n\n{route['override']}\n\n{route['assertion']}\n"
     for flow in flows(gates):
-        if flow["gates"].split(",")[0] == entry["id"]:
+        if flow["owner"] == name:
             instructions += f"\n### 负责 {flow['id']} · {flow['name']}\n\n"
             instructions += f"先验收 `{flow['gates']}`。{flow['fixture']}。{flow['cut']}。"
             instructions += f"{flow['assertion']}。{flow['recovery']}。\n"
