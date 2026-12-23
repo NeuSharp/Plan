@@ -10,7 +10,7 @@
 
 ## M2 并行路由
 
-`run.py` 从真实 PR 或 push 取变更路径，单次求检查集合，传模块选择给 framework.py。以 `python3 eng/ci/framework.py --impact ai` 检查 AI、Harness 和命中用例的归属者。对只改 ai.md 的事件，`checks` 必须恰为 framework，不触发 SQL 重放。只改 reliability.md 时 Plan 另跑 outbox。变更三张表、框架首页或锁文件触发全框架检查，改 CI Python 触发全部检查与自测。混合变更取并集。验证 `--list --json` 中的 reasons、framework_modules、framework_gates 和 framework_flows 与执行结果相同。
+`run.py` 从真实 PR 或 push 取变更路径，单次求检查集合，传模块选择给 framework.py。以 `python3 eng/ci/framework.py --impact ai` 检查 AI、Harness 和命中用例的归属者。对只改 ai.md 的事件，`checks` 必须恰为 framework，不触发 SQL 重放。只改 reliability.md 时 Plan 另跑 outbox。变更四张共享表、框架首页或锁文件触发全框架检查，改 CI Python 触发全部检查与自测。混合变更取并集。验证 `--list --json` 中的 reasons、framework_modules、framework_gates 和 framework_flows 与执行结果相同。
 
 独立 SQL 对照用 `python3 eng/ci/outbox.py`。A、B 各一个版本 1 的实体，A 首次提交 e，旧版本被 CHECK 拒绝，版本 2 重复 e 被唯一键拒绝，B 同键成功。故意去掉守卫，A 旧版本可产生 phantom。读回两个实体版本均为 2、audit 仅两行、intent 恰三行、guard 空、整数与文本 2^53+1 精确。此对照证明待验收断言能检出错误，不计入宿主通过数。
 
@@ -54,7 +54,7 @@ vectors = python3 eng/ci/vectors.py
 
 [应用表](experience.tsv) 按 F 的 owner 逐一绑定首个消费用例。对 minimal 固定 app，另五种取同名切片。执行 `python3 eng/ci/schedule.py --experience repositories`，断言 data、data、RP04 以及入口、变体和结果三项非空且互异。`brief.py` 仅附该模块行。故意删除行、把 web 改配 app、用别的模块用例代替或复制变体作断言，必须失败。表中模板名仅用于确定业务夹具，Python 不执行产品 CLI。
 
-给 Boot 增加领域引用、让数据主包直接接桥、删仓库的 Data 依赖，分别失败。去掉 E11 的 F30 或交换 E13 首项，虽有其他场景覆盖仍须失败。E10、E11、E13 要 F29@R，E02、E11、E12 要 F09@M、F17@M。测试撤销 SQ-TX 时重新打开 Data 的集成和两条数据库流程，保持 Core 的独立结论。
+给 Boot 增加领域引用、让数据主包直接接桥、删仓库的 Data 依赖，分别失败。去掉 E11 的 F30 或交换 E13 首项，虽有其他场景覆盖仍须失败。E10、E11、E13、E15 要 F29@R，E02、E11、E12、E14 要 F09@M、F17@M。测试撤销 SQ-TX 时重新打开 Data 的集成和 E11、E12、E14，保持 Core 的独立结论。
 
 变更 data.md 和 repositories.md 时除 framework 还触发 outbox。DA08 的 `shop_controls()` 用两个文件库分别重跑有无行数保护的批次，每次关闭重开。固定 A 库存 (1,2)、B (7,1)，首批多取一行 03、02、01，返回 03、02，以 02 继续得 01、o1。去掉保护，陈旧版本更新影响零行却产生 o2 及事件。恢复保护后再用新库重跑。人工制造事件唯一键冲突，订单和库存必须一同回滚。该检查只验证本地 SQLite 断言的区分能力。
 
@@ -66,12 +66,12 @@ vectors = python3 eng/ci/vectors.py
 
 * 真实 Git 夹具将一条变更从 core.md 更名到 sqlite.md，必须同时选两侧，旧模块丢失导致目录清单失败。复原并拆成两文件真实内容修改后选择并集，清单通过。另用多提交 push、首推、含空格与汉字、删除和错误 head 验证边界。
 * 在 Plan 对 [锁](design.lock.json) 的内存副本删一个路径、把 gates.tsv 摘要换成全零，分别失败。用旧版 Design 对象替换完整提交值后，`--design` 校验拒绝内容不符。污染同级工作目录不改变 Git 对象读数。
-* 调度单测从空集开始，首次独立启动所有 M1。仅接受 sqlite.M1 后 SQ-BUILD、SQ-CI、SQ-SURFACE、SQ-ORACLE 均可启动，后三项暂不可结案。传入孤立的 core.M4、SQ-ORACLE 或 F01 必须失败。重复加入可结案集合直至覆盖 195 项，无剩余节点。调度演算不登记完成状态。
+* 调度单测从空集开始，首次独立启动所有 M1。仅接受 sqlite.M1 后 SQ-BUILD、SQ-CI、SQ-SURFACE、SQ-ORACLE 均可启动，后三项暂不可结案。传入孤立的 core.M4、SQ-ORACLE 或 F01 必须失败。重复加入可结案集合直至覆盖 199 项，无剩余节点。调度演算不登记完成状态。
 * 并行单测让两个检查互相等候，一个返回 1，另一个成功。两者都必须写完独立结果，入口最终失败。对 verification.py 注入 missing、skipped、cancelled、failure、额外 job 与格式错误，均不得给出通过。
 
 ### F27 确定性输入
 
-- Design 的锁定路径必须恰为 31 个模块对应的同名 md、README.md、packages.tsv、gates.tsv、flows.tsv。模块全集从门的唯一 owner 列与两仓独立声明的 MODULES 交叉验证。跨仓从固定 Git 对象重新枚举，缺页、多页、嵌套同名文件和表字节变化均失败。Plan 的 acceptance.tsv 独立核对 31 组目标，F10 末尾 C 改成 B 在此失败。E09 的 105→106 仅改共享 gates.tsv 的 F01 stimulus，旧锁拒绝。
+- Design 的锁定路径必须恰为 31 个模块对应的同名 md、README.md、product.md、packages.tsv、gates.tsv、flows.tsv、requirements.tsv。模块全集从门的唯一 owner 列与两仓独立声明的 MODULES 交叉验证。跨仓从固定 Git 对象重新枚举，缺页、多页、嵌套同名文件和表字节变化均失败。Plan 的 acceptance.tsv 独立核对 31 组目标，F10 末尾 C 改成 B 在此失败。E09 的 105→106 仅改共享 gates.tsv 的 F01 stimulus，旧锁拒绝。
 - 独立 CI 实施包附完整调度边、最早波次及撤回对照。每个节点的验收前置为 start 与 extra 的并集。下一轮取前置均已完成的全部节点，编号排序，与登记顺序无关。SQ-ORACLE 的验收前置为 sqlite.M1、SQ-CI、SQ-SURFACE，单独通过 SQ-BUILD 不能签收。撤销 SQ-TX 保留 integration.M3 与 harness.M3 的替身结果，撤销实际运行的 F20、F24。
 - 本地 Outbox 使用 item(tenant 主键,v)、intent(tenant,id 联合主键)、guard(ok 非空且 CHECK=1)、audit(tenant,v)，仅 AFTER UPDATE 写 audit。每步独立 BEGIN IMMEDIATE，按 tenant、版本更新后立即写 guard(changes())，再插 intent、清 guard 并提交，任一错误回滚整步。顺序是 A/1/e、A/1/stale、A/2/e、B/1/e、跳过 guard 的 A/1/phantom。第二步 CHECK 拒绝，第三步主键拒绝。两行 audit 为 A/2、B/2，三个意图 A/e、B/e、A/phantom。另以 9007199254740993 的整数及十进制文本转 INTEGER 对照浮点失真。REL14 在 SQL 内注入 30099/30100/30101 毫秒与槽版本 6/7，只有到期前且版本一致可以提交。删除时间条件的变体在等号处产生额外写入。
 
@@ -84,6 +84,12 @@ vectors = python3 eng/ci/vectors.py
 ### F27 场景证据混用
 
 以 `python3 eng/ci/schedule.py --scenario E07 --target N --evidence evidence.json` 核对候选清单。JSON 根只含 scenario、target、build、proofs。build 固定 product、plan、design 三个 40 位小写提交号与 input、toolchains 两个 64 位小写摘要。D 不涉及产品，product 固定使用 Plan 提交。proofs 为数组，每项只有 id（例如 F08@R）、lane（所服务的运行列 N）、完整同值 build、status（仅 passed）、evidence（本项原始证据 64 位摘要）。必须与 runs.N 一一对应，禁止重复键。C 的 sourceLane 对应本次运行列。Design 须与锁一致。更换单行工具链、替换列、删项、重复、blocked 或错摘要格式均失败。检查只核对清单一致性，实际验收需同时核对制品、原始报告和提交来源。
+
+### DX02 从产品需求到实物证据
+
+1. 两仓的 `framework.py` 分别读取 [需求表](requirements.tsv)。对 PRD01 修改优先级、负责人、场景或 case，删整行或用任务文本填充结果，分别失败。移除 T11 但保留 T10、把 CF17 从 F11 移出、让 E15 遗漏 F29@M，同样失败。工作单元的验收程序可以用 `schedule.py --requirement testing` 查看。
+2. Plan 的 [产品核验工具](../../eng/ci/product.py) 和 [独立反例](../../eng/ci/tests/test_product.py) 使用 [完整交付协议](product.md)。在临时目录生成合成成功清单，再分别删 PRD01、删非主路径 E03、替换候选提交、跨构建混用、重复引用一次观察、令故障未被检出、修改文件而保留原摘要，各轮必须单独失败。恢复干净输入后通过。仅验证文档工具行为，永不上传合成结果。
+3. 文档修改常规检查不启动 SDK，不读取云端，不需要产品证据目录。真实交付检查由发布负责人明确指定已归档材料。缺失环境仍保留未通过，不得生成占位报告。
 
 ## M4 两仓验收
 

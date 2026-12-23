@@ -22,7 +22,7 @@
 
 ## M4 独立发布
 
-按 Http 单包、Http.Sse、Cloudflare.Http 分别离线消费 nupkg。普通 HTTP 包不能出现 Streaming、Security 或宿主依赖。手写与生成路由相同输入逐项比对。托管、NativeAOT、NetWasm 与 .NET 12 WASI 候选分别跑请求和分块语料，归档实际加载程序集、路由表、首字节时延、流中断前后保留量、每帧跨宿主次数和压缩体积。对照直接宿主 handler，固定 1/100/1000 条路由，分别测字面命中、参数命中、404、1000 帧流。发布报告将通用字节流和 SSE 能力分列，任一未验证不得标为通过。
+按 Http 单包、Http.Sse、Cloudflare.Http 分别离线消费 nupkg。普通 HTTP 包不能出现 Streaming、Security 或宿主依赖。手写与生成路由相同输入逐项比对。托管、NativeAOT、NetWasm分别跑请求和分块语料，归档实际加载程序集、路由表、首字节时延、流中断前后保留量、每帧跨宿主次数和压缩体积。对照直接宿主 handler，固定 1/100/1000 条路由，分别测字面命中、参数命中、404、1000 帧流。发布报告将通用字节流和 SSE 能力分列，任一未验证不得标为通过。
 
 在 Plan 用 `python3 eng/ci/schedule.py --module http` 查看调度依赖。
 
@@ -70,6 +70,16 @@ print(wire.hex())
 3. M3 在 ControllerSliceTests 按序记录准入、Enter A/B、开域、绑定、验证、解析、调用、编码、关域、写、Leave B/A 和 Finish。B 抛 http.throttled 仅退出 A，429、零开域。撤权时零 Enter。并发租户分别种入请求门面，用 Design 的 SubmitChecks 回调核对检查器和业务构造器取得同一门面，scope 与门面不可串用，取消一次只影响一个请求。加入同键 Scoped 检查后，旧无委托建表调用须编译失败，显式传三参回调后恢复。断流、HEAD 复跑 H-Head、H-Commit，隐式 SSE HEAD 零过滤器。强行让过滤器两次触发业务必须被调用计数检出。
 4. M4 对比 HttpRoutes.OpenApiJson 的路径、默认值、参数位置、必需性、204 和错误媒体。旧 handler 与新控制器用同一请求分两次建表比较，逐操作切换。发布门槛是结果、权限、清理和文档均相符，失败恢复旧表，禁止双挂和写请求双跑。独立执行 F04、F07、F12 的原有断言。
 
+### H-Product 回执下载的产品验收
+
+1. M1 在 `tests/Kx.Http.Tests/FileResponseTests.cs` 构造 `GET /orders/42/receipt` 和相同路径的 HEAD 回退。源固定 [0,1,2,3]、标签 v1，以计数器分别记录准入、查元数据、打开区间、Start、Write、关闭。先用字面预期，不能用被测解析器生成期望。未授权时除了准入其余业务次数均为 0。
+2. M2 在 `src/Kx.Http/HttpFiles.cs` 实现条件顺序、范围裁剪、单读和末片保留。`Range: bytes=1-2` 加 `If-Range: "v1"` 返回 206、bytes 1-2/4、长度 2、[1,2]，只开 (1,2)。改为 `bytes=3-` 或 `bytes=-1` 都返回 [3]。`bytes=4-` 返回 416、bytes */4。`If-None-Match: W/"v1"` 返回 304，未命中的 If-Match 为 412，HEAD 带 Range 为 200 和长度 4。后四组打开次数 0。过期 If-Range 与越界 Range 同时出现必须返回 200 和完整四字节，交换判断次序的反例将误得 416。补测带逗号的标签、空对象、多段及超大数字，确保没有溢出或重复开源。
+3. M3 用先返回一字节再短读的源验证已提交时仅 Abort 一次。一次交齐四字节后再多给一字节，首片已是末片，未提交，返回 500。查元数据后立即覆盖，open 返回 null 得 409，零旧版正文。另做浏览器真实 GET、HEAD、304、206 和客户端取消。M4 在 web 切片用静态映射消费；选装对象存储的独立应用才连 [P10](providers.md)。N 的传输适配器若不能保证原始长度、禁止变换和版本条件，则停用此路由，普通查询保持可用。
+
+**2026-12-24 上游实验。** 使用末表最后一行固定提交的原始文件，GraalVM JDK 25.0.5.1、Spring Framework 7.1.1 的 core、beans、web、messaging，JUnit Console 6.0.3、Mockito 5.23.0 和 AssertJ 3.27.7。以 `javac -parameters` 编译并将输出目录置于依赖之前，加载 mockito-core javaagent 后直接选择对应测试类。文件为 HttpRange.java 与 HttpRangeTests.java，原始测试 25/25 通过。对照包含旧 If-Range 先于非法范围的分支。Spring 另支持日期与多段，Kx 选择忽略这些条件下的分段读取。无跳过或失败。此实验未加载产品程序集。
+
+**编译反例。** 在仅登记本模块生成特性的独立夹具里，给合法记录增加一个类型为 `sealed class FormFailure : Exception` 的成员，再替换为 KxException 的外部派生类。两次分别断言 KXHTTP005，定位该成员或其所属参数。还原原合同后诊断消失。测试附加引用不进入主包。
+
 ## 上游行为与实施映射
 
 主参照为 Spring Framework 的 WebFlux，锁定提交 `6774ccd8e29d35898ef2fa47073e86ade0fc0501` 的 [请求映射源码](https://github.com/spring-projects/spring-framework/blob/6774ccd8e29d35898ef2fa47073e86ade0fc0501/spring-webflux/src/main/java/org/springframework/web/reactive/result/method/RequestMappingInfoHandlerMapping.java) 与 [请求映射测试](https://github.com/spring-projects/spring-framework/blob/6774ccd8e29d35898ef2fa47073e86ade0fc0501/spring-webflux/src/test/java/org/springframework/web/reactive/result/method/RequestMappingInfoHandlerMappingTests.java)。沿用分层匹配与单事件写出，将反射调用与 Reactor 调度改为静态路由和显式 await。缓存写条件、Webhooks、批次、Worker 和流式终态作为 Kx 附加场景逐项验证。
@@ -86,7 +96,10 @@ print(wire.hex())
 | 8 | [RequestResponseBodyMethodProcessor.resolveArgument](https://github.com/spring-projects/spring-framework/blob/6774ccd8e29d35898ef2fa47073e86ade0fc0501/spring-webmvc/src/main/java/org/springframework/web/servlet/mvc/method/annotation/RequestResponseBodyMethodProcessor.java#L140-L175) | [RequestResponseBodyMethodProcessorTests.resolveArgumentRequiredNoContent](https://github.com/spring-projects/spring-framework/blob/6774ccd8e29d35898ef2fa47073e86ade0fc0501/spring-webmvc/src/test/java/org/springframework/web/servlet/mvc/method/annotation/RequestResponseBodyMethodProcessorTests.java#L174-L181) | ArgumentBinder 按声明读取唯一请求体，验证后解析控制器 | H-Orders 缺体 400，空白 Note 仅验证失败 |
 | 9 | [ResponseEntityResultHandler.handleResult](https://github.com/spring-projects/spring-framework/blob/6774ccd8e29d35898ef2fa47073e86ade0fc0501/spring-webflux/src/main/java/org/springframework/web/reactive/result/method/annotation/ResponseEntityResultHandler.java#L116-L189) | [ResponseEntityResultHandlerTests.responseEntityHeaders](https://github.com/spring-projects/spring-framework/blob/6774ccd8e29d35898ef2fa47073e86ade0fc0501/spring-webflux/src/test/java/org/springframework/web/reactive/result/method/annotation/ResponseEntityResultHandlerTests.java#L179-L191) | ResultEmitter 从强类型结果选择状态、Location 与正文，统一受 Router 提交门约束 | H-Orders 201 仅暴露通过检查的 Location |
 | 10 | [HandlerExecutionChain.triggerAfterCompletion](https://github.com/spring-projects/spring-framework/blob/6774ccd8e29d35898ef2fa47073e86ade0fc0501/spring-webmvc/src/main/java/org/springframework/web/servlet/HandlerExecutionChain.java#L131-L169) | [HandlerExecutionChainTests.earlyExitInPreHandle](https://github.com/spring-projects/spring-framework/blob/6774ccd8e29d35898ef2fa47073e86ade0fc0501/spring-webmvc/src/test/java/org/springframework/web/servlet/HandlerExecutionChainTests.java#L78-L85) | Router 只逆序退出已成功进入的过滤器，拒绝绕过准入 | H-Orders B 拒绝后只退出 A，开域 0 次 |
+| 11 | [HttpRange 的 resolveRanges](https://github.com/spring-projects/spring-framework/blob/6774ccd8e29d35898ef2fa47073e86ade0fc0501/spring-web/src/main/java/org/springframework/http/HttpRange.java#L152-L168) | [HttpRangeTests 的 resolveRangesIgnoresInvalidRangeWhenIfRangeDoesNotMatch](https://github.com/spring-projects/spring-framework/blob/6774ccd8e29d35898ef2fa47073e86ade0fc0501/spring-web/src/test/java/org/springframework/http/HttpRangeTests.java#L146-L156) | `HttpFiles` 先判表示版本，再选一个字节区间。日期和多段不进入部分读取。 | H-Product 过期 If-Range 搭配错误 Range 仍读完整表示，匹配时只读两字节。 |
 
 第 1 步和第 6、7 步的参考语料并行准备。第 2、3 步基于同一份路由表并行，第 4 步通过后接第 5 步。第 6、7 步在 Streaming 契约冻结后独立实现，合流时运行 F12 和 E03。SSE 或 Worker 桥回归时回退该桥与对应宿主清单，已开始的流只关闭，客户端持已确认游标重连。若为授权、路由或响应状态错误，回退整组 Http 与生成器产物，并重放全部 7 步。
 
 第 8 至 10 步在基础合同冻结后并行准备夹具，集成后复跑本页业务切片，任何权限、兼容或释放断言失败均阻止该入口发布。
+
+第 11 步依赖第 1 步的路由匹配和响应提交门。用独立四字节源验收，真实对象存储由应用另行组装。

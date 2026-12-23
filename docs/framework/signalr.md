@@ -30,7 +30,7 @@
 
 ## M4 发布证据
 
-以单独的 Kx.SignalR nupkg 消费 H01–H07，检查无 ASP.NET Core、Roslyn 和厂商程序集。客户端测试进程与 guest 分开。对托管、NativeAOT、NetWasm、官方 WASI 候选分别记录协议版本矩阵、首帧与完成延迟、发送队列峰值、最大在途调用、32/256 连接下每连接占用、慢客户端影响和跨宿主写次数。比较手写静态表与生成表。归档脱敏帧、测试版本、关闭码分布及能力限制；单次调用、双向结果、上传、休眠分别判定，任何缺证项不发兼容声明。
+以单独的 Kx.SignalR nupkg 消费 H01–H07 和 H18，检查无 ASP.NET Core、Roslyn 和厂商程序集。客户端测试进程与 guest 分开。对托管、NativeAOT、NetWasm分别记录协议版本矩阵、首帧与完成延迟、发送队列峰值、最大在途调用、32/256 连接下每连接占用、慢客户端影响和跨宿主写次数。比较手写静态表与生成表。归档脱敏帧、测试版本、关闭码分布及能力限制；单次调用、双向结果、上传、休眠分别判定，任何缺证项不发兼容声明。
 
 ### H08 · 稳定客户端的帧语料
 
@@ -83,6 +83,16 @@ print((b'{}' + rs + answer).hex())
 3. M3 让 A 事件启动 follow，B 事件取消，调用仅用 A 的门面和出口，源及 scope 释放一次，回一条正常 Completion。挂住写入且排队量从 65536 增至 65537，关闭 1013，零静默丢弃或二次分派。另在出队前撤权，复跑 H15。把门面改成连接字段应被并发事件测试检出。
 4. M4 用两种官方客户端各执行一次调用、订阅和 dispose，检查 H08、H13、H16，记录客户端实收和服务器实际写入。进程内切片不代表兼容结论。逐 target 替换静态 handler，回退恢复旧表并要求重连，不变更协商协议。
 
+### H18 在用户的两个终端间复核通知
+
+1. M1 在 `tests/Kx.SignalR.Tests/UserDeliveryTests.cs` 建常驻双桩。A/u1 的 c1、c2 均登记 orders.changed，B/u1 的 c3 另属一个租户。以已授权 A/u1 更新 Id=7 的订单，传入同一条 `[{"Id":"7"}]`。索引按 c2、c1、c1 返回，后两项完全相同。预期顺序 c1、c2，各一条 type=1、无 invocationId、target=orders.changed，结果 (2,0,0)，c3 无调用。
+2. M2 在 `src/Kx.SignalR/HubUsers.cs` 实现只读快照预检与逐一等待。夹入 c3、同 ID 异会话、33 条、匿名 caller 分别验证整体零写。令 c2 在排队后撤权，c1 仍成功，结果 (1,1,0)。令 c1 写失败、c2 保持授权，结果 (1,0,1)。第一项成功后取消 caller，第二项不得进入，已发送项不重试。收集发送数、准入次数和活动链接归零。
+3. M3 以 web 切片和两个官方客户端订阅 orders.changed，断开 c1 后重连取得 c4，下一次只给 c2 和 c4。所有连接断开返回 (0,0,0)。M4 单独验证 N 的常驻出口资格，不能常驻的宿主不得用首事件出口替代。去掉发送前复验的负例必须检出撤权后额外写入。目录故障只停用主动通知，不能影响已获准的独立请求。
+
+**2026-12-24 上游实验。** 使用末表最后一行固定提交的原始文件，GraalVM JDK 25.0.5.1、Spring Framework 7.1.1 的 core、beans、web、messaging，JUnit Console 6.0.3、Mockito 5.23.0 和 AssertJ 3.27.7。以 `javac -parameters` 编译并将输出目录置于依赖之前，加载 mockito-core javaagent 后直接选择对应测试类。文件为 SimpMessagingTemplate.java、StubMessageChannel.java 与 SimpMessagingTemplateTests.java，原始测试 10/10 通过。对照只证明按用户选择目标、报头与参数处理。Kx 的租户校验、撤权、Hub 帧和真实客户端另验。无跳过或失败。此实验未加载产品程序集。
+
+**编译反例。** 在仅登记本模块生成特性的独立夹具里，给合法记录增加一个类型为 `sealed class FormFailure : Exception` 的成员，再替换为 KxException 的外部派生类。两次分别断言 KXSIGNALR004，定位该成员或其所属参数。还原原合同后诊断消失。测试附加引用不进入主包。
+
 ## 上游行为与实施映射
 
 主参照为 ASP.NET Core SignalR，锁定主线提交 `115002ae995bb61bf4e25b725a6be81e88355207` 的 [DefaultHubDispatcher 源码](https://github.com/dotnet/aspnetcore/blob/115002ae995bb61bf4e25b725a6be81e88355207/src/SignalR/server/Core/src/Internal/DefaultHubDispatcher.cs) 和 [HubConnectionHandlerTests 测试](https://github.com/dotnet/aspnetcore/blob/115002ae995bb61bf4e25b725a6be81e88355207/src/SignalR/server/SignalR/test/Microsoft.AspNetCore.SignalR.Tests/HubConnectionHandlerTests.cs)。按官方状态机核对 JSON v1。主线用来补充边界，实际兼容结果分别以锁定的 .NET 11.0.1 和 JS 11.0.0 客户端判定。DO 休眠、限额与重授权是额外约束。
@@ -99,7 +109,10 @@ print((b'{}' + rs + answer).hex())
 | 8 | [HubConnectionHandler.HubOnDisconnectedAsync](https://github.com/dotnet/aspnetcore/blob/115002ae995bb61bf4e25b725a6be81e88355207/src/SignalR/server/Core/src/HubConnectionHandler.cs#L423)、[SendCloseAsync](https://github.com/dotnet/aspnetcore/blob/115002ae995bb61bf4e25b725a6be81e88355207/src/SignalR/server/Core/src/HubConnectionHandler.cs#L462) | [HubConnectionHandlerTests.ConnectionLifetimeNotificationClosesConnectionWithReconnectAllowed](https://github.com/dotnet/aspnetcore/blob/115002ae995bb61bf4e25b725a6be81e88355207/src/SignalR/server/SignalR/test/Microsoft.AspNetCore.SignalR.Tests/HubConnectionHandlerTests.cs#L2369) | CfHubBridge.Save 和 Restore 只对空闲连接恢复版本化引用，失连走新连接，不能恢复正在运行的调用 | F14 唤醒后取消只交付首项，F05 撤权后 0 次调用，损坏附件强制新握手 |
 | 9 | [DefaultHubDispatcher.Invoke](https://github.com/dotnet/aspnetcore/blob/115002ae995bb61bf4e25b725a6be81e88355207/src/SignalR/server/Core/src/Internal/DefaultHubDispatcher.cs#L370-L421) | [HubConnectionHandlerTests.HubMethodCanReturnValueFromTask](https://github.com/dotnet/aspnetcore/blob/115002ae995bb61bf4e25b725a6be81e88355207/src/SignalR/server/SignalR/test/Microsoft.AspNetCore.SignalR.Tests/HubConnectionHandlerTests.cs#L802-L825) | HubMethodsEmitter 将业务方法降为 HubHandler，授权验证后才解析控制器 | H17 单次有 ID 的提交只有一次 Completion，坏 DTO 零构造 |
 | 10 | [ConcurrentWebSocketSessionDecorator.tryFlushMessageBuffer](https://github.com/spring-projects/spring-framework/blob/6774ccd8e29d35898ef2fa47073e86ade0fc0501/spring-websocket/src/main/java/org/springframework/web/socket/handler/ConcurrentWebSocketSessionDecorator.java#L146-L213) | [ConcurrentWebSocketSessionDecoratorTests.sendBufferSizeExceeded](https://github.com/spring-projects/spring-framework/blob/6774ccd8e29d35898ef2fa47073e86ade0fc0501/spring-websocket/src/test/java/org/springframework/web/socket/handler/ConcurrentWebSocketSessionDecoratorTests.java#L96-L118) | HubSession 写泵串行发送，超出字节预算关闭连接，不开放丢旧消息模式 | H17 写挂起后等待队列 65537 字节触发 1013 |
+| 11 | [SimpMessagingTemplate 的 convertAndSendToUser](https://github.com/spring-projects/spring-framework/blob/6774ccd8e29d35898ef2fa47073e86ade0fc0501/spring-messaging/src/main/java/org/springframework/messaging/simp/SimpMessagingTemplate.java#L208-L231) | [SimpMessagingTemplateTests 的 convertAndSendToUserWithEncoding](https://github.com/spring-projects/spring-framework/blob/6774ccd8e29d35898ef2fa47073e86ade0fc0501/spring-messaging/src/test/java/org/springframework/messaging/simp/SimpMessagingTemplateTests.java#L65-L77) | `HubUsers` 以租户内的精确主体定位当前连接，用逐连接授权代替拼路径。 | H18 同一主体的多连接分别裁定，异租户和离线连接零发送。 |
 
 第 1、2 步并行核对升级与记录边界，合并后启动第 3 步。第 4、5、6、7 步共享一份受控时钟与目录双桩并行实施。第 8 步须重放 H01–H16 和 E03。附件兼容回退时停用休眠，现有连接要求重新握手，禁用故障快照。若是协议编码错误，回退整套 Hub 包及适配器，不增加私有帧或重发未确认调用。
 
 第 9 至 10 步在基础合同冻结后并行准备夹具，集成后复跑本页业务切片，任何权限、兼容或释放断言失败均阻止该入口发布。
+
+第 11 步依赖出站写泵及准入。优先以常驻连接验证，缺少唤醒出口时仅关闭主动推送。

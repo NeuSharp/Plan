@@ -36,9 +36,15 @@ C12 `CloseRaceTests.cs` 让 A 的最外层释放器在首次 await 挂起。B �
 
 C13 `RequestInputTests.cs` 和 `DrainTests.cs` 只引用本模块。用同一槽为 A、B 开域传入不同只读门面。A 连读命中同一对象，B 只见自己的对象，缺省工厂计数 0。同名新槽或普通开域取该槽报 core.input_missing。传 Singleton、Transient、可释放对象均报 core.invalid_input，活动数不增加。重复注入通过 API 形状负编译和内部 TryAdd 失败分支分别验证。Singleton 读取已注入值仍为 core.captive_scope。首个 DrainAsync 后两种 OpenScope 均失败，A 关闭后 B 仍可发起解析。B 的释放器挂起时两次 Drain 均未完成，放行后即使释放器抛错也都完成，错误只给 B 的关闭者。随后根只销毁其自有实例。SDK 11.0.101 双异步释放器探针中外层错误遮住原错，C09 的显式汇合不能简化为两个 await using。
 
+### C14 外部容器借用和逐入口迁移
+
+1. M1 在 `tests/consumers/Kx.Core.cs` 增加独立调用者。固定共享 Client 实现 ICatalog 和 IAsyncDisposable，首次关闭后查价抛 ObjectDisposedException。旧入口与 Core 入口各查 42，均返回 7。ReadOnlyCatalog 仅实现 ICatalog，Lookup 只依赖 ICatalog 和 KxContext，自有异步清理计数器。另编译一个 sealed BadOrder 派生类，以 `base(new KxError("orders.invalid","Invalid order."))` 初始化，私有哨兵仅放只读 Detail。禁止重写 Error 的编译负例要定位在 override。
+2. M2 在 `ExternalOwnerTests.cs` 用同一 Client 建两根，每根独立工厂和槽。A 根两请求共用一个门面，B 根有第二个门面。三次 Lookup 各自保留正确主体、三次独立释放。令 A 的第二个请求清理挂起，此时 Drain 未完成，B 和旧入口仍读 7。放行并卸下 A，A 开域失败，B 继续工作。关闭 B 后再次从旧入口读取成功。此刻客户端释放数 0，宿主终止后恰为 1。门面构造总数 2。
+3. M3 换新进程，仅将 A 工厂改为直接返回原 Client。关闭 A 后释放数变 1，旧入口失败，测试必须检出。恢复门面后重复正常路径。Lookup 抛 BadOrder 时按 KxException 捕获同一对象，只投影登记码，哨兵和原消息不进入输出。再令其释放失败，依 C09 断言业务异常仍为第一项。M4 只装候选 Core，核对包依赖无宿主和验证库。
+
 ## M4 发布验收
 
-用只安装候选 Core 的独立消费者运行 C01 正例和 C02–C12 的适用切片，逐目标记录差异。托管、linux-x64 NativeAOT、NetWasm/workerd、.NET 12 WASI 候选独立记录。对比直接构造、只带 Context、三种槽深度 1/8/32、有无异步释放四组。固定 10000 次解析，记录实际槽创建数、峰值活跃数量、每次分配、CPU、墙钟、冷启动、压缩字节；托管并发单列。未使用 DI 的 Worker 不得根化生成器、反射扫描、上层模块和宿主 SDK。若链接器不能处理 ref struct 工厂、异步清理或取消链接，阻断对应目标声明，保留最小复现并重跑 C03/C07/C08/C11/C12。
+用只安装候选 Core 的独立消费者运行 C01 正例和 C02–C14 的适用切片，逐目标记录差异。托管、linux-x64 NativeAOT、当前 NetWasm/workerd（N）独立记录。对比直接构造、只带 Context、三种槽深度 1/8/32、有无异步释放四组。固定 10000 次解析，记录实际槽创建数、峰值活跃数量、每次分配、CPU、墙钟、冷启动、压缩字节；托管并发单列。未使用 DI 的 Worker 不得根化生成器、反射扫描、上层模块和宿主 SDK。若链接器不能处理 ref struct 工厂、异步清理或取消链接，阻断对应目标声明，保留最小复现并重跑 C03/C07/C08/C11/C12。
 
 ```sh
 python3 eng/ci/schedule.py --module core
@@ -62,5 +68,6 @@ python3 eng/ci/schedule.py --module core
 | 8 | [`CallSiteRuntimeResolver.VisitCache`](https://github.com/dotnet/runtime/blob/ee358105ac01d75539f3b08a5afd8230664af4ff/src/libraries/Microsoft.Extensions.DependencyInjection/src/ServiceLookup/CallSiteRuntimeResolver.cs#L135) | [`ServiceProviderContainerTests.GetRequiredService_ResolvingSameSingletonInTwoThreads_SameServiceReturned`](https://github.com/dotnet/runtime/blob/ee358105ac01d75539f3b08a5afd8230664af4ff/src/libraries/Microsoft.Extensions.DependencyInjection/tests/DI.Tests/ServiceProviderContainerTests.cs#L529) | 在 `KxRoot.OpenScope` 与槽发布之间只保留同步门闩，清理在锁外等待。WASM 用显式交错替代线程假设。 | C08 32 路只构造一次，1000 轮 A/B 交错中身份串用为 0。 |
 | 9 | [`ServiceProviderEngineScope.BeginDispose`](https://github.com/dotnet/runtime/blob/ee358105ac01d75539f3b08a5afd8230664af4ff/src/libraries/Microsoft.Extensions.DependencyInjection/src/ServiceLookup/ServiceProviderEngineScope.cs#L283) | [`ServiceProviderContainerTests.RootProviderDispose_PreventsServiceResolution_InChildScope`](https://github.com/dotnet/runtime/blob/ee358105ac01d75539f3b08a5afd8230664af4ff/src/libraries/Microsoft.Extensions.DependencyInjection/tests/DI.Tests/ServiceProviderContainerTests.cs#L334) | 把上游根释放后拒绝解析改为 `KxRoot.DisposeAsync` 在流结束前主动拒绝关闭，重建时不迁移缓存。 | C09 首项挂起时拒绝关闭，流结束按枚举器、scope、外层 lease 顺序清理。C10 新根不复用旧实例。 |
 | 10 | [DefaultSingletonBeanRegistry](https://github.com/spring-projects/spring-framework/blob/6774ccd8e29d35898ef2fa47073e86ade0fc0501/spring-beans/src/main/java/org/springframework/beans/factory/support/DefaultSingletonBeanRegistry.java#L727) | [disposableBean](https://github.com/spring-projects/spring-framework/blob/6774ccd8e29d35898ef2fa47073e86ade0fc0501/spring-beans/src/test/java/org/springframework/beans/factory/support/DefaultSingletonBeanRegistryTests.java#L57) | 在 KxRoot 区分根持有与请求借用，排空完成后再释放。 | C13 两次等待均完成，跨请求错读和借用对象释放均为零。 |
+| 11 | [DefaultSingletonBeanRegistry](https://github.com/spring-projects/spring-framework/blob/e800fef560027f0508e7c82af2115d7efa446e13/spring-beans/src/main/java/org/springframework/beans/factory/support/DefaultSingletonBeanRegistry.java#L556) | [DefaultSingletonBeanRegistryTests](https://github.com/spring-projects/spring-framework/blob/e800fef560027f0508e7c82af2115d7efa446e13/spring-beans/src/test/java/org/springframework/beans/factory/support/DefaultSingletonBeanRegistryTests.java#L58-L72) | 比对注册和销毁的边界。Kx 只拥有工厂返回的可释放对象，外部宿主以门面借出。 | C14 主机继续使用旧入口，错误归属必须令对照失败。 |
 
 第 1–2 步与第 3–5 步并行。第 6–7 步以第 3 步的所有权模型为起点，随后合流执行 8–9 和 F01。若生成路径与手写槽行为不等价，保留手写消费者并退回 G10。若链接取消、所有权或异步释放本身失效，阻断该宿主，不以忽略取消或同步阻塞降级。

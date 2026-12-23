@@ -7,7 +7,7 @@ import re
 import subprocess
 
 from checks import load, require
-from framework import MODULES, ROOT, acceptance, experience, read_catalog
+from framework import MODULES, ROOT, acceptance, experience, read_catalog, requirements
 from schedule import LOCK, SQ, STAGES, invalidated, lock_data, ready, schedule, validate_lock
 
 
@@ -85,6 +85,10 @@ def public_contract(name, consumer, read):
         elif consumer == "repositories":
             text += sections(read("docs/sqlite/api/codegen.md"), ("Consumer workflow", "Type and write policy",
                                                                     "Deterministic Roslyn output"))
+        if consumer == "data":
+            projection = sections(read(f"{ROOT}/sqlite.md"), ("S9 · 版本投影的独立 SQL 合同",))
+            require("projection_gate" in projection and "UPSERT" in projection, "Missing projection schema")
+            text += "\n" + projection
         if consumer in {"reliability", "data"}:
             text += sections(read("docs/sqlite/runtime/transactions.md"), ("C# entry points", "Batch contract and direct counts"))
     require(text.strip() and text.count("\n```") % 2 == 0, "Incomplete contract " + name)
@@ -123,6 +127,11 @@ def material(name, data, spec, start, finish, plan, design):
     instructions += edge_sheet(start, finish, [name + "." + s for s in STAGES])
     for key, value in {**entry, **spec[entry["id"]]}.items():
         instructions += f"\n* `{key}`　{value}"
+    requirement = requirements(gates, {name}, spec)[name]
+    instructions += f"\n\n## 产品验收 {requirement['requirement']} · {requirement['priority']}\n\n"
+    instructions += f"{requirement['user']}需要{requirement['need']}。\n\n"
+    instructions += f"{requirement['case']} → {requirement['gate']} → {requirement['scenario']}。"
+    instructions += f"{requirement['outcome']}。{requirement['recovery']}。\n"
     route = experience(gates, spec)[name]
     instructions += "\n\n## 应用验收\n\n"
     instructions += f"`dotnet kx new Shop --starter {route['starter']}` → `cd Shop` → `dotnet tool restore` → "

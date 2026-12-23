@@ -35,9 +35,15 @@ MSG09 将 Design 两个帧分别交原始 codec，以及装配了应用静态 JS
 
 - MSG17 驱动 QueueConsumer 输入 Bin=0、7、坏长度、7。第 1 条过滤并 Ack，第 2 条发布 1 次后 Ack，第 3 条隔离确认后 Ack，第 4 条通知故障 Retry(5)。验证拒绝来源不会先执行谓词，取消后不访问剩余项。将第 2 条原帧换回执重投，非持久计数增至 2，另跑 REL17 对照。
 
+### MSG19 · 同队列滚动升级
+
+1. M1 在 `tests/Kx.Messaging.Tests/MessageRolloutTests.cs` 手列 `stock.out → stock`，Kind=bin.counted，required 含 2、1、2 及另一目标的 3。M2 在主包 MessageTable.cs 收尾时冻结输入输出行，MessageRollout.cs 先校验全表再比较。手写与生成结果逐行一致，构造处理器、读写 codec、提交次数均为 0。调换顺序、版本 10 与 2、重复 required、缺目标均覆盖。
+2. M3 用 v1 接收器、双读接收器、只读 v2 接收器逐一检查，缺项依次为 `stock/bin.counted/2`、空、`stock/bin.counted/1`。另一个源有 v2 不得填补 stock。重复注册 stock/v1 仍报 KXMESSAGING001。负控去掉版本比较，第一组必须检出漏报。
+3. M4 回放原 v1、v2 帧各一次，切回 v1 写端再读旧帧一次。预期三个逐条 Ack。冻结一条历史待重放 v1，尝试仅启用 v2 读者须失败，原双读实例继续服务。清完历史、撤销可回退 v1 写端并提供保留期已过证明，再以仅 v2 的 required 重跑，缺项为空。
+
 ## M4 发布验收
 
-独立恢复两份包，纯 Messaging 消费者不得引用 Cloudflare、数据库或生成器程序集。手写与生成分发重放同一帧。NetWasm 与 .NET 12 WASI 分轨发布，比较 1/10/100 条每条 256 字节的手写直连对照、编码分配峰值、每批提交次数、每秒消息数和失败批 p99。门槛为每批 1 次提交，最多 1 个在处理条目，结束无挂起作用域，未使用的 codec 不进入最小 Worker。
+独立恢复两份包，纯 Messaging 消费者不得引用 Cloudflare、数据库或生成器程序集。手写与生成分发重放同一帧。当前 NetWasm（N）独立发布，比较 1/10/100 条每条 256 字节的手写直连对照、编码分配峰值、每批提交次数、每秒消息数和失败批 p99。门槛为每批 1 次提交，最多 1 个在处理条目，结束无挂起作用域，未使用的 codec 不进入最小 Worker。
 
 - MSG18 用 `dotnet kx test-slice worker` 编译 `tests/worker/Slice.csproj`，只替换外层宿主、时钟和 ID。通过 App.StartAsync、host.OpenScope、App.Counts(scope) 完成一次收发。生产 explain 仅对照绑定来源和依赖。输入键从冻结后的测试登记轨迹核对，过滤和隔离计数从本次测试执行核对，三处均不得包含消息原文。另用 Stock 在接收时发布本地事件，无显式导出 Stock 也能编译，接收域和订阅域各构造一次，两个域均完成释放。单独裁剪本地事件例，产物没有云和数据库程序集。
 
@@ -66,5 +72,6 @@ MSG09 将 Design 两个帧分别交原始 codec，以及装配了应用静态 JS
 | 7 | [queue.c++ · QueueEvent](https://github.com/cloudflare/workerd/blob/d5599301371e2e0bc7232da1371eacdffb5c7d5f/src/workerd/api/queue.c%2B%2B#L528) | [queue-metadata-test.js · queue](https://github.com/cloudflare/workerd/blob/d5599301371e2e0bc7232da1371eacdffb5c7d5f/src/workerd/api/tests/queue-metadata-test.js#L8) | `QueueConsumer.cs` 把队列指标与确认状态分离，死信回放由原帧和来源重新判定。 | MSG08 缺指标与正常路径决定相同，死信记录能按 ID 对回原消息。 |
 | 8 | [ApplicationListenerMethodAdapter.java · processEvent](https://github.com/spring-projects/spring-framework/blob/6774ccd8e29d35898ef2fa47073e86ade0fc0501/spring-context/src/main/java/org/springframework/context/event/ApplicationListenerMethodAdapter.java#L256) | [AnnotationDrivenEventListenerTests.java · conditionDoesNotMatch](https://github.com/spring-projects/spring-framework/blob/6774ccd8e29d35898ef2fa47073e86ade0fc0501/spring-context/src/test/java/org/springframework/context/event/AnnotationDrivenEventListenerTests.java#L588) | MessageDispatch 用静态谓词控制单个调用，队列过滤项显式确认。 | MSG17 未命中 0 次业务调用，已确认 1 次。 |
 | 9 | [ApplicationListenerMethodAdapter.java · resolveOrder](https://github.com/spring-projects/spring-framework/blob/6774ccd8e29d35898ef2fa47073e86ade0fc0501/spring-context/src/main/java/org/springframework/context/event/ApplicationListenerMethodAdapter.java#L142) | [AnnotationDrivenEventListenerTests.java · orderedListeners](https://github.com/spring-projects/spring-framework/blob/6774ccd8e29d35898ef2fa47073e86ade0fc0501/spring-context/src/test/java/org/springframework/context/event/AnnotationDrivenEventListenerTests.java#L613) | LocalEvents 在作用域内依序等待，显式比较同序签名。 | MSG16 A 完成前 B 调用次数为 0。 |
+| 10 | [JmsListenerEndpointRegistry.getListenerContainerIds](https://github.com/spring-projects/spring-framework/blob/6774ccd8e29d35898ef2fa47073e86ade0fc0501/spring-jms/src/main/java/org/springframework/jms/config/JmsListenerEndpointRegistry.java#L87-L105) | [createWithDuplicateEndpointId](https://github.com/spring-projects/spring-framework/blob/6774ccd8e29d35898ef2fa47073e86ade0fc0501/spring-jms/src/test/java/org/springframework/jms/config/JmsListenerEndpointRegistryTests.java#L41-L47) | 沿用 Spring JMS 的唯一登记和可枚举端点，Kx 按静态线路和版本审查升级。 | MSG19 旧读者拒绝新发送版本，双读才放行。 |
 
 第 1 步先冻结帧，2/3 并行，4 接 3，5 接 2，6 与 7 再用同一真实绑定复核。回退时若宿主结果不匹配，停用该绑定，不降级为自动确认；恢复双读消费者后才切回既有发布版本，保留隔离库与 Inbox 的原始键。

@@ -64,9 +64,17 @@ empty1      4b58433100000000000003e800000000000007d0
 3. M3 在 `Composition/PriceTests.cs` 预填后让 Retire 冲突，旧值保留且 Remove=0；成功时 Remove=1，注入 unknown 后仍只写一次、记录一次，改为新权威版本可恢复。切换到请求级 KV 替身，TTL=59 在调用前拒绝。拒绝授权及校验失败时读取数 0，读取版本不一致时 Put=0。重放 CA09 的在途失效和手写同序列，核对发布者身份。
 4. M4 在下述矩阵保存 CA11 装配图、缓存实例数和目标/失效次数。另跑 [五次调用](validation.md#五个模块的本地对照实验)，三次读、两次回填、同租户命中一次。真实加载协调与帧隔离必须另测。
 
+### CA12 用读取阶段区分回源和业务失败
+
+1. M1 在 `tests/Kx.Cache.Tests/ReadThroughTests.cs` 以 v7 价格查询固定正常路径。Hit=0 时 Get、load、Put 为 1、0、0。真正 miss 时为 1、1、1，值为 42，ReadPath 为 Filled。传入同时支持 ILoadingCache 的桩，调用 GetOrLoadAsync 即令测试失败。保留 CA11 默认路径的独立断言。
+2. M2 在 `src/Kx.Cache/CacheReads.cs` 先核对 TTL，唯一的缓存故障回源处理只包裹 GetAsync。读取发生瞬态 cache.provider 时为 1、1、0 和 Bypassed。将完全相同的可重试错误改由 load 抛出，仍是 1、1、0，但必须保留异常。改为写出后确认丢失，结果为 1、1、1 与 cache.unknown。损坏、权限失败、非瞬态读取错误、读取期间取消均只读一次，无业务与回填。无效 TTL 三次计数均为 0。
+3. M3 以带授权的手写 Cache 阶段重复单元向量，入口拒绝时三个计数全部为 0。v7 加载返回 v8 时拒绝回填。Get 之后、load 结束前、Put 发出后依次停止，核对未发操作数和最后一次已发回执。将异常处理扩大到 load 与 Put 作为负控，必须检测出额外调用或错误成功。F06 用同一错序再验租户隔离。E16 再令下游只读请求在派发前命中开启的断路器。即使显示 RS15 的本地参考报价，缓存 Put 仍须为 0。
+
+**2026-12-24 本地对照。** 在隔离的 net11.0 控制台项目使用 SDK 11.0.101，清空 NuGet 源，以 `dotnet build -p:UseAppHost=true -c Release` 构建，直接运行宿主三次，逐字节比较输出一致。把同一个错误分别从查询缓存和业务源抛出，两条路径的业务、回填次数均为 (1,0)，只有前者成功。确认丢失为 (1,1)，损坏、取消均 (0,0)。该实验只检验手写对照的区分能力，产品实现和 NetWasm 仍按本页验收。
+
 ## M4 发布验收
 
-在 Plan 运行 `python3 eng/ci/schedule.py --module cache` 查阅依赖。将来以独立消费者比较直接读取、冷 miss、命中、同请求重叠、跨请求重叠与容量饱和，分别用 32 B、4 KiB、60 KiB 的值。普通 .NET、NativeAOT、NetWasm、.NET 12 WASI 记录每项错误码、帧字节、等待者释放、实际宿主次数、p95、峰值和压缩体积。主包消费不得携带 KV、SharpFlare 或编译器。CA01–11 的时序、计数、包闭包与平台资格放 `artifacts/framework/<sha>/cache/M4/`。F06 的双租户状态与复验计数在联合用例单独归档。迁移只切新 Schema，旧读者独立过期，回滚恢复旧命名空间并重新核验权限和版本。
+在 Plan 运行 `python3 eng/ci/schedule.py --module cache` 查阅依赖。将来以独立消费者比较直接读取、冷 miss、命中、同请求重叠、跨请求重叠与容量饱和，分别用 32 B、4 KiB、60 KiB 的值。普通 .NET、NativeAOT、当前 NetWasm 记录每项错误码、帧字节、等待者释放、实际宿主次数、p95、峰值和压缩体积。主包消费不得携带 KV、SharpFlare 或编译器。CA01–12 的时序、计数、包闭包与平台资格放 `artifacts/framework/<sha>/cache/M4/`。F06 的双租户状态与复验计数在联合用例单独归档。迁移只切新 Schema，旧读者独立过期，回滚恢复旧命名空间并重新核验权限和版本。
 
 ## 上游行为与实施映射
 
@@ -87,5 +95,6 @@ empty1      4b58433100000000000003e800000000000007d0
 | 9 | [DefaultHybridCache.RemoveAsync](https://github.com/dotnet/extensions/blob/ec513f282588f3913b27da41b51bca01c333b3a7/src/Libraries/Microsoft.Extensions.Caching.Hybrid/Internal/DefaultHybridCache.cs#L281) | [FunctionalTests.RemoveSingleKey](https://github.com/dotnet/extensions/blob/ec513f282588f3913b27da41b51bca01c333b3a7/test/Libraries/Microsoft.Extensions.Caching.Hybrid.Tests/FunctionalTests.cs#L23) | `MemoryCache.RemoveAsync` 只在已确认提交后由组合根驱逐。授权与验证优先于命中短路，驱逐失败不得重放写入。 | CA05 拒绝路径读取次数 0，写失败保留旧值，驱逐失败无业务重放。 |
 | 10 | [DefaultHybridCache.SetDirectL2Async](https://github.com/dotnet/extensions/blob/ec513f282588f3913b27da41b51bca01c333b3a7/src/Libraries/Microsoft.Extensions.Caching.Hybrid/Internal/DefaultHybridCache.L2.cs#L82) | [UnreliableL2Tests.WriteFailureInvisible](https://github.com/dotnet/extensions/blob/ec513f282588f3913b27da41b51bca01c333b3a7/test/Libraries/Microsoft.Extensions.Caching.Hybrid.Tests/UnreliableL2Tests.cs#L23) | `KvCache.PutAsync` 保留字节快照，显式区分未提交和发出后失联，禁止把远端写入失败隐藏为成功。 | CA07 发出后确认丢失为 cache.unknown，自动重写 0 次，预取消不发起 I/O。CA09 已确认提交后取消仍成功。 |
 | 11 | [CacheAspectSupport.evaluate](https://github.com/spring-projects/spring-framework/blob/e800fef560027f0508e7c82af2115d7efa446e13/spring-context/src/main/java/org/springframework/cache/interceptor/CacheAspectSupport.java#L545-L590) | [AbstractCacheAnnotationTests.testEvictException](https://github.com/spring-projects/spring-framework/blob/e800fef560027f0508e7c82af2115d7efa446e13/spring-context/src/testFixtures/java/org/springframework/context/testfixture/cache/AbstractCacheAnnotationTests.java#L163-L176) | Aop 代理只在写成功后失效，静态 CacheId 与权威版本限定键。 | CA11 提交失败不删除，确认后失效一次，已提交结果不因失效失败改变。 |
+| 12 | [AbstractCacheInvoker](https://github.com/spring-projects/spring-framework/blob/e800fef560027f0508e7c82af2115d7efa446e13/spring-context/src/main/java/org/springframework/cache/interceptor/AbstractCacheInvoker.java#L65) | [CacheErrorHandlerTests](https://github.com/spring-projects/spring-framework/blob/e800fef560027f0508e7c82af2115d7efa446e13/spring-context/src/test/java/org/springframework/cache/interceptor/CacheErrorHandlerTests.java#L77) | 按 Get、目标、Put 分离错误范围。读取瞬态故障可旁路一次，旁路成功不自动回填。 | CA12 同一错误从两个阶段抛出，目标计数均不超过一。 |
 
 并行顺序按 1 建立可控时序替身，2–5 依次冻结键与编码，6–8 使用替身并行开发本地索引、读者副本和登记撤销。9 等待本地状态机合并，10 只等待帧规范与 ICfKv。最后合跑 F06。回退时禁用新 Schema 的读写，先恢复旧编码器和键清单，过期或未验证的旧值直接绕过缓存读取权威数据，不跨版本猜测解码。

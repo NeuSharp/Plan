@@ -24,7 +24,7 @@ F15 OneRead 用 AI 的 StreamAsync 双桩作原始源。直接 `StreamPump.Guard
 
 ## M4 发布验收
 
-以单独 nupkg 驱动三类源（编译器异步迭代器、显式枚举器、抛错枚举器），托管、NativeAOT、NetWasm/workerd 和官方 WASI 候选分别复跑 M2，记录取消至释放、每项分配、峰值在途数、10000 项耗时与 gzip 增量。手写逐项 await 为同数据对照。提交工具链、实际 DLL、轨迹、发布摘要与失败分类，未通过的目标不声明支持。对比 1000 与 100000 项的保留缓冲，计数峰值均为 1；不可暂停双桩按 M3 单列。向 Http、Rpc、执行与模型消费者发布序号和游标向量，不引入反向依赖。
+以单独 nupkg 驱动三类源（编译器异步迭代器、显式枚举器、抛错枚举器），托管、NativeAOT、NetWasm/workerd分别复跑 M2，记录取消至释放、每项分配、峰值在途数、10000 项耗时与 gzip 增量。手写逐项 await 为同数据对照。提交工具链、实际 DLL、轨迹、发布摘要与失败分类，未通过的目标不声明支持。对比 1000 与 100000 项的保留缓冲，计数峰值均为 1；不可暂停双桩按 M3 单列。向 Http、Rpc、执行与模型消费者发布序号和游标向量，不引入反向依赖。
 
 在 Plan 用 `python3 eng/ci/schedule.py --module streaming` 查看调度依赖。
 
@@ -69,6 +69,12 @@ print(writes, sum(sizes))
 2. M3 web 切片分别走 HTTP 与 Hub 引用同一订单流，独立订阅。以 [J-Orders](serialization.md) 的 63 字节正文 D 原样代入 `event: item\ndata: {"sequence":"1","value":D}\n\n`，及 `{"type":2,"invocationId":"7","item":{"sequence":"1","kind":"item","value":D,"cursor":null}}` 加 RS。SDK 11.0.101 的 Encoding.UTF8.GetByteCount 分别实测 108、154，第二个限额计 153。LF 为单字节，未含 SSE 尾帧。该实验只验证字节构造。
 3. 挂住首写要求源 Move=1，转换成缓冲数组的负例会多一次 Move。解除后在第二次读取时断开，等待取消，零第三次读取、源及 scope 各释放一次。普通流传游标报 streaming.unsupported，切换 ReadAfter 后按 S-Bytes 重放并复验身份漂移。M4 发布前复跑 F12、F15，既有 StreamEvent 源不能出现第二层 value，未通过回退为原显式事件源。
 
+### S-Product 有界预览与内存归属
+
+1. M1 在 `tests/Kx.Streaming.Tests/CollectBytesTests.cs` 构造复用同一四字节数组的异步源，先后返回中间两字节 [1,2]、[3,4]，第三次 Move 返回 false，释放时覆写全数组。maxBytes=4 必须得到 [1,2,3,4]，源枚举 1 次、Move 3 次、Dispose 1 次。负例暂存 Memory 再拼接必须检出覆写。
+2. M2 在 `src/Kx.Streaming/StreamPump.CollectBytes.cs` 接 Events 和 Guard，不另建每项取消链。maxBytes=3 在第二项失败，第三次 Move 不发生。恰满后再给一字节、4097 个空片都报 streaming.overflow。maxBytes=0 与 4096 个空片正常返回空数组。-1、1048577 在源打开前拒绝。加上源读失败且释放失败、仅释放失败、首片后取消三组，均无可观察的成功前缀。
+3. M3 用 web 切片中的小型回执预览，分别以同步完成和挂起后完成的 Move 跑同一组，确认最多一个 Move 在途。M4 在托管和 N 归档有效数组容量峰值与片数。1 MiB 以内相同总字节拆成 1、64、4096 片，容量上界与片数无关。原长流基准的预读与缓冲数保持不变。
+
 ## 上游行为与实施映射
 
 主参照为 Reactive Streams JVM，锁定提交 `a625d3aba756e9842ad1291a5b73f5db280b6168` 的 [AsyncIterablePublisher 源码](https://github.com/reactive-streams/reactive-streams-jvm/blob/a625d3aba756e9842ad1291a5b73f5db280b6168/examples/src/main/java/org/reactivestreams/example/unicast/AsyncIterablePublisher.java) 和 [PublisherVerification 测试](https://github.com/reactive-streams/reactive-streams-jvm/blob/a625d3aba756e9842ad1291a5b73f5db280b6168/tck/src/main/java/org/reactivestreams/tck/PublisherVerification.java)。以下 do 系列方法属于内部 SubscriptionImpl，测试名是该验证类的方法。采用需求量、顺序和终止语义，将 Executor 和 request(n) 转为 C# 枚举器逐项拉取。持久游标与字节上限采用 Kx 专用断言，不能从 JVM 测试合格推导恢复性。
@@ -84,7 +90,10 @@ print(writes, sum(sizes))
 | 7 | [AsyncIterablePublisher.subscribe](https://github.com/reactive-streams/reactive-streams-jvm/blob/a625d3aba756e9842ad1291a5b73f5db280b6168/examples/src/main/java/org/reactivestreams/example/unicast/AsyncIterablePublisher.java#L45) | [optional_spec111_maySupportMultiSubscribe](https://github.com/reactive-streams/reactive-streams-jvm/blob/a625d3aba756e9842ad1291a5b73f5db280b6168/tck/src/main/java/org/reactivestreams/tck/PublisherVerification.java#L548) | IRecoverableStream.ReadAfter 每次重开独立枚举器，调用方提供已确认位置。上游多次订阅无持久性保证，ReplayTests.cs 另加断线与续读 | S-Bytes 写出顺序 43、44、44、45，重开序号从 1 开始。ReplayTests.cs 过期报 streaming.expired |
 | 8 | [AsyncIterablePublisher.doSend](https://github.com/reactive-streams/reactive-streams-jvm/blob/a625d3aba756e9842ad1291a5b73f5db280b6168/examples/src/main/java/org/reactivestreams/example/unicast/AsyncIterablePublisher.java#L150-L175) | [PublisherVerification.required_spec101_subscriptionRequestMustResultInTheCorrectNumberOfProducedElements](https://github.com/reactive-streams/reactive-streams-jvm/blob/a625d3aba756e9842ad1291a5b73f5db280b6168/tck/src/main/java/org/reactivestreams/tck/PublisherVerification.java#L203-L225) | Events 保持一次 Move 一次需求，不照搬迭代器预探测 | S-Orders 首写阻塞时 Move=1 |
 | 9 | [ServerSentEventHttpMessageWriter.write](https://github.com/spring-projects/spring-framework/blob/6774ccd8e29d35898ef2fa47073e86ade0fc0501/spring-web/src/main/java/org/springframework/http/codec/ServerSentEventHttpMessageWriter.java#L92-L129) | [ServerSentEventHttpMessageWriterTests.writePojo](https://github.com/spring-projects/spring-framework/blob/6774ccd8e29d35898ef2fa47073e86ade0fc0501/spring-web/src/test/java/org/springframework/http/codec/ServerSentEventHttpMessageWriterTests.java#L135-L150) | 从业务流逐项投影后交 SseWriter，Guard 只在出口建立 | S-Orders 108 字节首项与 Hub 还原出同一 DTO |
+| 10 | [DataBufferUtils 的 LimitedDataBufferList](https://github.com/spring-projects/spring-framework/blob/6774ccd8e29d35898ef2fa47073e86ade0fc0501/spring-core/src/main/java/org/springframework/core/io/buffer/DataBufferUtils.java#L574-L586) | [DataBufferUtilsTests 的 joinWithLimitDoesNotOverRelease](https://github.com/spring-projects/spring-framework/blob/6774ccd8e29d35898ef2fa47073e86ade0fc0501/spring-core/src/test/java/org/springframework/core/io/buffer/DataBufferUtilsTests.java#L1332-L1347) | `CollectBytesAsync` 从借用片段受限收集，成功交付独占数组。 | S-Product 复用同一缓冲不改先前结果，超限即停并仅释放一次。 |
 
 第 1 步冻结外部契约。第 2、3 步在同一记录双桩上并行开发，再按第 4、5 步组合取消和故障。第 6、7 步的双桩可自第 1 步后并行准备，最后运行 F15、E03、E05。若编译器迭代器失败，换同一接口的显式状态机重放全组；如恢复位置或授权检查回归，禁用该持久源并回退至上次通过的版本，只允许从原确认游标继续，不允许静默从头播放。
 
 第 8 至 9 步在基础合同冻结后并行准备夹具，集成后复跑本页业务切片，任何权限、兼容或释放断言失败均阻止该入口发布。
+
+第 10 步依赖 Guard 和 Events。内存上界、停止和清理各自独立失败。

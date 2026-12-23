@@ -75,7 +75,7 @@ J07 `VersionRecoveryTests.cs` 在 F28 复跑。v2 为同 TypeId 且新增必填 
 
 ## M4 独立发布与成本
 
-同一数据分别走手写直接读写、显式生成 codec、显式官方元数据对照。官方对照遇类型表示或重名规则差异时按预先记录的语义差异归类，不把宽松输出当通过。独立 NuGet 消费者在托管、NativeAOT、NetWasm 和 WASI 候选分别跑 J01–J12 适用向量，拒绝回退反射、保留旧程序集或夹带编译器依赖。`tests/consumers/Kx.Serialization.cs` 不引用 RPC、缓存或消息包。仅在组合消费者启用 F28。
+同一数据分别走手写直接读写、显式生成 codec、显式官方元数据对照。官方对照遇类型表示或重名规则差异时按预先记录的语义差异归类，不把宽松输出当通过。独立 NuGet 消费者在托管、NativeAOT、NetWasm分别跑 J01–J12、J-Orders、J-Product 适用向量，拒绝回退反射、保留旧程序集或夹带编译器依赖。`tests/consumers/Kx.Serialization.cs` 不引用 RPC、缓存或消息包。仅在组合消费者启用 F28。
 
 收集 59 B、4 KiB、64 KiB、上限附近的分配、峰值、吞吐、p95、压缩增量及 1/32/128 个 DTO 的编译增量。比较同目标手写参考，按 [Testing](testing.md) 的固定判据决定回归。结果随锁、目标、签名、诊断、实际读取字节、最小失败输入存入 `artifacts/framework/<sha>/serialization/M4/`。不支持的目标记阻塞，禁止降级为通用反射。
 
@@ -109,6 +109,14 @@ while (r.Read())
 
 M3 在 web 切片把 `{"Amount":"1.23","Id":"9007199254740993","Note":"\u6708\u002B"}` 原样交给 H-Orders、H17、S-Orders、R-Orders。分别比较外壳剥离前后的字节，若再次作为字符串编码必须失败。M4 复跑 F28 原 59 字节夹具，新订单样本独立。为 v2 新增必填字段，先演练双读和旧帧重放，缺少 v1 读者阻止切换，回退保留已写 v2 的读者。
 
+### J-Product 以两个消费者核对输出视图
+
+1. M1 在 `tests/Kx.Serialization.Tests/ReceiptProjectionTests.cs` 写死客户允许字段 Amount、Id 和 J-Product 期望字节。输入 Id=9007199254740993、Amount=1.2300m，内部 Note 使用可计数 getter，第一次配置为读取即抛。投影 Receipt 后应能编码、解码且 Note 读取 0 次。内部请求独立授权并使用正常 getter，读取一次，AuditReceipt 的字节与 J-Orders 相同，线身份不同。
+2. M2 用显式和生成 codec 各完成 100 轮客户、内部、客户序列，再做两次交错调用，输出严格稳定。新增 Note 到公开 DTO 并重新生成全部 codec，独立字段与字节断言必须失败。移除字段后重建，改动内部 Note 不得影响客户。把 AuditReceipt codec 接入 Receipt 键，启动前拒绝且请求读取 0 次。
+3. M3 在 web 切片声明独立回执端点。对照 HTTP 的成功字节与导出 schema 的 properties、required 集合，二者均恰为 Amount、Id。以 Hub 返回同一对象，剥除协议后核对客户字段。显式复用内部缓存键的负例必须能在同租户同订单下检出错误，加入用途后复跑。领域实现未就绪则仅记录独立 codec 结果。M4 全量清洁重建与增量重建比对，保留两套用途的版本与消费契约。
+
+**编译反例。** 在仅登记本模块生成特性的独立夹具里，给合法记录增加一个类型为 `sealed class FormFailure : Exception` 的成员，再替换为 KxException 的外部派生类。两次分别断言 KXSERIALIZATION004，定位该成员或其所属参数。还原原合同后诊断消失。测试附加引用不进入主包。
+
 ## 上游行为与实施映射
 
 主参照为 dotnet/runtime v11.0.1 的 System.Text.Json，按固定提交核对 [Utf8JsonReader.cs](https://github.com/dotnet/runtime/blob/ee358105ac01d75539f3b08a5afd8230664af4ff/src/libraries/System.Text.Json/src/System/Text/Json/Reader/Utf8JsonReader.cs)、[读取器测试](https://github.com/dotnet/runtime/blob/ee358105ac01d75539f3b08a5afd8230664af4ff/src/libraries/System.Text.Json/tests/System.Text.Json.Tests/Utf8JsonReaderTests.cs)和[生成测试](https://github.com/dotnet/runtime/blob/ee358105ac01d75539f3b08a5afd8230664af4ff/src/libraries/System.Text.Json/tests/System.Text.Json.SourceGeneration.Tests/JsonSerializerContextTests.cs)。主线改动按 Design 的 Reader/Writer 对照复验。只采用 UTF-8 原语与显式元数据模式，Kx 独自定义重复键、数值和历史版本行为。
@@ -124,7 +132,10 @@ M3 在 web 切片把 `{"Amount":"1.23","Id":"9007199254740993","Note":"\u6708\u0
 | 7 | [GetString](https://github.com/dotnet/runtime/blob/ee358105ac01d75539f3b08a5afd8230664af4ff/src/libraries/System.Text.Json/src/System/Text/Json/Reader/Utf8JsonReader.TryGet.cs#L27) | [TestingGetStringInvalidUTF16](https://github.com/dotnet/runtime/blob/ee358105ac01d75539f3b08a5afd8230664af4ff/src/libraries/System.Text.Json/tests/System.Text.Json.Tests/Utf8JsonReaderTests.TryGet.cs#L1085) 与 [TestingGetStringInvalidUTF8](https://github.com/dotnet/runtime/blob/ee358105ac01d75539f3b08a5afd8230664af4ff/src/libraries/System.Text.Json/tests/System.Text.Json.Tests/Utf8JsonReaderTests.TryGet.cs#L1105) | JsonEmitter.cs 在已确定字符串类型之后隔离解码错误，未知字段同样校验 | J08，未知孤立高代理项偏移 40，路径为空，构造 0 次 |
 | 8 | [TryGetDouble](https://github.com/dotnet/runtime/blob/ee358105ac01d75539f3b08a5afd8230664af4ff/src/libraries/System.Text.Json/src/System/Text/Json/Reader/Utf8JsonReader.TryGet.cs#L1169) | [TestingTooLargeDoubleConversionToInfinity](https://github.com/dotnet/runtime/blob/ee358105ac01d75539f3b08a5afd8230664af4ff/src/libraries/System.Text.Json/tests/System.Text.Json.Tests/Utf8JsonReaderTests.TryGet.cs#L649) | NumericTests.cs 将上游可表示的非有限结果拒绝在 DTO 外 | J08，已声明 double 的 1e400 失败，零系数下溢保留零 |
 | 9 | [AbstractJacksonHttpMessageConverter.readJavaType](https://github.com/spring-projects/spring-framework/blob/6774ccd8e29d35898ef2fa47073e86ade0fc0501/spring-web/src/main/java/org/springframework/http/converter/AbstractJacksonHttpMessageConverter.java#L325-L359) | [JacksonJsonHttpMessageConverterTests.readValidJsonWithUnknownProperty](https://github.com/spring-projects/spring-framework/blob/6774ccd8e29d35898ef2fa47073e86ade0fc0501/spring-web/src/test/java/org/springframework/http/converter/json/JacksonJsonHttpMessageConverterTests.java#L251-L266) | JsonModel 在编译期选闭合 DTO，未知子树检查后跳过，语法失败不泄露原文 | J-Orders 三种注册路径同一正文，数字 Id 零业务调用 |
+| 10 | [AbstractJacksonHttpMessageConverter 的 writerWithView](https://github.com/spring-projects/spring-framework/blob/6774ccd8e29d35898ef2fa47073e86ade0fc0501/spring-web/src/main/java/org/springframework/http/converter/AbstractJacksonHttpMessageConverter.java#L395-L412) | [JacksonJsonHttpMessageConverterTests 的 fieldLevelJsonView](https://github.com/spring-projects/spring-framework/blob/6774ccd8e29d35898ef2fa47073e86ade0fc0501/spring-web/src/test/java/org/springframework/http/converter/json/JacksonJsonHttpMessageConverterTests.java#L434-L451) | 用声明的闭合输出记录选择对外字段。每个用途有明确的线身份，不更改原有订单 codec。 | J-Product 两个视图隔离，私有字段 getter 读取次数为零。 |
 
 1 先冻结声明，2–3 与 4–5 各由读写测试方独立造样，6 在两路通过后接入领域。升级失败先停 v2 写入，恢复双读者与原字节，排查首个差异位置。已写 v2 的分区不能直接切为只读 v1。
 
 第 9 步在基础合同冻结后并行准备夹具，集成后复跑本页业务切片，任何权限、兼容或释放断言失败均阻止该入口发布。
+
+第 10 步从值模型稳定时准备，手工对照先独立通过，再接生成器、HTTP 和 Hub。

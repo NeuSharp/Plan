@@ -68,11 +68,16 @@ Assistant.cs 实现 HA-15。首问 s7、修订 0、预算 (2,1,0,2048,2000) 返�
 - HA-13 同夹具批准后令 approved.k 永久 NotSubmitted(harness.denied)，在 Allowed 到期后重启并双扫描。工具 0 次，仅一个 signal.k，Settled 的 Due=null，未取消 Job 为 Failed/harness.denied，另加取消的分支仅 Cancelled。换成 SubmittedUnknown 后无 Signal，仍保留 Allowed，只有覆盖全部尝试的未发证明 Resolve 为 Dead 后才走相同收尾。让批准在 89999 预读、90000 存储判钟，应 Expired，零批准子意图。
 - HA-14 `RecoveryTests.cs` 并排运行 a/v1、a/v2，共用 harness.run/1、advance、Schema=1。旧版在 prepare 回复已 Signal 后仅卸载 a/v1。旧 Job Paused/execution.incompatible，模型 0 次、Attempt 抵回、输入和 Prior 原字节不变，v2 照常推进。恢复原定义并 Resume，仅签发一次 .2。换成工具回执已确认的断点则只签发 .4，工具累计一次。仅篡改根版本使其与登记不符报 harness.snapshot，不走暂停。再将授权、运行截止均设为 600000，时钟从 1000 开始。让 v1、v2 共用 harness.model，v1 的 .2 已入列尚未领取时卸下 v1。间隔 30000 连续 Pump 八轮，v1 保持 Paused，原键 attempt=fence=0，无模型调用，v2 正常发送。恢复原版本、Resume、到达下个 due 后 .2 仅发送一次。按 HA-04 的 M3 替身与 F24 实库分别复验。
 
+### HA-17 · 断线后恢复状态显示
+
+- M1 在桥的 `RunProgressTests.cs` 固定旧运行和稍后提交的新运行。M2 在独立消费者中用手写 JobView 替身固定只读调用次数，不给主包引入 Execution。M3 在桥的 DurableAssistant.cs 复用 ReadAsync 的受信登记查验，将 GetProgressAsync 的状态读取与结果读取分开。主包不增加 Execution 引用。M3 固定旧运行在 Waiting、NeedsReview、Completed 三个独立检查点重复打开新请求，每个检查点查两次，得到同一 JobRevision。每次各一次登记查阅、版本授权和受权作业读取。会话、快照对象、模型、工具、审批请求、效果派发和事件写入各 0 次。完成后改用 ReadAsync，只返回 HA-16 的旧轮结果。
+- M4 分别在批准前和工具回执未确认时杀进程。新进程第一步只取进度，绝不重跑。已登记无作业行报 harness.pending，权限撤销或错误租户不查作业。用旧运行 ID 读取另一条作业行时必须拒绝。订阅断线不触发取消。把进度查询改成重交 SubmitAsync 或读取最新会话，计数反例必须失败。对照原授权到期前后各一次，过期后不得继续显示旧状态。
+
 ## M4 · 验收
 
 本地助手由 ai 切片跑 HA-15，持久宿主另组装 jobs 和 ai 所需端口跑 HA-16。记录从空项目到首答、停机恢复和重放的调用数。桥缺失时绝不把本地助手标记为可恢复。
 
-归档 HA-01..14、F24 的提交/发送/确认轨迹、旧版快照回读、公开 API 和两个 NuGet 单独消费结果。核查主包不带 Execution、Reliability、HTTP、SignalR、供应商 SDK 或真实密钥。NativeAOT、NetWasm、.NET 12 WASI 各自重放短循环、16 次决策、32 个工具、3 层子任务和 1 MiB 临界输入。记录峰值、字节量、模型与工具次数、每步互操作和冷恢复时延。离线假模型仅证明编排，真实服务幂等、宿主唤醒和资源消耗另存独立证据。
+归档 HA-01..17、F24 的提交/发送/确认轨迹、旧版快照回读、公开 API 和两个 NuGet 单独消费结果。核查主包不带 Execution、Reliability、HTTP、SignalR、供应商 SDK 或真实密钥。NativeAOT、当前 NetWasm（N） 各自重放短循环、16 次决策、32 个工具、3 层子任务和 1 MiB 临界输入。记录峰值、字节量、模型与工具次数、每步互操作和冷恢复时延。离线假模型仅证明编排，真实服务幂等、宿主唤醒和资源消耗另存独立证据。
 
 ## 上游行为与实施映射
 
@@ -90,6 +95,7 @@ Assistant.cs 实现 HA-15。首问 s7、修订 0、预算 (2,1,0,2048,2000) 返�
 | 8 | [WorkflowSessionCheckpointRecovery.TryPrepare](https://github.com/microsoft/agent-framework/blob/05e5fe82a560672d6a04d688e294f5d1732daefc/dotnet/src/Microsoft.Agents.AI.Workflows/WorkflowSessionCheckpointRecovery.cs#L50) | [CheckpointVersionToleranceTests.Test_Checkpoint_Resumes_AfterAssemblyVersionRewriteAsync](https://github.com/microsoft/agent-framework/blob/05e5fe82a560672d6a04d688e294f5d1732daefc/dotnet/tests/Microsoft.Agents.AI.Workflows.UnitTests/CheckpointVersionToleranceTests.cs#L31) | SnapshotCodec.cs 用显式 schema 和定义白名单，禁止按程序集名构造对象 | HA-05、HA-08、HA-14，兼容数据换程序集可读，旧定义缺失暂停，正文未知字段拒绝 |
 | 9 | [HarnessAgent](https://github.com/microsoft/agent-framework/blob/05e5fe82a560672d6a04d688e294f5d1732daefc/dotnet/src/Microsoft.Agents.AI.Harness/HarnessAgent.cs#L167) | [HarnessAgentTests](https://github.com/microsoft/agent-framework/blob/05e5fe82a560672d6a04d688e294f5d1732daefc/dotnet/tests/Microsoft.Agents.AI.Harness.UnitTests/HarnessAgentTests.cs#L345) | Assistant.cs 在外层装配唯一循环。 | HA-15 两次模型一次工具。 |
 | 10 | [AgentSessionStoreKey](https://github.com/microsoft/agent-framework/blob/05e5fe82a560672d6a04d688e294f5d1732daefc/dotnet/src/Microsoft.Agents.AI.Abstractions/AgentSessionStoreKey.cs#L53) | [AgentSessionStoreKeyTests](https://github.com/microsoft/agent-framework/blob/05e5fe82a560672d6a04d688e294f5d1732daefc/dotnet/tests/Microsoft.Agents.AI.Abstractions.UnitTests/AgentSessionStoreKeyTests.cs#L92) | DurableAssistant.cs 按原运行查已提交轮次。 | HA-16 不串租户或后续轮次。 |
+| 11 | [StreamingRun.GetStatusAsync](https://github.com/microsoft/agent-framework/blob/05e5fe82a560672d6a04d688e294f5d1732daefc/dotnet/src/Microsoft.Agents.AI.Workflows/StreamingRun.cs#L32-L35) | [Checkpoint_Resume_WithPendingRequests_RunStatusIsPendingRequestsAsync](https://github.com/microsoft/agent-framework/blob/05e5fe82a560672d6a04d688e294f5d1732daefc/dotnet/tests/Microsoft.Agents.AI.Workflows.UnitTests/CheckpointResumeTests.cs#L435-L483) | 参照 Microsoft Agent Framework 的恢复后状态读取，绑定 Kx 的原运行和当前授权。 | HA-17 重复读取不驱动运行，等待状态不等价于批准。 |
 
 1、2 冻结输入和授权夹具，3、4 与 5 的宿主替身可并行。6 和 7 只通过已提交记录联测，8 重放所有旧样本。以下为 HA-03/04/07 的成功轨迹。固定 HA-08 的身份、时钟、运行与会话，改为 Decisions=2、Calls=1、Depth=0、Tokens=100。每次可信输入上界为 30，最大输出 10，两次实际输入/输出分别为 20/5 与 25/5。时钟不前进。每行是刚持久化的状态，后续回执是下一次推进的唯一输入。键尾 n 对应 `h.<RunId>.n`。预算列为剩余 Decisions、Calls、Tokens，已包含预留。最后两列为已确认会话修订与可交付最终消息数。
 

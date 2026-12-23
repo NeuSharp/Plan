@@ -45,9 +45,15 @@
 
 - IN22 在 worker 启动可靠版，重复投同一 ID 与原帧只存一组意图。把 255 改成 254，两者都规范到 100，仍必须检测原帧冲突并隔离。另建 Multicast 双目标图，让两项意图的共同提交回执丢失，先按原 Operation 核对，禁止退回直连或重算已关闭组。移除可靠叶包后 Source 入口拒绝启用。
 
+### IN24 · 同版图的部署约束
+
+M1 在 `RouteMapTests.cs` 手列 supply/1 的五行 n01 Filter、n02 Map、n03 Choose、n04 Send(bulk)、n05 Send(shelf)。边总数 4，Choose.Next 必须是 n04、n05。M2 在主包 RouteMap.cs 接收已验证节点，持久桥调用同一工厂。M3 比较手写、生成、DirectRoute 与 ReliableRoute 的逐字段快照。快照读取前后计数无变化。改动传入计划的原数组不得改变快照，测试同值不同数组不能误报差异。
+
+M4 在 `tests/Kx.Integration.Tests/RouteDeploymentTests.cs` 对同版本互换 Choose 两条边，保持目标名集合不变。必须定位 n03.Next[0] 拒绝，连接器和原子写均 0。按集合排序比较的负控会放过此错误。用 v2 和新批准期望表重跑，旧组及旧输入仍按原选择走 v1。移除旧图时阻止相关恢复，不自动换到 v2。
+
 ## M4 发布验收
 
-用独立安装的包对比手写分支与生成图，在 NativeAOT、NetWasm、.NET 12 WASI 分轨运行深度 1/8/32、扇出 1/8/16 和到达次序乱序的组合。记录每个输入分配、静态分发表体积、每次持久写数、p99 与积压恢复时间。最小过滤器不得引入可靠桥、SQL、脚本引擎或云 SDK。记录旧版仍有未完成组时升级与回退的事件、组版本和终端计数。
+用独立安装的包对比手写分支与生成图，在 NativeAOT、当前 NetWasm（N） 分轨运行深度 1/8/32、扇出 1/8/16 和到达次序乱序的组合。记录每个输入分配、静态分发表体积、每次持久写数、p99 与积压恢复时间。最小过滤器不得引入可靠桥、SQL、脚本引擎或云 SDK。记录旧版仍有未完成组时升级与回退的事件、组版本和终端计数。
 
 - IN23 运行 `dotnet kx test-slice worker`。用 SliceCase 隔离内存图和持久图，分别走 App.SupplyRoute(scope) 和实际订阅入口。核对生成路由与手写对照、分支回执及过滤计数、原始目标清单与重启后墓碑。另以同租户 incoming 的原帧 A 运行 supply/v1，在选图提交后、首片提交后（另用带 Join 的图）、入列后 Ack 前分别强停，切换同三元组到 v2 后以新 receiptId 重投。三路只能续原图，v1 各一个最终意图，v2 无输出，异正文同 ID 隔离。断开旧图仅 Retry(5)，补回后续办。另让两版本并发登记同一帧，验证仅一个类别 06 回执，新的 B 才走 v2。删除首次选图登记的负控必须暴露第二个输出。直发包的裁剪产物不得包含持久或调度依赖。
 
@@ -70,5 +76,6 @@
 | 7 | [AbstractCorrelatingMessageHandler.java · completeGroup](https://github.com/spring-projects/spring-integration/blob/bcb54c568cbf2732789e774f757843d8acf4c611/spring-integration-core/src/main/java/org/springframework/integration/aggregator/AbstractCorrelatingMessageHandler.java#L923) | [ConcurrentAggregatorTests.java · testCompleteGroupWithinTimeoutWithSameId](https://github.com/spring-projects/spring-integration/blob/bcb54c568cbf2732789e774f757843d8acf4c611/spring-integration-core/src/test/java/org/springframework/integration/aggregator/ConcurrentAggregatorTests.java#L74) | `GroupCell.cs` 与 `ReliableRoute.AcceptAsync` 同事务提交墓碑和意图，锁外发送，恢复只读原帧。 | IN06、F20 重启后迟到片不重开，IN07 受保护目标只产生一次最终效果。 |
 | 8 | [AbstractCorrelatingMessageHandler.java · store](https://github.com/spring-projects/spring-integration/blob/bcb54c568cbf2732789e774f757843d8acf4c611/spring-integration-core/src/main/java/org/springframework/integration/aggregator/AbstractCorrelatingMessageHandler.java#L885) | [AggregatorTests.java · testTrackedCorrelationIdsCapacityPassesLimit](https://github.com/spring-projects/spring-integration/blob/bcb54c568cbf2732789e774f757843d8acf4c611/spring-integration-core/src/test/java/org/springframework/integration/aggregator/AggregatorTests.java#L476) | `MemoryGroupStore.cs` 将墓碑计入容量。`ReliableRoute.cs` 预验完整字节预算，超限不拆批。 | IN08 首轮 32 组，下一轮 1 组；IN11 16 个最大帧另含输入时零写入。 |
 | 9 | [IntegrationFlowDefinition.java · filter](https://github.com/spring-projects/spring-integration/blob/bcb54c568cbf2732789e774f757843d8acf4c611/spring-integration-core/src/main/java/org/springframework/integration/dsl/IntegrationFlowDefinition.java#L76) | [IntegrationFlowTests.java · testLambdas](https://github.com/spring-projects/spring-integration/blob/bcb54c568cbf2732789e774f757843d8acf4c611/spring-integration-core/src/test/java/org/springframework/integration/dsl/flows/IntegrationFlowTests.java#L300) | Build 静态方法链编译为既有 RoutePlan，过滤失败短路。 | IN20 货架 0 不触达转换和终端。 |
+| 10 | [IntegrationGraphServer.buildGraph](https://github.com/spring-projects/spring-integration/blob/bcb54c568cbf2732789e774f757843d8acf4c611/spring-integration-core/src/main/java/org/springframework/integration/graph/IntegrationGraphServer.java#L183-L210) | [IntegrationGraphServerTests.test](https://github.com/spring-projects/spring-integration/blob/bcb54c568cbf2732789e774f757843d8acf4c611/spring-integration-core/src/test/java/org/springframework/integration/graph/IntegrationGraphServerTests.java#L106-L127) | 采用 Spring Integration 的节点和连线视图，仅从已验证的静态计划导出。 | IN24 逐项核对图和目标，保序识别默认分支变化。 |
 
 第 1 步冻结图后 2/3 与 4/5 两条路径并行，6 接 5，7 汇合纯图、聚合与过期处理，8 的容量测试在主路径与持久桥各跑一次。回退先阻止新图接收新组，旧 Open 继续按已有图版本处理；缺解码器时隔离，保留原始分片、墓碑和已提交意图，不切成直发。

@@ -50,6 +50,14 @@ US-10 用 TokenObserver 对一次模型调用投影 output=3、input=6、cached=
 * `PricingViewTests.cs` 对上述同账户五行使用同价段、免 0、单价和 Basis 均 1。计价视图对 ai.input、ai.cached 各补 B 的同键同时间同来源的 null，分别报价 (Units,NanoCost)=(6,null)、(4,null)，ai.output=(6,6)。只含 B 时两个差价维度均 (0,null)，只含 A 时分别 (6,6)、(4,4)。重放后原始五行不增。故意直接读原始行时两笔局部报价错误变为已知，须被检出。
 * `ImportTests.cs` 用独立持久目录，免 0、Basis=1，S1 含 p1 单价 2、数量 3，S2 含 p2 单价 5、数量 7。旧调用复制配置后在首次 MoveNext 前暂停，发布 S2 再恢复。旧报价 6，新报价 35，拒绝 14、15。核对两次关联 ID 依次为 S1、S2，两个读取租约各释放一次。重启导入器，把 p1 改为单价 5 必须 usage.tariff，当前仍为 S2，按 S1 重算仍得 6。
 
+### US-11 · 两项合计必须来自同次发布
+
+1. M1 在 `tests/Kx.Usage.Tests/AccountReviewTests.cs` 固定 US-09 的 orders 估算 30、账单 35。另加 `Meter("demo","shop","d1","global","db.read","row")`，别名 reads，整期 5 行、免量 0、单一无限阶单价和 Basis 均 1，独立发票 7。反序传别名，Items 对应 orders、reads，合计 35、42、7，阈值 35 得 Reached。改为 36 得 Below。去掉第二张发票得到 35、null、null，显式零额则 35、35、0。只把行数改为 null，预期 null、42、null 与 Unknown。
+2. M2 在 `src/Kx.Usage/UsageClient.cs` 抽出只读、借用已开租约的共用计价步骤。公开派生端口与新结果在 Contracts.cs。用无集合能力的旧桩、重复别名、同 Meter 的两个别名、33 项、跨账户和过期身份拒绝组合。底层单项 OpenAsync 均为 0。另在导入器让两行竞争同一张票同一行号，将独立价目改为共用免量，分别阻止发布。将 ai.input_total 混入选择集合，报 usage.invalid 且底层不打开集合。用 9223372036854775807 与 1 检查求和溢出。
+3. M3 先发布 A，读完 orders 后发布 B，将 B 的 reads 改为 15、开票 17。每份成功报告只打开一次集合、检查三次账户权限、底层计量写入零次。旧租约和指定 A 都应重现 35、42、7，首次打开 B 得 45、52、7。负控把两项的 Id 混成 A 和 B，差额仍为 7，必须在聚合前拒绝。第二项到达前撤销授权或取消，各成员逆序释放一次，整个调用无局部报告。F22 在计费前后切换诊断采样率，重算 A 完全相同。
+
+**2026-12-24 本地对照。** 在隔离的 net11.0 控制台项目使用 SDK 11.0.101，清空 NuGet 源，以 `dotnet build -p:UseAppHost=true -c Release` 构建，直接运行宿主三次，逐字节比较输出一致。用 long? 分列对 (30,5) 与 (35,7) 先查空再 checked 求和，结果为 (35,42,7)，改一个开票额为空则开票合计为空，Int64.MaxValue 加 1 触发 OverflowException。该实验只检验手写对照的区分能力，产品实现和 NetWasm 仍按本页验收。
+
 ## M4 · 发布与证据
 
 交付 US-09、US-10 的别名、版本、事件和释放计数。手装纯 Usage 与应用接 AI.Usage 分开验证，缺可信来源禁止生成零成本报告。
@@ -60,7 +68,7 @@ US-10 用 TokenObserver 对一次模型调用投影 output=3、input=6、cached=
 python3 eng/ci/schedule.py --module usage
 ```
 
-归档 US-01..08、F22 的输入输出差异、价表快照、签名、数值跨 JS 回读、NuGet 独立消费、NativeAOT 和两个 WASM 目标的状态、内存与吞吐对照。离线门禁仅用合成价格和发票。云验收在隔离账户按真实账期留存脱敏供应商观测、价目证据和实际已出具的账单核对记录。若无法取得某一维度或最终票据，该项保持未验证。
+归档 US-01..11、F22 的输入输出差异、价表快照、签名、数值跨 JS 回读、NuGet 独立消费、NativeAOT 和当前 NetWasm的状态、内存与吞吐对照。离线门禁仅用合成价格和发票。云验收在隔离账户按真实账期留存脱敏供应商观测、价目证据和实际已出具的账单核对记录。若无法取得某一维度或最终票据，该项保持未验证。
 
 ## 上游行为与实施映射
 
@@ -78,5 +86,6 @@ python3 eng/ci/schedule.py --module usage
 | 8 | [Allocation.MarshalJSON](https://github.com/opencost/opencost/blob/96c67b0ce4223049ec94b44659123aa7b0f8c1b8/core/pkg/opencost/allocation_json.go#L146) | [TestAllocation_MarshalJSON](https://github.com/opencost/opencost/blob/96c67b0ce4223049ec94b44659123aa7b0f8c1b8/core/pkg/opencost/allocation_json_test.go#L12) | `UsageWire.Encode` 写版本化有序数组和整数文本。导入器写完影子快照、核对全量后才 CAS 切换。 | US-07 四段长度 99/98/150/116，跨 JS 保留 9007199254740993，差额 -2；影子错一单位阻止发布。 |
 | 9 | [CloudCost](https://github.com/opencost/opencost/blob/96c67b0ce4223049ec94b44659123aa7b0f8c1b8/core/pkg/opencost/cloudcost.go#L640) | [CloudCostTests](https://github.com/opencost/opencost/blob/96c67b0ce4223049ec94b44659123aa7b0f8c1b8/core/pkg/opencost/cloudcost_test.go#L25) | UsageClient.RecordAsync 保留原计量时刻。 | US-09 重放后成本仍为 30。 |
 | 10 | [MemoryRepository](https://github.com/opencost/opencost/blob/96c67b0ce4223049ec94b44659123aa7b0f8c1b8/pkg/cloudcost/memoryrepository.go#L38) | [MemoryRepositoryTests](https://github.com/opencost/opencost/blob/96c67b0ce4223049ec94b44659123aa7b0f8c1b8/pkg/cloudcost/memoryrepository_test.go#L13) | IUsageSnapshot 固定来源窗口和价表。 | US-10 指针变化不影响旧租约。 |
+| 11 | [CloudCostSetRange.AccumulateAll](https://github.com/opencost/opencost/blob/96c67b0ce4223049ec94b44659123aa7b0f8c1b8/core/pkg/opencost/cloudcost.go#L444) | [TestCloudCost_LoadCloudCost](https://github.com/opencost/opencost/blob/96c67b0ce4223049ec94b44659123aa7b0f8c1b8/core/pkg/opencost/cloudcost_test.go#L267) | 参考按集合汇总及分窗数据装载测试。额外校验独立计价范围、不可变同一版本和精确整数金额。 | US-11 混入另一快照时差额相同也拒绝。 |
 
 第 1 项冻结后并行推进 2–3 的存储、4–6 的计价与 7 的结算，8 先用固定样本单测，合并后以 F22 重放价格边界和丢失确认。回退仅切回核验通过的读取指针及对应价表。新版本产生的追加记录先按同键无损复制并复核，不能回退的分区暂停切换，保留全部原始行与更正链。

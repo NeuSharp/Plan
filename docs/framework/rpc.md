@@ -22,7 +22,7 @@
 
 ## M4 发行与迁移
 
-消费独立 nupkg，运行只引用 Rpc 契约、Rpc.Http 单桥、Rpc.SignalR 单桥、双桥四种组合。生成器关闭时手写注册仍可用。对托管与发布后 NativeAOT、NetWasm、官方 WASI 候选分别记录 DLL 依赖、代码量、增量生成缓存、P95、峰值内存、每次 DTO 编解码分配。与同一手写端点和同协议输入比较，单桥不得带进另一协议。并存 ICatalog 与 ICatalogV2，v1 客户端仍命中旧端点，v2 命中新 target。故意复用旧 major 改必需字段的反例应被公开契约和 schema 差异检查拒绝。归档双向客户端结果、脱敏 wire 语料和实际发布版本，未实测宿主不作兼容声明。
+消费独立 nupkg，运行只引用 Rpc 契约、Rpc.Http 单桥、Rpc.SignalR 单桥、双桥四种组合。生成器关闭时手写注册仍可用。对托管与发布后 NativeAOT、NetWasm分别记录 DLL 依赖、代码量、增量生成缓存、P95、峰值内存、每次 DTO 编解码分配。与同一手写端点和同协议输入比较，单桥不得带进另一协议。并存 ICatalog 与 ICatalogV2，v1 客户端仍命中旧端点，v2 命中新 target。故意复用旧 major 改必需字段的反例应被公开契约和 schema 差异检查拒绝。归档双向客户端结果、脱敏 wire 语料和实际发布版本，未实测宿主不作兼容声明。
 
 ### R-Bytes · 独立核算 JSON 字节与精度
 
@@ -95,6 +95,14 @@ M3 以 `{"a/b~c":["x","y",null]}` 请求 POST /rpc/v1/projection/check，Hub pro
 3. M3 在 web 切片注入计数 channel，经真实 HttpRouter 与 HubSession 直达服务。正常 GET 200 JSON、POST 204，分别开域一次、授权及验证不重复。HTTP 和 Hub 服务器均以四参 validate 回调按 operation 取同一链槽，逐次比较收到的 scope.Context、请求门面及服务注入值。另编译仅依赖时钟的旧三参委托，缺失外部验证器禁止回落到无委托构造。200 空体、null 或错误媒体不得返回默认对象，Body 释放一次。取消前后测 Send=0 或 1，已发送不重试，换租户后无前次凭据。复跑 R-Resource、R-Terminal。故意在两个装饰器各发一次，服务计数必须检出。
 4. M4 导出器按版本并排保存并检查语义差异。将 term 从查询移到路径、把 long 改成 number 或将 204 改为 200 均拒绝原版本覆盖。删除新代理配置能切回已验证 channel。仅进程内通过不得替代 F13 真实宿主和客户端结果。
 
+### R-Product 订单提交失败时精确标记字段
+
+1. M1 以 R-Orders 的 SubmitAsync 声明生成接口调用与具体客户端的三参调用。把 `{"status":400,"code":"validation.invalid","errors":[{"path":"/Note","code":"blank"}]}` 编为 UTF-8，在每个字节边界分两片，配 400 和 application/problem+json。每轮记录 Send 一次、Body 关闭一次、通知一次、以 validation.invalid 失败。原双参保持相同请求和失败码，通知为零。
+2. M2 在 `src/Kx.Rpc.Http/RpcHttpProblem.cs` 做同一遍受限解析，在生成器 Rpc 的 HttpClient 角色发重载与按 DTO 字段生成的路径检查器。在 `tests/Kx.Rpc.Http.Tests/FormErrorsTests.cs` 改成 403、不配对 status、额外错误字段、转义重名、非法转义段、33 项、16385 字节分别报 rpc.remote。errors 缺失和未知合法路径保留 validation.invalid。上述全部不调用表单。保留 R-Field 的转义路径与数字索引正例。
+3. M3 在同一 channel 上交错提交 A、B，先回 B 的 /Note，再回 A 的根错误。两个表单只见己方问题，切换完成次序结果相同。回调抛异常仍是原码；收到最后一片后本地取消不通知。换 Hub 同一验证失败只见错误码。M4 用发布的 N 客户端和独立浏览器客户端各跑一次，归档顺序与关闭次数，禁止记录实际提交内容。
+
+**编译反例。** 在仅登记本模块生成特性的独立夹具里，给合法记录增加一个类型为 `sealed class FormFailure : Exception` 的成员，再替换为 KxException 的外部派生类。两次分别断言 KXRPC004，定位该成员或其所属参数。还原原合同后诊断消失。测试附加引用不进入主包。
+
 ## 上游行为与实施映射
 
 主参照为 Spring Framework 的 HTTP Service Clients，锁定提交 `6774ccd8e29d35898ef2fa47073e86ade0fc0501` 的 [HttpServiceMethod 源码](https://github.com/spring-projects/spring-framework/blob/6774ccd8e29d35898ef2fa47073e86ade0fc0501/spring-web/src/main/java/org/springframework/web/service/invoker/HttpServiceMethod.java) 与 [HttpServiceMethodTests 测试](https://github.com/spring-projects/spring-framework/blob/6774ccd8e29d35898ef2fa47073e86ade0fc0501/spring-web/src/test/java/org/springframework/web/service/invoker/HttpServiceMethodTests.java)。采用声明、参数、请求和响应四个边界。静态生成、跨语言数字精度、Hub 绑定和双主版本并存由 Kx 补齐，Java 侧没有等价断言的部分必须使用本页额外语料验证。
@@ -109,7 +117,10 @@ M3 以 `{"a/b~c":["x","y",null]}` 请求 POST /rpc/v1/projection/check，Hub pro
 | 6 | [HttpServiceMethod.ReactorExchangeResponseFunction.create](https://github.com/spring-projects/spring-framework/blob/6774ccd8e29d35898ef2fa47073e86ade0fc0501/spring-web/src/main/java/org/springframework/web/service/invoker/HttpServiceMethod.java#L484)、[initBodyFunction](https://github.com/spring-projects/spring-framework/blob/6774ccd8e29d35898ef2fa47073e86ade0fc0501/spring-web/src/main/java/org/springframework/web/service/invoker/HttpServiceMethod.java#L568) | [HttpServiceMethodTests.reactorService](https://github.com/spring-projects/spring-framework/blob/6774ccd8e29d35898ef2fa47073e86ade0fc0501/spring-web/src/test/java/org/springframework/web/service/invoker/HttpServiceMethodTests.java#L96) | ClientEmitter.cs 的 WatchAsync 和 ServerEmitter.cs 一次只交付一个事件，区分正文流与 Hub StreamItem，释放覆盖整个枚举 | F13、R-Terminal 的 watch 对照中第 2 项阻塞时取消，仅交付第 1 项，枚举器与 scope 各释放 1 次 |
 | 7 | [HttpServiceProxyFactory.build](https://github.com/spring-projects/spring-framework/blob/6774ccd8e29d35898ef2fa47073e86ade0fc0501/spring-web/src/main/java/org/springframework/web/service/invoker/HttpServiceProxyFactory.java#L234-L257) | [HttpServiceProxyFactoryTests.httpExchangeAdapterDecorator](https://github.com/spring-projects/spring-framework/blob/6774ccd8e29d35898ef2fa47073e86ade0fc0501/spring-web/src/test/java/org/springframework/web/service/invoker/HttpServiceProxyFactoryTests.java#L28-L36) | ClientEmitter 对 HTTP 单向接口冻结参数位置并借用显式 channel | R-Orders 既有路径只生成客户端，一次调用一次发送 |
 | 8 | [DefaultRestClient.requiredBody](https://github.com/spring-projects/spring-framework/blob/6774ccd8e29d35898ef2fa47073e86ade0fc0501/spring-web/src/main/java/org/springframework/web/client/DefaultRestClient.java#L783-L792) | [DefaultRestClientTests.requiredBodyWithClassAndNullBody](https://github.com/spring-projects/spring-framework/blob/6774ccd8e29d35898ef2fa47073e86ade0fc0501/spring-web/src/test/java/org/springframework/web/client/DefaultRestClientTests.java#L79-L87) | Unary 读取器独立检查状态、媒体与值存在性 | R-Orders 空正文不能伪装为默认结果，释放一次 |
+| 9 | [StatusHandler 的 createException](https://github.com/spring-projects/spring-framework/blob/6774ccd8e29d35898ef2fa47073e86ade0fc0501/spring-web/src/main/java/org/springframework/web/client/StatusHandler.java#L96-L118) | [RestClientIntegrationTests 的 retrieve404](https://github.com/spring-projects/spring-framework/blob/6774ccd8e29d35898ef2fa47073e86ade0fc0501/spring-web/src/test/java/org/springframework/web/client/RestClientIntegrationTests.java#L382-L394) | `RpcHttpProblem` 在状态白名单后解出可展示的字段错误，不公开响应正文。 | R-Product 已知字段的路径和规则可见，未知 404 仍归 rpc.remote。 |
 
 先做第 1 步，第 2、3 步并行产生操作表与 DTO 图。第 4、5 步可由不同执行者用同一份快照并行完成，两者合入后做第 6 步并复跑 E03、E07。编码、声明或 wire 变动破坏旧客户端时，将客户端、服务器及对应 schema 一并回退到最后通过的同一 major 产物。保留旧 target 和路径，未确认结果的写请求不重发。
 
 第 7 至 8 步在基础合同冻结后并行准备夹具，集成后复跑本页业务切片，任何权限、兼容或释放断言失败均阻止该入口发布。
+
+第 9 步在 HTTP 客户端可运行后接入，拒绝把字段错误传播到非目标请求。

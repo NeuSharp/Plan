@@ -1,5 +1,7 @@
 # NeuSharp Plan · Kx
 
+**[产品需求与交付条件](docs/framework/product.md)** · [按用户任务查验收](docs/framework/requirements.tsv) · [当前 NetWasm 构建与验证](docs/framework/wasm.md)
+
 [模块实施与联合验收](docs/framework/README.md) · [调度器](eng/ci/schedule.py) · [各参与方的测试清单](docs/framework/acceptance.tsv) · [Design 版本锁](docs/framework/design.lock.json) · [当前阶段](CURRENT-PHASE.md)
 
 本仓给出 C# WASM AOT 企业框架的模块实施顺序、文件归属、失败样本与验收条件。每个模块都有单独的合同、实现、集成和发布检查点。Core 可独立交付，上层可以先写自己的契约和反例。共享协议的更改同时追踪提供者和消费者。

@@ -21,7 +21,7 @@ class Schedule(unittest.TestCase):
         while future := s.ready(self.start, self.finish, done)["can_finish"]:
             done.update(future)
         self.assertEqual(done, set(self.finish))
-        self.assertEqual(len(done), 195)
+        self.assertEqual(len(done), 199)
         self.assertFalse({"security.M4", "F01", "sqlite.M4"} & self.finish["core.M4"])
 
     def test_consumer_routes_cannot_be_lost_or_mixed(self):
@@ -48,12 +48,17 @@ class Schedule(unittest.TestCase):
         self.assertNotIn("core.M4", affected)
         gates = fw.read_catalog()[2]
         packets = s.scenario_packets(gates, fw.acceptance(gates, fw.MODULES))
-        for key in ("E10", "E11", "E13"):
+        for key in ("E10", "E11", "E13", "E15"):
             self.assertIn("F29@R", packets[key]["runs"]["N"])
-        for key in ("E11", "E12"):
-            proofs = packets[key]["runs"]["W"]
+            self.assertIn("F29@M", packets[key]["runs"]["N"])
+        for key in ("E07", "E10", "E13", "E15"):
+            self.assertIn("F25@M", packets[key]["runs"]["N"])
+        proofs = set(packets["E15"]["runs"]["N"])
+        self.assertEqual(s.missing_proofs(packets["E15"], "N", proofs - {"F29@M"}), ["F29@M"])
+        for key in ("E11", "E12", "E14"):
+            proofs = packets[key]["runs"]["N"]
             self.assertTrue({"F09@M", "F17@M", "F30@C"} <= set(proofs))
-            self.assertEqual(s.missing_proofs(packets[key], "W", set(proofs) - {"F09@M"}), ["F09@M"])
+            self.assertEqual(s.missing_proofs(packets[key], "N", set(proofs) - {"F09@M"}), ["F09@M"])
 
     def test_ready_is_not_accepted(self):
         done = {"sqlite.M1"}
@@ -110,7 +115,7 @@ class Schedule(unittest.TestCase):
         packets = s.scenario_packets(gates, spec)
         self.assertEqual(packets["E09"]["runs"], {"D": ["F27@D"]})
         migration = packets["E07"]
-        self.assertEqual(set(migration["runs"]), {"N", "N+", "W"})
+        self.assertEqual(set(migration["runs"]), {"N"})
         for key, packet in packets.items():
             for host, proofs in packet["runs"].items():
                 self.assertEqual(len(proofs), len(set(proofs)))
@@ -118,11 +123,11 @@ class Schedule(unittest.TestCase):
                 for k in proofs:
                     self.assertEqual(s.missing_proofs(packet, host, set(proofs) - {k}), [k])
         self.assertTrue({"F07@R", "F08@M", "F08@R", "F26@N", "F26@C"} <= set(migration["runs"]["N"]))
-        self.assertIn("F14@B", packets["E03"]["runs"]["W"])
+        self.assertIn("F14@B", packets["E03"]["runs"]["N"])
         for host, passed in (("R", set()), ("N", {"F26@W"}), ("W", {"F08@W"})):
             with self.assertRaises(ValueError):
                 s.missing_proofs(migration, host, passed)
-        for gate, targets in (("F08", "M"), ("F26", "N,W"), ("F07", "N,N+,W")):
+        for gate, targets in (("F08", "M"), ("F26", "M,C"), ("F07", "N,M"), ("F26", "N,N+,W")):
             with self.assertRaises(ValueError):
                 s.scenario_packets(gates, {**spec, gate: {"targets": targets}})
 
@@ -132,7 +137,7 @@ class Schedule(unittest.TestCase):
         self.assertFalse({"integration.M3", "harness.M3"} & reopened)
         gates = fw.read_catalog()[2]
         rows = fw.acceptance(gates, fw.MODULES)
-        rows["F10"]["targets"] = "N,N+,W,B"
+        rows["F10"]["targets"] = "N,B"
         with patch.object(fw, "table", return_value=list(rows.values())), self.assertRaisesRegex(
                 ValueError, "F10 incompatible"):
             fw.acceptance(gates, fw.MODULES)

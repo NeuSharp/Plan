@@ -33,6 +33,19 @@ class Brief(unittest.TestCase):
         for consumer, names in inputs.items():
             self.assertNotIn(consumer, names)
 
+    def test_projection_sql_belongs_only_to_the_data_adapter(self):
+        source = {"docs/framework/sqlite.md": "## 独立包与执行器\nPorts\n\n"
+                  "## S9 · 版本投影的独立 SQL 合同\nprojection_gate UPSERT\n\n## Private\nNever\n",
+                  "docs/sqlite/runtime/cloudflare.md": "### Binding contracts\nBindings\n## Pinned Worker and entry points\n",
+                  "docs/sqlite/runtime/transactions.md": "## C# entry points\nTx\n## Batch contract and direct counts\nCount\n"}
+        packet = b.public_contract("sqlite", "data", source.__getitem__)
+        self.assertIn("projection_gate", packet)
+        self.assertNotIn("Never", packet)
+        self.assertNotIn("projection_gate", b.public_contract("sqlite", "reliability", source.__getitem__))
+        source["docs/framework/sqlite.md"] = source["docs/framework/sqlite.md"].replace("UPSERT", "")
+        with self.assertRaises(ValueError):
+            b.public_contract("sqlite", "data", source.__getitem__)
+
     def test_never_fall_back_to_whole_page(self):
         source = "# X\n\n## Public\nFirst\n\n## Private\nNever\n\n## Contract\nSecond\n"
         result = b.sections(source, ["Public", "Contract"])
@@ -64,10 +77,12 @@ class Brief(unittest.TestCase):
         self.assertNotIn(b"F24", files["Plan.md"])
         self.assertIn(b"dotnet kx test-slice ai", files["Plan.md"])
         self.assertNotIn(b"RP04", files["Plan.md"])
+        self.assertIn(b"PRD25", files["Plan.md"])
+        self.assertNotIn(b"PRD29", files["Plan.md"])
 
     def test_frozen_dispatch_oracle(self):
         self.assertEqual(self.finish["SQ-ORACLE"], {"sqlite.M1", "SQ-CI", "SQ-SURFACE"})
-        expected = "15934bbca339d57eaf5298796b1eaa0e7d6cc2e4b0344bd6a481426ce8ade7f8"
+        expected = "40003af8956a022ea8ca8391e3e79c9c3074a57108e7372dea382edec6d69358"
         sheet = b.ci_oracle(self.start, self.finish)
         self.assertEqual(sha256(sheet.encode()).hexdigest(), expected)
         packages, refs, gates = self.data

@@ -8,7 +8,7 @@ import re
 import subprocess
 
 from checks import distinct, keys, load, require
-from framework import MODULES, ROOT, acceptance, experience, flows, read_catalog, selected_flows
+from framework import MODULES, ROOT, acceptance, experience, flows, read_catalog, requirements, selected_flows
 
 LOCK = ROOT / "design.lock.json"
 SQ = Path("docs/sqlite/implementation-graph.json")
@@ -31,7 +31,8 @@ def validate_lock(lock):
     require(isinstance(lock["files"], dict), "Design lock file map")
     require(lock["repository"] == "NeuSharp/Design" and re.fullmatch("[0-9a-f]{40}", lock["commit"]),
             "Invalid design pin")
-    expected = {f"{m}.md" for m in MODULES} | {"README.md", "packages.tsv", "gates.tsv", "flows.tsv"}
+    expected = {f"{m}.md" for m in MODULES} | {"README.md", "packages.tsv", "gates.tsv", "flows.tsv",
+                                                        "product.md", "requirements.tsv"}
     require(lock["files"].keys() == expected, "Incomplete Design lock")
     for name, digest in lock["files"].items():
         require(re.fullmatch("[0-9a-f]{64}", digest), "Bad digest " + name)
@@ -141,29 +142,31 @@ def scenario_packets(gates, spec):
     """Compile obligations per host, keeping build and external probes separate."""
     owners = {g["id"]: g["owner"] for g in gates}
     supported = {k: set(v["targets"].split(",")) for k, v in spec.items()}
+    require(all(ts <= {"M", "A", "N", "R", "B", "C", "D"} for ts in supported.values()), "Unknown target")
     result = {}
     for row in flows(gates):
         key, steps = row["id"], row["gates"].split(",")
         runtime = [s for s in steps if s != "F08"]
-        required = ("D",) if key == "E09" else ("N", "N+", "W")
-        if key in {"E01", "E07"}:
+        required = ("D",) if key == "E09" else ("N",)
+        if key in {"E01", "E07", "E15"}:
             require({"F07", "F08"} <= set(steps) and (key != "E07" or "F26" in steps), "Incomplete compiler migration")
         else:
-            require("F08" not in steps, "F08 belongs to E01 and E07")
+            require("F08" not in steps, "F08 belongs to E01, E07 and E15")
         targets = set.intersection(*(supported[s] for s in runtime))
         require(set(required) <= targets, key + " has no complete target matrix")
         additional = [s + "@" + col for s in steps for col in ("R", "M", "B", "C")
                       if (s == "F08" and col in ("R", "M")) or
                       (s in {"F07", "F29"} and col == "R") or
+                      (s in {"F25", "F29"} and col == "M") or
                       (col in {"B", "C"} and col in supported[s])]
-        if key in {"E02", "E11", "E12"}:
+        if key in {"E02", "E11", "E12", "E14"}:
             additional.extend(["F09@M", "F17@M"])  # Local SQLite, before the Worker comparison.
         for entry in additional:
             gate, target = entry.split("@")
             require(target in supported[gate], key + " missing " + entry)
         result[key] = {**row, "owner": owners[steps[0]],
-                       "runs": {t: [s + "@" + t for s in runtime] + additional
-                                for t in ("M", "A", "N", "N+", "W", "D") if t in targets}}
+                       "runs": {t: list(dict.fromkeys([s + "@" + t for s in runtime] + additional))
+                                for t in ("M", "A", "N", "D") if t in targets}}
     return result
 
 
@@ -204,7 +207,7 @@ def verify(modules=MODULES):
     data = read_catalog()
     start, finish = schedule(data, load(SQ)["nodes"])
     scenario_packets(data[2], acceptance(data[2], modules))
-    require(len(start) == 5 * len(MODULES) + 27 + 13, "Incomplete schedule")
+    require(len(start) == 5 * len(MODULES) + 27 + 17, "Incomplete schedule")
     print(f"Verified {len(start)} steps including SQ packets and cross-module gates")
     return start, finish
 
@@ -215,6 +218,7 @@ if __name__ == "__main__":
     parser.add_argument("--pin", help="Refresh the lock from this exact Design revision after review")
     parser.add_argument("--ready", nargs="*", help="Already accepted steps, including prerequisites")
     parser.add_argument("--waves", action="store_true", help="Simulate earliest acceptance groups")
+    parser.add_argument("--requirement", choices=sorted(MODULES), help="Customer need, outcome and evidence")
     parser.add_argument("--experience", choices=sorted(MODULES), help="Starter, slice and application proof")
     parser.add_argument("--module", choices=sorted(MODULES))
     parser.add_argument("--gate", help="Show the assigned consumer, cases, targets and negative control")
@@ -270,6 +274,14 @@ if __name__ == "__main__":
             wave += 1
             print(f"{wave:02}", *current)
             done.update(current)
+    if args.requirement:
+        gates = read_catalog()[2]
+        spec = acceptance(gates, {args.requirement})
+        row = requirements(gates, {args.requirement}, spec)[args.requirement]
+        packet = scenario_packets(gates, spec)[row["scenario"]]
+        print(json.dumps({**row, "driver": spec[row["gate"]]["driver"],
+                          "proofs": packet["runs"]["D" if row["scenario"] == "E09" else "N"]},
+                         indent=2, ensure_ascii=False))
     if args.experience:
         gates = read_catalog()[2]
         print(json.dumps(experience(gates, acceptance(gates, {args.experience}))[args.experience],

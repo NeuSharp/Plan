@@ -23,8 +23,8 @@ diagnostics	minimal	app	DG-08	在 App 导出 Telemetry，给业务调用装配�
 usage	minimal	app	US-09	接入 UsageClient，以 orders 别名记录两段共 18 个事件并核对账单	重放全部事件，再以普通写入身份读取管理员报价	重放返回 18 个 Duplicate，管理员读到估算 30、开票 35、差额 5，普通写入者被拒绝
 ai	ai	ai	AI-16	经 App.SalesChat 的 AsAsync<Quote> 读取购物车小计	脚本模型将整数 Total 改为字符串或增加 Price	合法小计为 6 且解码一次，非法回复报 ai.protocol 且业务解码 0 次
 harness	ai	ai	HA-15	调用 App.CartAssistant 的 AskAsync 查询两件各三分的总价	换作用域后以旧修订 0 再问一次	首答为 6、修订为 1，模型两次、工具及追加各一次，旧修订冲突且调用数不增加
-testing	ai	ai	T10	交替运行 ai、app、ai 切片，经项目引用访问内部 App 并复核生产构建	撤去 KxSlice 后编译同一测试调用	切片可访问，生产无测试友元，未授权访问报 CS0122
-wasm	worker	worker	W7	以相同订单业务源码分别构建 N、N+、W 的 Worker 候选	删除模块或混入上一列脚本，分列复测已发布入口	错误产物拒绝部署，可运行列独立验证 A 读 3、B 缺失，缺证列仍未验证
+testing	ai	ai	T10	交替运行 ai、app、ai 切片，经项目引用访问内部 App 并复核生产构建	模板漏传 KxSlice，再用无授权的独立 SDK 工程直接访问生产内部 App	模板报 slice.invalid_slice，未授权工程报 CS0122，正确切片可访问且生产无测试友元
+wasm	worker	worker	W7	从同一订单业务源码和受审构建机锁复建当前 NetWasm Worker	删除锁、模块或混入旧脚本，分别清洁复测	无锁或错误产物不能部署，合格本地入口独立验证 A 读 3、B 缺失，远端只接受同一份原件
 ci	minimal	app	DX01	在文档检查中核对各模块的模板、切片和业务用例	在内存副本删除一行或将 app 配给 web 模板	缺模块或模板与切片不匹配均被拒绝，恢复完整清单后通过
 serialization	web	web	J-Orders	在订单入口显式使用 OrderDraft.JsonCodec 读写金额和长整型编号	移除标记比较字节，再传入数字 Id 或转义重名键	两种声明的正文相同，非法输入不进入业务方法
 boot	minimal	app	BT03	启动 Shop 并检查 StandardStarter 的时钟选择	以无键 LocalClock 覆盖后删除，再引入第二个有效默认项	覆盖时默认构造 0 次，删除后恢复默认，两个有效默认项报 KXBOOT003

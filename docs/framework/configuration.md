@@ -62,9 +62,17 @@ CFG08 另从活动版本 7 同时准备 8 与 9，在控制面临界区外挂起
 3. M3 在独立消费者 `Composition/ShopStartupTests.cs` 接入计数源。在同一 scope 分别用 Settings、SettingsSlot 和构造注入读取，引用相等，Capture 一次。版本 7→8 后另一 scope 得 8。9 的格式错误与越界校验分别为 configuration.format 与 invalid，保留 8，10 修正后新读者才切换。冷启动直接给坏值，业务构造与对外开放各 0。再以手装 Store 重放，确保无 Boot、Validation 时仍可独立消费。
 4. M4 在下述目标矩阵附 CFG10 的生成代码差异、快照引用关系和有效注册来源，不归档值。额外运行 [策略消费实验](validation.md#五个模块的本地对照实验) 的分层输入对照。该实验只模拟选层和失败前不赋值。
 
+### CFG11 候选值来源和失败定位
+
+1. M1 在 `tests/Kx.Configuration.Tests/InspectionTests.cs` 手写预期。prod 的 shop.limit 依次为 Defaults=2、Profile=3、Environment=5，CFG10 的发布值为 5，Origins 仅含 (shop.limit,Environment)。删环境覆盖得到 Profile，再删命名组内该键得到 Defaults，再移除基线得到 Declared。另加可空字段、两项列表、秘密参数，验证 Absent、整表替换与秘密项缺席。
+2. M2 在 `src/Kx.Configuration/Inspection.cs` 固定只读结果，在 Configuration 的 Binder 生成单元让 Bind 和 Inspect 复用同一转换逻辑。生成的 Inspect 显式传入叶路径表和转换委托，ConfigInspector.Run 复用 ConfigInputMerger，不能另写第二套合并算法。非法的 shop.limit 覆盖得 (configuration.format,shop.limit,Environment)，被覆盖的非法标量不转换。未知键、非法密钥伪装、带哨兵的构造器异常和 check 拒绝都不能露原文，所有失败零 Origins。
+3. M3 用真实生成的 ShopBinder 和 CFG09 的检查器，对版本 8 坏输入和版本 9 正常输入分别记录绑定、检查与发布次数。预检不得改变已发布版本 7，不能触发秘密读取。8 的拒绝不切流，9 在正式刷新后才可见。故意让非匿名用户预检，断言 configuration.scope。取消发生在 check 中时无报告。分别对 `string`、列表和带 SecretRef 的根扫描结果所有公开字段及 ToString，原始值、未知键和秘密名称出现一次即失败。负控把胜出层固定为 Defaults，第一例必须失败。
+
+**2026-12-24 本地对照。** 在隔离的 net11.0 控制台项目使用 SDK 11.0.101，清空 NuGet 源，以 `dotnet build -p:UseAppHost=true -c Release` 构建，直接运行宿主三次，逐字节比较输出一致。直接按优先级选三层的最后一项，用 Int32 对 5、哨兵字符串依次转换，再删除覆盖项。预期 Environment 成功、Environment format、Profile 成功。该实验只检验手写对照的区分能力，产品实现和 NetWasm 仍按本页验收。
+
 ## M4 独立消费与放行
 
-在 Plan 运行 `python3 eng/ci/schedule.py --module configuration` 查阅任务和依赖。以下均为将来的验收要求。以手写/生成的相同消费者运行普通 .NET、NativeAOT、NetWasm 与独立 .NET 12 WASI 探针，按目标报告。1/64/256 个字段对比绑定分配、Capture p95、生成增量时间和压缩体积。热读一万次宿主调用数为 0。最小消费包不得携带 CF、Validation、Roslyn。把 CFG01–10 实际值与错误码、诊断位置、版本时序、包依赖和宿主矩阵存入 `artifacts/framework/<sha>/configuration/M4/`。新配置键只允许带兼容默认值，删除、重命名、转换规则变化先升级配置版本，在独立部署中回放旧样本并阻止混用。
+在 Plan 运行 `python3 eng/ci/schedule.py --module configuration` 查阅任务和依赖。以下均为将来的验收要求。以手写/生成的相同消费者运行普通 .NET、NativeAOT、当前 NetWasm，按目标报告。1/64/256 个字段对比绑定分配、Capture p95、生成增量时间和压缩体积。热读一万次宿主调用数为 0。最小消费包不得携带 CF、Validation、Roslyn。把 CFG01–11 实际值与错误码、诊断位置、版本时序、包依赖和宿主矩阵存入 `artifacts/framework/<sha>/configuration/M4/`。新配置键只允许带兼容默认值，删除、重命名、转换规则变化先升级配置版本，在独立部署中回放旧样本并阻止混用。
 
 ## 上游行为与实施映射
 
@@ -82,5 +90,6 @@ CFG08 另从活动版本 7 同时准备 8 与 9，在控制面临界区外挂起
 | 6 | [ValidationBindHandler.onFinish](https://github.com/spring-projects/spring-boot/blob/7d86639408f0a37eeb3fddb484b2dc393626a5c9/core/spring-boot/src/main/java/org/springframework/boot/context/properties/bind/validation/ValidationBindHandler.java#L95) | [ValidationBindHandlerTests.bindShouldValidateNestedProperties](https://github.com/spring-projects/spring-boot/blob/7d86639408f0a37eeb3fddb484b2dc393626a5c9/core/spring-boot/src/test/java/org/springframework/boot/context/properties/bind/validation/ValidationBindHandlerTests.java#L85) | `ConfigStore.RefreshAsync` 校验整棵候选对象，再在发布段复核 Revision。由 `SnapshotFlags.Enabled` 读取已捕获版本。 | CFG04 4 先发布后 3 报 stale。CFG08 切 9 后禁止再切 8。CFG09 / F03 仅在校验器实际拒绝 8 时通过，旧请求仍看到 7。 |
 | 7 | [ValidationBindHandler.validateAndPush](https://github.com/spring-projects/spring-boot/blob/7d86639408f0a37eeb3fddb484b2dc393626a5c9/core/spring-boot/src/main/java/org/springframework/boot/context/properties/bind/validation/ValidationBindHandler.java#L125) | [ValidationBindHandlerTests.validationErrorsForCamelCaseFieldsShouldContainRejectedValue](https://github.com/spring-projects/spring-boot/blob/7d86639408f0a37eeb3fddb484b2dc393626a5c9/core/spring-boot/src/test/java/org/springframework/boot/context/properties/bind/validation/ValidationBindHandlerTests.java#L192) | `WorkerSecretSource.UseAsync` 与输入绑定分离。拒绝值不能进入错误，回调只在名称和实际绑定同时有效时执行。 | CFG05 合成秘密在错误、日志、证据均为 0 次。CFG06 取消后回调不重放。CFG08 同版仅首个成功，清单冲突读取 0 次。 |
 | 8 | [Profiles.getAccepted](https://github.com/spring-projects/spring-boot/blob/7d86639408f0a37eeb3fddb484b2dc393626a5c9/core/spring-boot/src/main/java/org/springframework/boot/context/config/Profiles.java#L191-L193) | [ProfilesTests.iteratorIteratesAllDefaultProfilesWhenNoActive](https://github.com/spring-projects/spring-boot/blob/7d86639408f0a37eeb3fddb484b2dc393626a5c9/core/spring-boot/src/test/java/org/springframework/boot/context/config/ProfilesTests.java#L258-L265) | ConfigProfiles.Select 按根选择一组覆盖，默认与显式组不叠加。 | CFG10 default、prod、环境覆盖分别得 2、3、5，未知组不启动。 |
+| 9 | [ConfigurationPropertySourcesPropertySource](https://github.com/spring-projects/spring-boot/blob/7d86639408f0a37eeb3fddb484b2dc393626a5c9/core/spring-boot/src/main/java/org/springframework/boot/context/properties/source/ConfigurationPropertySourcesPropertySource.java#L43) | [ConfigurationPropertySourcesPropertySourceTests](https://github.com/spring-projects/spring-boot/blob/7d86639408f0a37eeb3fddb484b2dc393626a5c9/core/spring-boot/src/test/java/org/springframework/boot/context/properties/source/ConfigurationPropertySourcesPropertySourceTests.java#L56) | 检查实际胜出层，仅显示声明中的路径，不公开用户值。 | CFG11 按环境、分组与基线依次撤去覆盖，再给环境传入坏值。 |
 
 并行顺序按 1 固定输入后，以 2–3 实现合并、4–5 实现静态构造、7 建立环境替身，三路独立。6 在两条转换路径同值后合并，真实环境与 F03 按调度图放行。回退时保留当前已验证快照，重新发布旧内容必须使用更大的 Revision。秘密源失败时关闭依赖该秘密的操作，禁止用旧明文顶替。

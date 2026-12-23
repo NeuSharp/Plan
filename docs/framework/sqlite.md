@@ -6,7 +6,7 @@
 
 * 先在两个文档 checkout 跑 `python3 eng/ci/run.py --all`，再在 Plan 跑 `python3 eng/ci/graph.py --design ../Design --ready`，对 [SQ-PORTS](../sqlite/tasks/SQ-PORTS.md) 跑 `python3 eng/ci/matrix.py --design ../Design --packet SQ-PORTS`。校验 25,679 条运行时记录和工具、手册合计 31,732 个审查项，117 项行为、64 条资格和 U01–U10 均有归属。任一漂移停止汇总，不能直接重算摘要。
 * M1 冻结后 SQ-SURFACE、SQ-ORACLE、SQ-BUILD 与 SQ-CI 可并行准备。七项目白名单只限 SQLite 子图。Kx.Sqlite 由 SQ-CORE 建立，Kx.Sqlite.Generator 与 Kx.Sqlite.Tool 分别由 SQ-GEN 和 SQ-SCHEMA 交付，Kx.Sqlite.Local 归 SQ-LOCAL，Kx.Sqlite.Cloudflare 由 SQ-D1、SQ-DO 分文件拥有，Kx.Cloudflare.Abstractions 归 SQ-PORTS，Kx.Cloudflare.SharpFlare 归 SQ-BRIDGE。SQ-BUILD 通过即派 SQ-PORTS、SQ-CORE、SQ-SCHEMA 与 SQ-PACKAGE，按图等待各自验收依赖。两份独立端口实现重放 P01–P06，故意泄露 SDK 类型或反向引用 Sqlite 均应失败。SQ-PORTS 的 API 与夹具摘要交给平台团队，禁止重复施工。
-* 新建 `Framework/ParityTests.cs` 和 `Framework/CommitTests.cs`，先冻结下述 S1–S6 反例及预期，不生成待测结果来填期望。同时冻结 S7 的订单迁移、复合键与手写期望及 S8 的外部回执。SQ-* 各自的源码和原始验收仍由包表独占。
+* 新建 `Framework/ParityTests.cs` 和 `Framework/CommitTests.cs`，先冻结下述 S1–S6 反例及预期，不生成待测结果来填期望。同时冻结 S7 的订单迁移、复合键与手写期望、S8 的外部回执及 S9 的有序和乱序输入。SQ-* 各自的源码和原始验收仍由包表独占。
 
 M1 的交付是快照、端口输入和手写反例，可独立冻结。无须等待 SQ-BUILD 或主包运行。
 
@@ -14,7 +14,7 @@ M1 的交付是快照、端口输入和手写反例，可独立冻结。无须�
 
 * 本轮覆盖 [历史交接](../sqlite/README.md) 与 [产品 CI](../sqlite/product-ci.md) 的产品基线、集成分支及 PR 目标核验。冻结任务记录的 Kx main 基线，从该提交派生并提交英文 [all] PR 到 main。内层账本仍只有 design（`39af68a0a210f1db219cc61973c9b991b40e5bfa`）和 accepted，条目仍为 id、commit、pr、run、evidence。外层清单绑定 main 基线、当前 Plan 和框架 Design 锁、TX4.framework.1 与 SERV2.framework.1 输入摘要、内层账本摘要、实际 PR head、被测合并树及报告摘要。逐项复核必需作业、制品原字节及生产提交在接收分支的祖先关系。squash 后不能拿新哈希冒充被测提交，变树或缺祖先须重新验证。历史图与 dispatch.py 只核验原结构和依赖。
 * SQ-BUILD 与 SQ-CI 联合 PR 在同一个 main 合并树各出一份报告，先登记 BUILD 解锁 PORTS 开工，再登记 CI 满足 PORTS 的验收前置。换成历史 sqlite PR、错合并树、过期报告或缺失祖先，拒绝该项并撤下依赖项。单改当前向量仅撤销受影响的新证据。
-* 在 SQ-CI 登记既有套件的 TestCategory。Framework 下 ParityTests.cs（S1、S2、S6）→ SQ-DIFF，CommitTests.cs（S3–S5）→ SQ-TX，MigrationTests.cs（部署与接管）→ SQ-SERVICES，UpgradeConsumerTests.cs（双锁与输入清单）→ SQ-ACCEPT。只放可隔离的托管输入与断言，保持原共享程序集六条直接边。每个具名场景预先登记唯一显示名 `Framework.<文件主名>.<场景>.<分支>`、caseId、host、step 及独立 variant，按原八元键入册。无分类发现集必须与 27 个适配器登记行并集相等，按 uid 关联唯一通过的 TRX 行。删一条登记或多一项未归类测试均失败。
+* 在 SQ-CI 登记既有套件的 TestCategory。Framework 下 ParityTests.cs（S1、S2、S6）→ SQ-DIFF，CommitTests.cs（S3–S5、S9）→ SQ-TX，MigrationTests.cs（部署与接管）→ SQ-SERVICES，UpgradeConsumerTests.cs（双锁与输入清单）→ SQ-ACCEPT。只放可隔离的托管输入与断言，保持原共享程序集六条直接边。每个具名场景预先登记唯一显示名 `Framework.<文件主名>.<场景>.<分支>`、caseId、host、step 及独立 variant，按原八元键入册。无分类发现集必须与 27 个适配器登记行并集相等，按 uid 关联唯一通过的 TRX 行。删一条登记或多一项未归类测试均失败。
 * SQ-WORKER 在原安装包 Worker 夹具分别对真实 D1 和 DO 运行适用的 S 行及迁移，保留独立新会话或新事件读回。托管替身只验证时序和损坏响应。框架外部消费者另做 Core、Aop、Reliability 叠加与 REL08，禁止反向注入共享测试或新增第 28 个适配器。SQ-ACCEPT 自身只消费前序输入，框架在其结束后再核对报告。
 
 ## M2 · 并行实现与差分
@@ -64,14 +64,23 @@ SQ-SERVICES 在 MigrationTests 复制恢复点前的库文件或受控端口状�
 1. 以代际 7、前缀 1、业务键 k 已提交为恢复点。升级到 2，外部已确认事件 e 但本地尚未标记，另有已发未知 q 和入站已确认而恢复点缺失的订单 r。先停写、停 Relay、封存外部证据。由另行授权的恢复流程还原隔离副本，切到 8。先核对恢复点的前缀、投影和水位，保留原部署日志。已应用的 2 在副本中消失不能当作原尝试回滚。重建版本需按新代重新审核，禁止自动补跑。
 2. 两次重启均拒绝代际 7 的租约、书签和缓存。k 不再提交，e 按外部回执核对后只修复本地去重，新增派发为 0。q 无终局、r 缺业务结果时仍隔离。分别删除外部索引、改变请求摘要或撤销权限，禁止因本地无记录重发。补全独立终局、业务水位和授权证明后，按 DA12 检查每次放行。记录实际恢复标识、代际、各类计数与脱敏证据摘要。未实际执行平台恢复时不得用复制文件或替身证明云端 PITR。
 
+### S9 · 延迟投影不会把当前状态倒退
+
+1. SQ-TX 在 `Framework/CommitTests.cs` 登记 `ProjectionOrder`。SQ-WORKER 复用同一份输入。仅用 SQL 测试自己的事务、参数、计数、精度、故障后读回，不加载其他框架模块。先冻结 Design S9 的手写表、SQL 和原始字节，再用参数化 DSL 生成等价命令。正例与负例各用全新数据库。来源和目标分别运行 Local 文件库与实际 DO/D1 单端夹具。
+2. 以 tenant=A/B、id=o1、代际 7、上限 2 建表。来源先成功写 A v1、v2，再将 v3 的容量更新设为零行。即使前一条业务更新已成功，立即 CHECK 也必须撤销整笔写入。读回 A 版本 2、pending=2、票 2。两次核销同一票只有一次递减。换租户、错 bytes、旧代、错版本、超限和已删键均不得修改目标。逐一让业务、票、发布和核销处的约束失败，重开验证全部行与守卫空表。
+3. D1 单批输入 raw 原始 BLOB，空值、00、ff、00ff 分别比较。A 先写 v2 再 v1，B 独立写 v1。旧版物理修改匹配一行，A 逐列保持 v2。第三版墓碑后第一版不能复活。另建没有同键接收记录、预填 v2 的目标，给不同 image 的 v2 触发零行 CHECK，重读不得残留接收记录或凭据。把约束改为只验版本不验 image，冲突须被负控检出。以 9007199254740993 与前值重跑整数保序和相等判断，走 SQL 精确文本桥。投影枚举用同时间两键跨页，去掉租户括号须能检测串读。
+4. 性能按成功写、过载回滚、重投去重、回源缺失各记录独立物理调用。目标写入只允许一个原子 batch，前置主库核对另计。计数辅助、事务控制和 guard 不得被优化删除。全链路由 F09 和 E14 对照。本地简化原语结果及边界见 [DA14](data.md)。若宿主不能保证直接计数、原子回滚或无损版本，阻断组合部署。
+
+**2026-12-24 独立原语复验。** 用 SQLite 3.55.0 按 Design 的七列 UPSERT 逐字执行，按 A/v2、A/v1、A/v2 异文、B/v1、A/v3 墓碑、A/v1、A/9007199254740993、A/9007199254740992 写入，直接计数 1、1、0、1、1、1、1、1。较旧输入不改变任何投影字段。另用本地 workerd 1.20261216.1 的 D1 first-primary 会话将版本槽改为 `CAST(? AS INTEGER)`，传十进制文本，输出以 `CAST(version AS TEXT)` 读回。每批为接收登记、UPSERT、计数、守卫、清理。先 A/v2、u1、100、0102，再 A/v1、u2、99、00ff，仍为 v2、u1、100、0102。同版本异文触发 CHECK，前置接收行回滚，计数仍为 2。最后以 9007199254740993 墓碑和较小的 9007199254740992 活记录验证，读回准确大整数、deleted=1、image=ff。使用独立简化 BLOB，未验证产品 DSL、实际消息编解码或远端资格。
+
 ## M4 · 独立发布验收
 
-先完成 SQ-PACKAGE 的六包清单与五包可移植子集，独立消费者、NativeAOT、双端打包 Worker、差分和所有 U01–U10 基线及故障列必须回到同一提交。以 [SQ-ACCEPT](../sqlite/tasks/SQ-ACCEPT.md) 汇总 27 个任务。在 Plan 运行 `python3 eng/ci/schedule.py --module sqlite` 只查文档调度。未来产品验收另行核对摘要与 S1–S8 的 SQL 部分、依赖快照和最后一笔真实提交后的新读结果，输出 `artifacts/framework/<sha>/sqlite/M4/`。发布声明按平台列分开，[WASM](wasm.md) 的替换列或真实云端未通过时不能声明相应兼容。宿主退回上一通过版本，数据库迁移不自动反向执行，失败资源隔离并从旧指纹恢复后再接流量。
+先完成 SQ-PACKAGE 的六包清单与五包可移植子集，独立消费者、NativeAOT、双端打包 Worker、差分和所有 U01–U10 基线及故障列必须回到同一提交。以 [SQ-ACCEPT](../sqlite/tasks/SQ-ACCEPT.md) 汇总 27 个任务。在 Plan 运行 `python3 eng/ci/schedule.py --module sqlite` 只查文档调度。未来产品验收另行核对摘要与 S1–S9 的 SQL 部分、依赖快照和最后一笔真实提交后的新读结果，输出 `artifacts/framework/<sha>/sqlite/M4/`。发布声明按平台列分开，当前 Worker 只签收 [N 的 NetWasm 目标](wasm.md)，真实云端单独验证。未来宿主只保留适配接口及换版标准。宿主退回上一通过版本，数据库迁移不自动反向执行，失败资源隔离并从旧指纹恢复后再接流量。
 
 ### U01–U10 与新框架的交接
 
 1. 在 `Framework/UpgradeConsumerTests.cs` 核对原 27 节点的 ID、开工边、验收边及原锁摘要，再核对本轮 Design 锁。改一个历史端口字节应在旧锁检查失败。仅改框架消费向量应要求更新框架验收，不能伪造新的旧合同。外层清单在 SQ-ACCEPT 完成后检查 sourceCommit、六包版本及摘要完全相同，单列独立五包报告摘要，不混入六包。删 DO 新事件读回、替身冒充 D1 时拒绝对应宿主，缺 REL08 时 F09 不通过。基线和故障列齐全可单独判基线，缺替换列不得判 host-only。
-2. U01/02 核对两根实际 SDK、独立还原源及导入。U03/04 重放端口和 ABI 反例。U05/06 在两根运行 S3–S6。U07/08 比对同一候选的五套冻结包、实际 DLL 路径与摘要、MVID、旧消费者二进制及新生成输出，工具与分析器按实际加载路径核对。U09 两次部署使用独立空状态，随后将旧 Worker 重新指向试验数据，用旧查询和新事件恢复验收。U10 按 Design 分级，留存两个清单摘要和判定原因。
+2. 本轮只验当前 N 的基线和故障列。以下两根对照是实际升级时启用的预留方案。U01/02 核对两根实际 SDK、独立还原源及导入。U03/04 重放端口和 ABI 反例。U05/06 在两根运行 S3–S6。U07/08 比对同一候选的五套冻结包、实际 DLL 路径与摘要、MVID、旧消费者二进制及新生成输出，工具与分析器按实际加载路径核对。U09 两次部署使用独立空状态，随后将旧 Worker 重新指向试验数据，用旧查询和新事件恢复验收。U10 按 Design 分级，留存两个清单摘要和判定原因。
 3. 固定包不动，仅把 Sqlite 选中资产从 net10.0 改为 net11.0，其他证据等价时必须判 asset-review。保持选中资产但改变 Mapper 输出判 contract-review。删除一个必测 Worker 响应判 blocked。完整等价的仅宿主对照才是 host-only。旧分支历史报告、独立五包任务或本地私有替换包均不得顶替正式六包消费。
 
 ## 上游行为与实施映射
@@ -90,5 +99,6 @@ SQ-SERVICES 在 MigrationTests 复制恢复点前的库文件或受控端口状�
 | 8 | [SqlStorage::wrapSqlValue](https://github.com/cloudflare/workerd/blob/d5599301371e2e0bc7232da1371eacdffb5c7d5f/src/workerd/api/sql.c%2B%2B#L141-L159) | [SerializeParameters_SafeVsUnsafeIntegers_Preserves64BitPrecision](https://github.com/sebastienros/SharpFlare/blob/88b9809fc8d9d5eebc8f53dede2d2a9756c38941/tests/SharpFlare.Tests/SqlParameterSerializerTests.cs#L42) | `Framework/ParityTests.cs` 将参数测试扩到双向读写，按 ordinal 提取已验证的十进制文本，拒绝丢精度的 Number。 | S6 两端保留 8 个标签，文本等于 9007199254740993，失真的数值不得作为成功结果。 |
 | 9 | [JooqAutoConfiguration 的连接与事务提供者](https://github.com/spring-projects/spring-boot/blob/4f153f065644f55e201867b43911c63b482cc8ea/module/spring-boot-jooq/src/main/java/org/springframework/boot/jooq/autoconfigure/JooqAutoConfiguration.java#L68-L98) | [JooqTestIntegrationTests 的 DSL、数据源和切片排除](https://github.com/spring-projects/spring-boot/blob/4f153f065644f55e201867b43911c63b482cc8ea/module/spring-boot-jooq-test/src/test/java/org/springframework/boot/jooq/test/autoconfigure/JooqTestIntegrationTests.java#L47-L63) | 在步骤 1、2 后分别以独立 Local 与 Scoped 工厂绑定相同表。显式事务回滚后跨连接读取。 | S7 / BT08 比对 DAO、仓库、DSL 的字段与租户，按安装清单排除上层泄漏。 |
 | 10 | [FlywayMigrationInitializer 的策略调用](https://github.com/spring-projects/spring-boot/blob/4f153f065644f55e201867b43911c63b482cc8ea/module/spring-boot-flyway/src/main/java/org/springframework/boot/flyway/autoconfigure/FlywayMigrationInitializer.java#L50-L57) | [customFlywayMigrationStrategy](https://github.com/spring-projects/spring-boot/blob/4f153f065644f55e201867b43911c63b482cc8ea/module/spring-boot-flyway/src/test/java/org/springframework/boot/flyway/autoconfigure/FlywayAutoConfigurationTests.java#L441-L449) | 仅借鉴策略替换。驱动由部署清单选择，应用启动及查询不触发迁移。外部核对是 Kx 新增用例。 | S8 / DA12 核对授权、代际、外部回执和零重发，单列平台恢复证明。 |
+| 11 | [sqlite3UpsertDoUpdate](https://github.com/sqlite/sqlite/blob/27b37bc52ecc262e032936c5eb5971df212b84cd/src/upsert.c#L308-L367) | [upsert1.test 的 excluded 输入](https://github.com/sqlite/sqlite/blob/27b37bc52ecc262e032936c5eb5971df212b84cd/test/upsert1.test#L107-L113) | 组合 CASE、冲突更新条件与直接计数守卫，保持版本和所有投影列同向前进。 | S9 预填同版本异文应使本批接收记录和凭据同时撤销。 |
 
 第 1 步输出供 2 使用；3、4 在 SQ-API 可用后和 2 并行。5、6 可并行验证独立端口；7 依赖 6 和 SQ-TX，8 汇合 2、5、6。该映射只展开重点路径，全部 27 个包仍按原图开工和验收。若新宿主行为偏离，关闭受影响能力并退回旧适配器，禁止降级为多次数据库请求。

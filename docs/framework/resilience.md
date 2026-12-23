@@ -43,9 +43,14 @@ RS13 在 `AdmissionTests.cs` 单测在线替换。旧实例 Concurrency=PerTenan
 3. M3 在 `Composition/PricingTests.cs` 验证同 host 两个 scope 使用同一窗口，独立 host 全零。把窗口和下限设 1，失败打开后下一调用直接抛 resilience.open，不能变成 aop.missing_next。到期只准一次探针，成功关闭。Never 配置两次时启动失败，改为 1 后 Unknown 只发一次。退避取消、在线替换、重建按 RS03、RS13 重放。对比手写 RunAsync 与代理的短路表现。
 4. M4 为下述矩阵增加 RS14 的逐尝试预算、实际目标调用数和策略归属。另跑 [五次调用](validation.md#五个模块的本地对照实验)，两次加载共三次尝试。该对照未运行真实退避或计时器。
 
+### RS15 · 有明确来源的参考价
+
+- M1 在 `ReadFallbackTests.cs` 预置报价 100、参考价 90，固定同一 Pricing 身份。M2 在主包 ReadFallback.cs 实现手工入口。M3 以独立实例设置 Minimum=1、Window=1、MaxAttempts=1、OpenMs=30000。先以一次可重试的上游失败打开熔断器。新请求在 t=29999 读到 90，Original 保留 open，读委托 0 次、local 1 次、样本数不变，Active=Waiting=0。t=30000 唯一探针返回 100，local 累计仍为 1。busy 和 queue_timeout 各在独立实例重放。
+- M4 单独测试 Unknown 超时、已确认的业务拒绝、未分类异常和停收，local 均为 0。local 内取消父令牌必须传播原取消，不得交付 90。用失败改写为 Confirmed 的变体检出原错误丢失，关闭显式兜底后重放 RS14。全程不经过缓存写端、网络替补或第二层重试。
+
 ## M4 发布验收
 
-归档 RS01–14 的时序、计数和错误证据。从实际 NuGet 分别消费单次、全策略两个程序，对比直调完成值、同步抛错、异步完成、退避取消与 8 个并发请求，NativeAOT、NetWasm、.NET 12 WASI 分轨记录 p50/p99、每次所分配对象与 CPU、排队峰值、压缩尺寸。10000 次拒绝后无遗留等待者、没有后台任务、无超预算新尝试，运行时依赖中不允许 Polly、ASP.NET Core 或宿主 SDK。
+归档 RS01–15 的时序、计数和错误证据。从实际 NuGet 分别消费单次、全策略两个程序，对比直调完成值、同步抛错、异步完成、退避取消与 8 个并发请求，NativeAOT、当前 NetWasm（N） 分轨记录 p50/p99、每次所分配对象与 CPU、排队峰值、压缩尺寸。10000 次拒绝后无遗留等待者、没有后台任务、无超预算新尝试，运行时依赖中不允许 Polly、ASP.NET Core 或宿主 SDK。
 
 ## 文档校验
 
@@ -67,5 +72,6 @@ RS13 在 `AdmissionTests.cs` 单测在线替换。旧实例 Concurrency=PerTenan
 | 6 | [RateLimiterResilienceStrategy.cs · ExecuteCore](https://github.com/App-vNext/Polly/blob/2f2627dd1dc7e28d3112aef375ad55f4152c45fb/src/Polly.RateLimiting/RateLimiterResilienceStrategy.cs#L41) | [RateLimiterResilienceStrategyTests.cs · Execute_LeaseRejected](https://github.com/App-vNext/Polly/blob/2f2627dd1dc7e28d3112aef375ad55f4152c45fb/test/Polly.RateLimiting.Tests/RateLimiterResilienceStrategyTests.cs#L42) | `Admission.cs` 将外部限流租约改写为有界租户 FIFO 和轮转准入，所有结束方式归还同一槽。 | RS06 B1 先于 A3，Active、Waiting 与定时器注册全部归零。 |
 | 7 | [CircuitStateController.cs · Dispose](https://github.com/App-vNext/Polly/blob/2f2627dd1dc7e28d3112aef375ad55f4152c45fb/src/Polly.Core/CircuitBreaker/Controller/CircuitStateController.cs#L253) | [CircuitStateControllerTests.cs · Disposed_EnsureThrows](https://github.com/App-vNext/Polly/blob/2f2627dd1dc7e28d3112aef375ad55f4152c45fb/test/Polly.Core.Tests/CircuitBreaker/Controller/CircuitStateControllerTests.cs#L164) | `ResiliencePipeline.StopAccepting` 摘除等待项，Inspect 只暴露进程内快照，重启时清空实例态，外部写入仍需独立核对。 | RS08 另一实例不变，RS09 新实例计数全零，RS13 / F18 在线切换保留在途，未知非幂等调用不重发。 |
 | 8 | [RetryAspect.retryAroundAdvice](https://github.com/resilience4j/resilience4j/blob/f1c3be8e79d09c70d457b2f89c3f89d03f1b5720/resilience4j-spring6/src/main/java/io/github/resilience4j/spring6/retry/configure/RetryAspect.java#L104-L119) | [RetryConfigurationSpringTest.testAllCircuitBreakerConfigurationBeansOverridden](https://github.com/resilience4j/resilience4j/blob/f1c3be8e79d09c70d457b2f89c3f89d03f1b5720/resilience4j-spring6/src/test/java/io/github/resilience4j/spring6/retry/configure/RetryConfigurationSpringTest.java#L52-L88) | 具名策略取自闭合装配图，方法只接一个重试所有者，用户 Options 覆盖默认。 | RS14 默认最多三次，显式两次，开路后零次。 |
+| 9 | [Resilience4j Spring FallbackExecutor.execute](https://github.com/resilience4j/resilience4j/blob/f1c3be8e79d09c70d457b2f89c3f89d03f1b5720/resilience4j-spring6/src/main/java/io/github/resilience4j/spring6/fallback/FallbackExecutor.java#L24-L40) | [testPrimaryMethodExecutionWithFallback](https://github.com/resilience4j/resilience4j/blob/f1c3be8e79d09c70d457b2f89c3f89d03f1b5720/resilience4j-spring6/src/test/java/io/github/resilience4j/spring6/fallback/FallbackExecutorTest.java#L26-L42) | 保留显式选用兜底的体验，静态泛型委托取代按名反射，保留原管道回执。 | RS15 开路零上游调用，未知结果零兜底。 |
 
 第 1 步冻结计数口径，第 2/4/5/6 步并行。第 3 步在 2 与 4 完成后联合验证，再汇合至 7。回退先停止新请求进入旧实例，等在途回调真正结束后释放资源；恢复旧配置也必须保持已知不安全写入只调用一次，旧等待队列不恢复。

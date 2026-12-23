@@ -108,9 +108,14 @@ for guard in (1,0):
         c.close()
 ```
 
+### REL22 · 从租户待核列表进入单键核对
+
+- M1 手写 `ReviewReaderTests.cs`，A 有待核 a、b、c 和已完成 ba，B 有待核 aa。M2 在 Sqlite 叶包 ReviewReader.cs 对签名夹具实现，Journal 内部仅发单次参数化 SELECT，首页和续页拆成两条固定形状。M3 在 SQ-TX 就绪后换用实际 Journal。每页 2 行，先见 a、b 和 NextKey=b，关闭重开再见 c、null。A/a 已核清后补入 A/ab，从 b 继续仍为 c，新一轮从头应见 ab、b。页间撤回权限，读取次数 0。将 b 改为已终局再用首屏选中它，核对端口、落账、派发均 0。M4 从独立安装的叶包分别验证 Local、绑定到当前对象的 DO、D1 主库强读，缺少强读能力时禁止进入副本路径。结果、日志、追踪均不得出现负载哨兵。
+- 2026-12-24 本地原语对照。Python 与 SQLite 3.55.0 文件库按上文列和 `(tenant,state,due,key)` 索引实测，两个查询计划均用该索引，无排序临时树。去掉租户条件首屏含 aa，`key>=?` 让 b 重复，`due=NULL` 使整页为空。强退后续读另由 REL21 覆盖。此处只确认 SQL 选择性、重开和翻页语义，产品 Reader 与云端另验。
+
 ## M4 发布验收
 
-独立安装两个包，最小可靠包不引入 SQL。NativeAOT、NetWasm 和 .NET 12 WASI 分轨重放主包模型与对应已验证宿主。以 1/8/16 个变更及 1%/50% 重复率对比直接手写事务，记录每次 batch 数、持有的缓冲字节、失败回收、每秒有效提交和 p99。每次 Commit 写入最多一批，零误投与零过期写入为硬门槛。
+独立安装两个包，最小可靠包不引入 SQL。NativeAOT 与当前 NetWasm（N） 分轨重放主包模型与对应已验证宿主。以 1/8/16 个变更及 1%/50% 重复率对比直接手写事务，记录每次 batch 数、持有的缓冲字节、失败回收、每秒有效提交和 p99。每次 Commit 写入最多一批，零误投与零过期写入为硬门槛。
 
 - 将 REL17 的队列入口纳入 `dotnet kx test-slice worker`，REL18–REL21 的持久行为纳入 `dotnet kx test-slice jobs`。REL21 的精简模型单列，产品测试须在真实 Journal 上复放相同三个中断点。交付各目标状态、核对次数、操作及业务行计数，禁止仅以全批 Done 判定。
 
@@ -138,5 +143,6 @@ for guard in (1,0):
 | 6 | [JdbcEventPublicationRepositoryV2.java · markCompleted](https://github.com/spring-projects/spring-modulith/blob/9115f1d89ff292f97c2d5db7f771d3611af9834b/spring-modulith-events/spring-modulith-events-jdbc/src/main/java/org/springframework/modulith/events/jdbc/JdbcEventPublicationRepositoryV2.java#L320) | [JdbcEventPublicationRepositoryV2IntegrationTests.java · doesNotResubmitCompletedPublication](https://github.com/spring-projects/spring-modulith/blob/9115f1d89ff292f97c2d5db7f771d3611af9834b/spring-modulith-events/spring-modulith-events-jdbc/src/test/java/org/springframework/modulith/events/jdbc/JdbcEventPublicationRepositoryV2IntegrationTests.java#L665) | `InboxHandler.cs` 独立提交消费效果与去重结果，成功后才 Ack。 | REL07 顺序为 Ack、Retry、Ack，REL09 与 F17 重启两次仍只消费一次。 |
 | 7 | [JdbcEventPublicationRepositoryV2.java · findIncompletePublications](https://github.com/spring-projects/spring-modulith/blob/9115f1d89ff292f97c2d5db7f771d3611af9834b/spring-modulith-events/spring-modulith-events-jdbc/src/main/java/org/springframework/modulith/events/jdbc/JdbcEventPublicationRepositoryV2.java#L474) | [JdbcEventPublicationRepositoryV2IntegrationTests.java · shouldSilentlyIgnoreNotSerializableEvents](https://github.com/spring-projects/spring-modulith/blob/9115f1d89ff292f97c2d5db7f771d3611af9834b/spring-modulith-events/spring-modulith-events-jdbc/src/test/java/org/springframework/modulith/events/jdbc/JdbcEventPublicationRepositoryV2IntegrationTests.java#L233) | `SchemaV1.cs` 保留原始 BLOB，明确拒绝损坏状态，不沿用跳过无法反序列化对象的行为。 | REL10 空 BLOB 与 NULL 可区分，REL11 升级中断后未决行零自动重发。 |
 | 8 | [DefaultEventPublicationRegistry.java · store](https://github.com/spring-projects/spring-modulith/blob/9115f1d89ff292f97c2d5db7f771d3611af9834b/spring-modulith-events/spring-modulith-events-core/src/main/java/org/springframework/modulith/events/core/DefaultEventPublicationRegistry.java#L102) | [DefaultEventPublicationRegistryUnitTests.java · usesCustomClockIfConfigured](https://github.com/spring-projects/spring-modulith/blob/9115f1d89ff292f97c2d5db7f771d3611af9834b/spring-modulith-events/spring-modulith-events-core/src/test/java/org/springframework/modulith/events/core/DefaultEventPublicationRegistryUnitTests.java#L56) | Prepare 一次读取时钟，每个目标独立编码和持久化。 | REL18 两个意图同一时刻、不同键，重投时不改时间。 |
+| 9 | [JdbcEventPublicationRepositoryV2.findIncompletePublications](https://github.com/spring-projects/spring-modulith/blob/9115f1d89ff292f97c2d5db7f771d3611af9834b/spring-modulith-events/spring-modulith-events-jdbc/src/main/java/org/springframework/modulith/events/jdbc/JdbcEventPublicationRepositoryV2.java#L473-L479) | [shouldPersistAndUpdateEventPublication](https://github.com/spring-projects/spring-modulith/blob/9115f1d89ff292f97c2d5db7f771d3611af9834b/spring-modulith-events/spring-modulith-events-jdbc/src/test/java/org/springframework/modulith/events/jdbc/JdbcEventPublicationRepositoryV2IntegrationTests.java#L108-L135) | 沿用 Spring Modulith 先查未完结发布再核实状态的做法，只分页返回待核摘要。 | REL22 分租户翻页，越权零查询，已处理项零重发。 |
 
 并行顺序为 1 先行，2 和 4 可凭同一记录模型并行，3 接 2，5 接 4，6 和 7 在两条路径汇合后独立验证。回退时停止新租约与迁移，强读操作表、意图表和 schema 版本；仅切回能完整读取现有行的构建。无法证明外部结果时保留待核对状态。

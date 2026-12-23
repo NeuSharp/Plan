@@ -54,11 +54,19 @@ DG-06 另在 1003 启动 Flush，截止 1004。计数装饰器等待生产 OtlpE
 * `OtlpEndpointTests.cs` 沿用 DG-06，只替换 IOtlpTransport。首个响应为 200 application/json，`partialSuccess.rejectedSpans` 依次取 0、"0"、"01"、-1、1.0、超 Int64 或重复两个值均为 0 的同名键。另测 204 空体、错误媒体类型、非法 UTF-8、截断 JSON、`{}` 加空格至 65536 和 65537 字节。前两个零及 65536 字节合法对象继续发日志，日志 200 `{}`，报告 (Sent,4,0,0)。其余只发 trace 一次，生产解析报 diagnostics.otlp_rejected，报告 (Failed,0,0,4)。逐字节和按每次最大可读长度分块均验证限读、各响应释放一次。绕过生产校验直接返回成功的变体必须使负例失败。
 * `OtlpWriterTests.cs` 时间取 18446744073709，输出 "18446744073709000000"，再加 1 时不产生 trace 请求，绝不截断。
 
+### DG-10 · 故障定位与单次探测
+
+1. M1 在 `tests/Kx.Diagnostics.Tests/ReadinessReportTests.cs` 冻结四个固定名称 cache、model、schema、store。故意倒序登记，按 Ordinal 读取。内部观察分别得到 Up、Unknown、Down、null，聚合 Down，HostReady=true，BudgetExpired=false，调用数 1、1、1、0。外部正文保持 `{"status":"down"}`，不得包含任一名称。以反射检查公开 DTO 仅在桌面测试执行，N 直接静态访问所有字段。
+2. M2 在 `src/Kx.Diagnostics/Probes.cs` 将 DG-09 的状态判断、停止检查、短路和检查循环合并成单个私有方法，以可空的有界收集器写入已运行项。预算 100 ms、起点 1000、model 结束时到 1100，预期检查为 Up、Unknown、null、null，聚合 Unknown。若此时宿主进入 Draining，改判 Down、HostReady=false。再使父取消同时发生，必须保持原取消且不交报告。
+3. M3 用两个相同 trace 的独立探针交错检查，记录不同结果，先返回者的列表不能被后一轮修改。无权限时拒绝且调用数全零。以返回未定义枚举的桩和含哨兵的异常复验 Unknown 与日志脱敏。将内部调用错误接成先 ReadyAsync 再 InspectReadyAsync 作为负例，首项计数 2 即阻断。F21 关闭导出并再次运行，不得改变任何探针状态。
+
+**2026-12-24 本地对照。** 在隔离的 net11.0 控制台项目使用 SDK 11.0.101，清空 NuGet 源，以 `dotnet build -p:UseAppHost=true -c Release` 构建，直接运行宿主三次，逐字节比较输出一致。将 model、schema、cache、store 按 Ordinal 排序，逐项写入直到 Down，只得到 cache=Up、model=Unknown、schema=Down。该实验只检验手写对照的区分能力，产品实现和 NetWasm 仍按本页验收。
+
 ## M4 · 证据与发布
 
 DG-08 导出启用与禁用各跑一次。DG-09 同时保留宿主状态轨迹、探针响应原文和实际检查次数。计时中断未验证的目标关闭外部检查。
 
-归档 DG-01..07 与 F21 的断言、去敏 OTLP 解析记录、包依赖、API 快照、独立 NuGet 消费、NativeAOT、NetWasm、.NET 12 WASI 的结果。比较关闭、未采样、全采样的同一 10,000 次空调用，记录分配、峰值、延迟和发布体积。空句柄热路径分配必须为 0，导出并发为 1，队列从不超过 256，关闭桥后不得根化 OTel SDK 或日志服务。任何未运行目标单独标记。
+归档 DG-01..10 与 F21 的断言、去敏 OTLP 解析记录、包依赖、API 快照、独立 NuGet 消费、NativeAOT、当前 NetWasm 的结果。比较关闭、未采样、全采样的同一 10,000 次空调用，记录分配、峰值、延迟和发布体积。空句柄热路径分配必须为 0，导出并发为 1，队列从不超过 256，关闭桥后不得根化 OTel SDK 或日志服务。任何未运行目标单独标记。
 
 ## 上游行为与实施映射
 
@@ -76,5 +84,6 @@ DG-08 导出启用与禁用各跑一次。DG-09 同时保留宿主状态轨迹�
 | 8 | [OtlpHttpExportClient.SendExportRequest](https://github.com/open-telemetry/opentelemetry-dotnet/blob/2563321301c8ddaed308a00add77ecfaaa341bf5/src/OpenTelemetry.Exporter.OpenTelemetryProtocol/Implementation/ExportClient/OtlpHttpExportClient.cs#L26) | [SendExportRequest_Timeout_ReturnsRetryableFailureResponse](https://github.com/open-telemetry/opentelemetry-dotnet/blob/2563321301c8ddaed308a00add77ecfaaa341bf5/test/OpenTelemetry.Exporter.OpenTelemetryProtocol.Tests/OtlpHttpExportClientTests.cs#L219) | `OtlpEndpoint.PostAsync` 从传输原始回复校验状态与拒绝数；与上游重试提示分离，本会话不重发部分成功批次。 | DG-03、DG-06 第二个子组拒绝 1 条时整批 Unknown=4、Sent=0，Count 保持 1。 |
 | 9 | [SimpleObservation](https://github.com/micrometer-metrics/micrometer/blob/7febb8c35d04f729f22a222a84af172e6aa3bf0d/micrometer-observation/src/main/java/io/micrometer/observation/SimpleObservation.java#L149) | [ObservationTests](https://github.com/micrometer-metrics/micrometer/blob/7febb8c35d04f729f22a222a84af172e6aa3bf0d/micrometer-observation/src/test/java/io/micrometer/observation/ObservationTests.java#L54) | Observe.RunAsync 显式传父句柄。 | DG-08 禁用无 ID，未采样有指标。 |
 | 10 | [AvailabilityProbesHealthEndpointGroups](https://github.com/spring-projects/spring-boot/blob/7d86639408f0a37eeb3fddb484b2dc393626a5c9/module/spring-boot-health/src/main/java/org/springframework/boot/health/autoconfigure/actuate/endpoint/AvailabilityProbesHealthEndpointGroups.java#L59) | [AvailabilityProbesHealthEndpointGroupsTests](https://github.com/spring-projects/spring-boot/blob/7d86639408f0a37eeb3fddb484b2dc393626a5c9/module/spring-boot-health/src/test/java/org/springframework/boot/health/autoconfigure/actuate/endpoint/AvailabilityProbesHealthEndpointGroupsTests.java#L76) | Probes.cs 分离本地存活与有界就绪。 | DG-09 排空时只拒绝就绪。 |
+| 11 | [HealthEndpointSupport](https://github.com/spring-projects/spring-boot/blob/7d86639408f0a37eeb3fddb484b2dc393626a5c9/module/spring-boot-health/src/main/java/org/springframework/boot/health/actuate/endpoint/HealthEndpointSupport.java#L97) | [HealthEndpointSupportTests](https://github.com/spring-projects/spring-boot/blob/7d86639408f0a37eeb3fddb484b2dc393626a5c9/module/spring-boot-health/src/test/java/org/springframework/boot/health/actuate/endpoint/HealthEndpointSupportTests.java#L143) | 就绪检查只执行一次，内部报告保留有序组件，公共响应只含状态。 | DG-10 确认短路后未执行的检查没有被判为健康。 |
 
 第 1–2 项冻结 ID 与采样规则，第 3、4 项可并行。第 5–6 项共享竞态夹具，第 7–8 项对照固定字节独立推进，最后运行 F21。升级先排空旧会话并保存原指标单位。若网关不兼容则切回上一版 exporter，保持原采样设置，绝不补发 Unknown 批次；目标无 Metrics 支持时只保留主包和显式 exporter。

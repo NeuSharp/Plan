@@ -52,9 +52,16 @@ G14 `CompositionInputTests.cs` 独立组用两个测试生成器，一方发 Pos
 
 F07 使用 17 个真实特性。Boot 的最小集合包含 Core/Composition，公共根按 UnitKey 合并一次，不能把这一合法依赖计为多余产物。用 BT03 改时钟，用 A15 检查代理，删时钟后撤销 Application 和该根 Composition，其他根不变。另建单独预编译的 Shop.Schema，应用声明 Repository 与两个 RepositoryQuery，执行 IOrderRepositoryImpl 工厂并核对 Implementation 仅一份。无效查询只报 KXREPOSITORIES 领域码，诊断夹具去掉对失败类型的用户调用。把 IOrderRepositoryImpl 放进同编译 KxProvide 参数则 KXDI005。保留手写工厂体时成功。领域标记扩展只更新已有角色，禁止重复发射 MessageDispatch、Routes 或 JobTable。
 
+### G15 多实现接入与兼容回归
+
+- M1 将 Primary 加到 PostInit 的 KxBind、KxProvide 可命名布尔属性。省略和 false 生成相同规范值。`PrimarySelectionTests.cs` 以 Design 的 Delivery 为输入，IRate 只读 Price，AirRate 和 RoadRate 的无参构造各增独立计数，价格分别为 12 和 7。Comparison 构造器记录 preferred 与 all。旧单绑定 road 时 Rate 给 7。
+- M2 在 `Features/Core/` 的声明投影和标量解析建立每组唯一首选索引，列表不读这个索引。添加 air 并标记 road，在同一 scope 调用 Rate、Compare、Rate，稳定给 7、[12,7]、7。两实现各建一次，Rate 与 preferred 和 all[1] 引用相同。换成返回 IRate 的 `[KxProvide("road", KxLife.Scoped, Primary=true)]` 工厂，结果相同。加入 Key=bulk、Profile=edge 的其他首选不影响默认组。只保留 Rate 导出时 air 槽和构造数都为零。首选工厂失败不得调用 air 兜底。
+- M3 仅留 Rate 导出。撤回首选演示一条 KXDI002，位置 KxExport，候选 air、road。两个首选也只得一条 KXDI002，定位 road 的 Primary，再将消费者改为只依赖列表仍拒绝。恢复唯一首选并切至 air，Rate 改为 12。加入 Singleton 持有包含 Scoped 的列表仍报 KXDI004。重排文件与标记顺序，比较未改语义的生成源码及报告，均须相同。在同一 driver 重跑，只改首选应只失效该根与其关联报告，另一个根字节不变。独立 M4 用已打包插件和签名夹具，F07 再用真实 Core、Boot，比对标量、列表和报告中的实际 id。
+- 本地 2026-12-24，SDK 11.0.101、Roslyn 5.12.0.0 在 C# 14 和 15 读取两个同类多次标记。显式 Primary=true 对应一个布尔 NamedArgument，未写属性时集合为空。主键与绑定顺序不能取自属性数组下标。该实验没有执行 Kx 生成器。
+
 ## M4 发布验收
 
-`tests/consumers/Kx.Generators.cs` 用签名夹具分别执行无插件手写、仅本插件、与测试分析器并存、与测试生成器并存四组。候选插件必须由实际 NuGet 包加载。与真实 Analyzers 的组合在 F08 验收。SQLite 专用插件独立发布，双方包就绪后另做共存回归，不能作为本模块 M4 或 F07 的前置项。固定 SDK 编译器和 Roslyn 5.13 驱动分别加载。检查无 CS8032、CS9057、CS8785 和缺失 DLL，包中无 lib/runtime 资产，无传递 Roslyn。net10.0、net11.0 消费者发布后检查实际调用、裁剪和模块隔离。NetWasm 与官方 WASI 候选只运行生成的消费代码。保留每个变异的输入、诊断、源摘要、步骤状态、实际解析次数、峰值分配、冷/热编译时长、生成/压缩字节及工具链版本。不得把锁定源码快照当作包可安装的证据。
+`tests/consumers/Kx.Generators.cs` 用签名夹具分别执行无插件手写、仅本插件、与测试分析器并存、与测试生成器并存四组。候选插件必须由实际 NuGet 包加载。与真实 Analyzers 的组合在 F08 验收。SQLite 专用插件独立发布，双方包就绪后另做共存回归，不能作为本模块 M4 或 F07 的前置项。固定 SDK 编译器和 Roslyn 5.13 驱动分别加载。检查无 CS8032、CS9057、CS8785 和缺失 DLL，包中无 lib/runtime 资产，无传递 Roslyn。net10.0、net11.0 消费者发布后检查实际调用、裁剪和模块隔离。当前 NetWasm（N）只运行生成的消费代码。保留每个变异的输入、诊断、源摘要、步骤状态、实际解析次数、峰值分配、冷/热编译时长、生成/压缩字节及工具链版本。不得把锁定源码快照当作包可安装的证据。
 
 ## 上游行为与实施映射
 
@@ -71,5 +78,6 @@ F07 使用 17 个真实特性。Boot 的最小集合包含 Core/Composition，�
 | 7 | [`GeneratorDriver.SetGeneratorException`](https://github.com/dotnet/roslyn/blob/41e834187be12e62d01cfc2255765abbf8ab36b7/src/Compilers/Core/Portable/SourceGeneration/GeneratorDriver.cs#L578) | [`GeneratorDriverTests.Cancellation_During_Execution_Doesnt_Report_As_Generator_Error`](https://github.com/dotnet/roslyn/blob/41e834187be12e62d01cfc2255765abbf8ab36b7/src/Compilers/CSharp/Test/Semantic/SourceGeneration/GeneratorDriverTests.cs#L734) | 在 `KxGenerator.cs` 透传取消，在 `Pipeline/Diagnostics.cs` 只处理可预期的输入错误。内部异常保持失败。 | G06 三个中断点均无 CS8785，重新执行输出与干净驱动相同。 |
 | 8 | [`GeneratorDriver.RunGeneratorsAndUpdateCompilation`](https://github.com/dotnet/roslyn/blob/41e834187be12e62d01cfc2255765abbf8ab36b7/src/Compilers/Core/Portable/SourceGeneration/GeneratorDriver.cs#L66) | [`GeneratorDriverTests.User_Source_Can_Depend_On_Generated_Source`](https://github.com/dotnet/roslyn/blob/41e834187be12e62d01cfc2255765abbf8ab36b7/src/Compilers/CSharp/Test/Semantic/SourceGeneration/GeneratorDriverTests.cs#L242) | 用 `SharedDtoTests.cs` 和 `CompositionBridgeTests.cs` 区分最终用户编译绑定与生成器读取其他生成产物，后者禁止。 | G09 仅生成一次 JsonCodec，9007199254740993 无损往返。G10 代理只出现在工厂体时编译成功。 |
 | 9 | [BeanRegistrationsAotProcessor.processAheadOfTime](https://github.com/spring-projects/spring-framework/blob/e800fef560027f0508e7c82af2115d7efa446e13/spring-beans/src/main/java/org/springframework/beans/factory/aot/BeanRegistrationsAotProcessor.java#L30) | [注册与别名测试](https://github.com/spring-projects/spring-framework/blob/e800fef560027f0508e7c82af2115d7efa446e13/spring-beans/src/test/java/org/springframework/beans/factory/aot/BeanRegistrationsAotProcessorTests.java#L34-L58) | CompositionPlan 统一规范化原始注册，别名导出复用同一槽。 | G14 交换顺序等价，失效时撤销联动输出。 |
+| 10 | [DefaultListableBeanFactory](https://github.com/spring-projects/spring-framework/blob/e800fef560027f0508e7c82af2115d7efa446e13/spring-beans/src/main/java/org/springframework/beans/factory/support/DefaultListableBeanFactory.java#L2090-L2113) | [DefaultListableBeanFactoryTests](https://github.com/spring-projects/spring-framework/blob/e800fef560027f0508e7c82af2115d7efa446e13/spring-beans/src/test/java/org/springframework/beans/factory/DefaultListableBeanFactoryTests.java#L1835-L1845) | 将首选候选前移到编译期，集合和显式键隔离。 | G15 重复首选稳定定位，换唯一首选只更新受影响的根。 |
 
 完成第 1–2 步后，图解析与发射（3–4）、名称与失效（5–6）、错误恢复（7）并行。第 8 步先按独立阶段边界验证，真实消费链另在 F07 汇合。若增量结果与全新编译不同，独立阶段退回最后通过本地断言的生成器，联合阶段退回最后通过完整 G05–G13 的生成器与运行库组合。允许以同协议手写装配维持独立消费者，禁止用空输出或反射替代缺失代码。

@@ -78,9 +78,17 @@ foreach (var (p,t,id) in new[]{(false,"A",0),(true,"A",0),(true,"A",7),(true,"A"
 
 实测依次为 `deny=1/1/0/0/0/0/0`、`/q/Id=2/2/1/1/0/0/0`、`miss1=3/3/2/2/1/1/2`、`hit1=4/4/3/3/2/1/2`、`miss2=5/5/4/4/3/2/3`。只核验 C# 逐次控制流、finally 和计数预期。字典、布尔许可和首轮失败均为替身，不覆盖并发、真实身份、版本键、时钟、生成代码、Kx 包或 WASM。产品验收必须重跑同序列和各页故障用例。
 
+### VAL10 取回原校验结果，禁止为取详情重跑
+
+1. M1 在 `tests/Kx.Validation.Tests/InputFailureTests.cs` 固定派生异常与基类捕获。构造空、有效、含 1 项、含 32 项且截断的结果，分别断言拒绝前两者、后两者保留原引用、顺序和 Truncated。清空传给 ValidationResult 的源列表后明细保持，异常 Message、Error 和 InnerException 中均无请求值。
+2. M2 在 `src/Kx.Validation/InputValidationException.cs` 增加公开类，VAL09 对应的代理模板只改校验无效分支。成功的返回、请求级检查和停止条件不变。直接使用链的应用仍返回 ValidationResult。以无 Validation 引用的代理验证没有新增类型依赖。
+3. M3 在 `tests/Kx.Validation.Tests/Composition/InputFailureTests.cs` 装入 VAL09 的 check.10，让第一次检查返回 `("/q/Id","stock")`，第二次通过。记录第一次调用 local=1、10=1、20=0、业务=0，catch 后格式化两次仍是同一计数。负控显式重跑生成完整第二次业务调用，检查变 2，目标变 1。再让 10 抛故障，必须得到 validation.unavailable 且无字段。以同 trace 两个 scope 交错不同路径、两个 locale 的展示，结果不得交换。F04 用已有 HTTP、RPC、Hub 入口回放相同失败，比较编码前 Path、Code，协议线上不得出现异常类型或输入值。
+
+**2026-12-24 本地对照。** 在隔离的 net11.0 控制台项目使用 SDK 11.0.101，清空 NuGet 源，以 `dotnet build -p:UseAppHost=true -c Release` 构建，直接运行宿主三次，逐字节比较输出一致。让第一次异步检查抛带只读问题的派生异常，第二次通过。捕获基类并取字段后检查数和目标数为 (1,0)，错误地再执行原请求变为 (2,1)。该实验只检验手写对照的区分能力，产品实现和 NetWasm 仍按本页验收。
+
 ## M4 独立验收
 
-在 Plan 运行 `python3 eng/ci/schedule.py --module validation` 查阅任务和依赖。以下均为将来的验收要求。同一包在独立消费项目跑手工、生成及混合链，普通 .NET、NativeAOT、NetWasm、.NET 12 WASI 逐目标留下强类型调用记录。比较生成代码与直接手写的分配、p95、压缩体积和构建时间。未用传输、配置或编译器不得被根化。保存 VAL01–09 的预期与实际、生成文件摘要、诊断和发布依赖到 `artifacts/framework/<sha>/validation/M4/`。F04 的两端结果单独随联合用例保存。规则顺序、路径及码变化视为公共行为变更，旧消费者重放一致前不作兼容发布。
+在 Plan 运行 `python3 eng/ci/schedule.py --module validation` 查阅任务和依赖。以下均为将来的验收要求。同一包在独立消费项目跑手工、生成及混合链，普通 .NET、NativeAOT、当前 NetWasm 逐目标留下强类型调用记录。比较生成代码与直接手写的分配、p95、压缩体积和构建时间。未用传输、配置或编译器不得被根化。保存 VAL01–10 的预期与实际、生成文件摘要、诊断和发布依赖到 `artifacts/framework/<sha>/validation/M4/`。F04 的两端结果单独随联合用例保存。规则顺序、路径及码变化视为公共行为变更，旧消费者重放一致前不作兼容发布。
 
 VAL04 基准固定 Payload 的 z="ok"。长度 1、100、1024 各测全 0 和仅首项 10，预期为空或仅 /a~1b~0c/0 的 range，均不截断。仅在 100、1024 把前 33 项置 10，返回索引 0..31 的 range、Truncated=true，计数列表对照中索引 33 及以后读取 0 次。共八格可测，长度 1 的饱和格标为不适用。另以 32、33 个全为 10 的元素核对截断标志 false、true。手写与生成结果一致后才比较性能。
 
@@ -100,5 +108,6 @@ VAL04 基准固定 Payload 的 z="ok"。长度 1、100、1024 各测全 0 和仅
 | 6 | [ValidationUtils.invokeValidator](https://github.com/spring-projects/spring-framework/blob/e800fef560027f0508e7c82af2115d7efa446e13/spring-context/src/main/java/org/springframework/validation/ValidationUtils.java#L44) | [ValidationUtilsTests.invokeValidatorSunnyDay](https://github.com/spring-projects/spring-framework/blob/e800fef560027f0508e7c82af2115d7efa446e13/spring-context/src/test/java/org/springframework/validation/ValidationUtilsTests.java#L50) | `ValidationChain.ValidateAsync` 把同步委托改为本地规则先行和串行异步检查，区分无效输入、检查不可用和停止。 | VAL05 第二个检查失败时调用计数 [1,1,0]，抛错则为 validation.unavailable。 |
 | 7 | [SimpleErrors.rejectValue](https://github.com/spring-projects/spring-framework/blob/e800fef560027f0508e7c82af2115d7efa446e13/spring-context/src/main/java/org/springframework/validation/SimpleErrors.java#L86) | [DataBinderTests.validateObjectWithErrors](https://github.com/spring-projects/spring-framework/blob/e800fef560027f0508e7c82af2115d7efa446e13/spring-context/src/test/java/org/springframework/validation/DataBinderTests.java#L1461) | `ValidationResult.cs` 只持有路径与规则码，错误帧映射留在调用级输出适配器，舍弃上游 rejectedValue。 | VAL06 同 trace 的两份结果分别为 32 项与 1 项，互不交换。F04 HTTP 400、Hub 无 result。VAL07 截断标志仅在内部保留。VAL08 故障不投影字段错误。 |
 | 8 | [MethodValidationAdapter.validateArguments](https://github.com/spring-projects/spring-framework/blob/e800fef560027f0508e7c82af2115d7efa446e13/spring-context/src/main/java/org/springframework/validation/beanvalidation/MethodValidationAdapter.java#L214-L227) | [MethodValidationAdapterTests.validateArguments](https://github.com/spring-projects/spring-framework/blob/e800fef560027f0508e7c82af2115d7efa446e13/spring-context/src/test/java/org/springframework/validation/beanvalidation/MethodValidationAdapterTests.java#L75-L109) | Boot 只选一个验证器，保留参数路径并剔除拒绝值。 | VAL09 调用模式只报 /q/Id，DTO 模式只报 /Id，失败不进目标。 |
+| 9 | [MethodValidationInterceptor](https://github.com/spring-projects/spring-framework/blob/e800fef560027f0508e7c82af2115d7efa446e13/spring-context/src/main/java/org/springframework/validation/beanvalidation/MethodValidationInterceptor.java#L152) | [MethodValidationProxyTests](https://github.com/spring-projects/spring-framework/blob/e800fef560027f0508e7c82af2115d7efa446e13/spring-context/src/test/java/org/springframework/validation/beanvalidation/MethodValidationProxyTests.java#L58) | 保留有界的本次错误集合，避免为展示问题再调用外部服务。 | VAL10 基类捕获后取字段，检查器只执行一次。 |
 
 并行顺序为先按 1 固定解析模型，再由 2–3、4–5 与 6 分别完成标量、对象图和执行链。在 7 汇总时先用手写 DTO 断言，再替换为生成物并复跑传输合同。回退须同时恢复上一版本的规则、字段名和错误清单。生成器不可用时只允许经过同一组向量验证的显式验证器，缺少规则直接拒绝装配。

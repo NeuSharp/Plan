@@ -48,9 +48,17 @@
 - EX25 在页 2 的读取后、业务 Put 后但提交前、提交后回执前分别杀进程。重开时确认业务输出行数依次 1、1、2，恢复起点分别 50、50、100。把旧 fence 结果延至新页完成后再返回，进度和页内容不回退。故意先提交输出再存进度的负控须发现孤页。
 - EX26 在 `BatchProgressTests.cs` 首批跳过 10 条，次批出现第 11 条，该页无输出和新偏移。全跳过的 5 条页 writer 为 0，Next 增 5、Failed 增 5。跨租户读取拒绝。另跑远程 Wait，先投 Accepted/null 再投可信业务回执，只后者允许偏移改变。
 
+### EX28 · 运行中作业的只读查询
+
+M1 在 `JobMonitorTests.cs` 预置同一批次 load.1=Running、load.2=Paused、load.3=Completed。M2 主包 JobMonitor.cs 按签名实现。M3 查询顺序为 3、1、2，过滤 Running 只见 1，空过滤按原顺序见三条。释放运行中的闸门使 1 完成，再查 Running 为空，先前命令 Pause 仍带旧 Revision，不得改变 Completed，事件新增数 0。另用同分区 32 个有效键重放，恰 32 次 read，Tick、ReadCheckpoint、ReadEvents、提交均为 0。
+
+另用 Load 第一页已提交 Next=50 的样本。强读同版视图两次，中间读取一次分区得到 50。在进度读取后推进第二页再读末视图，只报 execution.stale，不展示旧偏移。显式刷新再得到新修订和 100。无第一页进度的合法运行返回 Progress=null。移除末次强读，观察混合修订的负控必须失败。
+
+M4 先运行 `dotnet kx test-slice jobs`。第 2 项拒绝时第 3 项读取次数为 0、无部分列表。空集合、重复键、末项非法、33 项均零读取。另将实现错误替换为只查 DueAsync，未到期的 Running 和暂停项会丢失，正例必须失败。关闭再打开宿主，重查原三个键，仍无重启副作用。
+
 ## M4 发布验收
 
-独立安装主包及两种适配包，在 NativeAOT、NetWasm、.NET 12 WASI 分轨运行 1/64/10000 个作业的直写对照。记录 Tick 的读取、CAS 冲突、事件字节、每千作业存储与调用量、p99、恢复时间、CPU、峰值内存、压缩体积。每次 Tick 至多推进 32 个步骤，扫描任务≤64、调度定义≤8，完成后无租约泄漏和遗留作用域。复验已部署旧定义在新包上的恢复与降版暂停。
+独立安装主包及两种适配包，在 NativeAOT、当前 NetWasm（N） 分轨运行 1/64/10000 个作业的直写对照。记录 Tick 的读取、CAS 冲突、事件字节、每千作业存储与调用量、p99、恢复时间、CPU、峰值内存、压缩体积。每次 Tick 至多推进 32 个步骤，扫描任务≤64、调度定义≤8，完成后无租约泄漏和遗留作用域。复验已部署旧定义在新包上的恢复与降版暂停。
 
 - EX27 执行 `dotnet kx test-slice jobs`。在 `tests/jobs/Slice.csproj` 仅换最外层资源，在基础一步作业之外，加载本页 Health 和 Load 扩展，按 App.StartAsync、授权后 OpenScope、JobTable.InstallAsync、App.Jobs(scope).StartAsync、App.Worker(tick).TickAsync、App.Relay(send).PumpAsync、App.Progress(scope) 走全程。安装、扫描、发送各自注入事件资源。断言同域五个接口返回同一 JobRuntime，重新授权的步骤域另建实例，扫描前零步骤构造，101 项按三页及 finish 四轮推进。关闭宿主后重开同库，重复 start 不新增行。记录定义和步版本、调度游标、读写次数、作用域释放次数，逐项核对没有重复应用或多余常驻定时器。
 
@@ -77,5 +85,6 @@
 | 11 | [ScheduledAnnotationBeanPostProcessor.java · processScheduledTask](https://github.com/spring-projects/spring-framework/blob/6774ccd8e29d35898ef2fa47073e86ade0fc0501/spring-context/src/main/java/org/springframework/scheduling/annotation/ScheduledAnnotationBeanPostProcessor.java#L392) | [ScheduledAnnotationBeanPostProcessorTests.java · fixedRateTask](https://github.com/spring-projects/spring-framework/blob/6774ccd8e29d35898ef2fa47073e86ade0fc0501/spring-context/src/test/java/org/springframework/scheduling/annotation/ScheduledAnnotationBeanPostProcessorTests.java#L117) | JobTable 将周期编译为单份持久 Schedule，安装用版本保护。 | EX23 冷启动不重置高水位。 |
 | 12 | [ChunkOrientedStep.java · doRead](https://github.com/spring-projects/spring-batch/blob/c6d67d9c8cf287f4f86932c6593f58d29c0b41f6/spring-batch-core/src/main/java/org/springframework/batch/core/step/item/ChunkOrientedStep.java#L913) | [ChunkOrientedStepTests.java · testReadNoMoreThanAvailableItemsInSequentialMode](https://github.com/spring-projects/spring-batch/blob/c6d67d9c8cf287f4f86932c6593f58d29c0b41f6/spring-batch-core/src/test/java/org/springframework/batch/core/step/item/ChunkOrientedStepTests.java#L199) | ChunkAdapter 按已知长度限制最后一次读取，不额外向前试读。 | EX24 第三页只请求 1 项。 |
 | 13 | [ChunkOrientedStep.java · doWrite](https://github.com/spring-projects/spring-batch/blob/c6d67d9c8cf287f4f86932c6593f58d29c0b41f6/spring-batch-core/src/main/java/org/springframework/batch/core/step/item/ChunkOrientedStep.java#L1133) | [ChunkOrientedStepTests.java · testItemStreamUpdateStillOccursWhenChunkRollsBack_bugReproduction](https://github.com/spring-projects/spring-batch/blob/c6d67d9c8cf287f4f86932c6593f58d29c0b41f6/spring-batch-core/src/test/java/org/springframework/batch/core/step/item/ChunkOrientedStepTests.java#L424) | 页输出与检查点同一次 CAS，按断言要求回滚不发布新位置。 | EX25 提交前中断仍从 50 开始。 |
+| 14 | [SimpleJobExplorer.findRunningJobExecutions](https://github.com/spring-projects/spring-batch/blob/c6d67d9c8cf287f4f86932c6593f58d29c0b41f6/spring-batch-core/src/main/java/org/springframework/batch/core/repository/explore/support/SimpleJobExplorer.java#L205-L216) | [testFindRunningJobExecutions](https://github.com/spring-projects/spring-batch/blob/c6d67d9c8cf287f4f86932c6593f58d29c0b41f6/spring-batch-core/src/test/java/org/springframework/batch/core/repository/JobRepositoryIntegrationTests.java#L41-L52) | 保留 Spring Batch 查询与控制分离，限制为本分区给定的一批作业。 | EX28 已完成作业不计为运行中，旧版本操作不生效。 |
 
 第 1/2/8 步并行，3 接 1 与 2，4 接 3，5/6/7/10 可在步骤事务固定后各自推进，9 接 3 与 8。完成前统一重放终态快照、云唤醒和陈旧写入。回退先暂停新调度和抢占，核对未确认操作、租约与外部结果，切回可读取全部活跃定义和检查点的双读构建。任何缺版本实例保持暂停，禁止重新创建 Job 规避恢复检查。

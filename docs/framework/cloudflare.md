@@ -14,7 +14,7 @@
 
 ### 运行时归属与拒绝
 
-* CF1 在 CapabilityTests.cs 为 K 仅开 kv.get，为 W 开 get 和 put。登记与工厂各跑 K/W、W/K 两序，K.Get 命中空数组，K.Put(60) 为 cloudflare.unsupported / NotSubmitted，W.Put(60) 仅 W 派发一次。撤回 W 写资格后旧包装写入零派发且 K.Get 仍成功。未登记对象报 denied，同对象映射两槽在注册前失败。
+* CF1 在 CapabilityTests.cs 为 K 仅开 kv.get，为 Writable 开 get 和 put。登记与工厂各跑 K/Writable、Writable/K 两序，K.Get 命中空数组，K.Put(60) 为 cloudflare.unsupported / NotSubmitted，Writable.Put(60) 仅 Writable 派发一次。撤回 Writable 写资格后旧包装写入零派发且 K.Get 仍成功。未登记对象报 denied，同对象映射两槽在注册前失败。
 * CF2 / F16 在 DeliveryTests.cs 对 A.X 执行 Retry(5)，重投 B.X 时 Id 不变、Attempts=2。B.Ack(A.X) 与 B.Ack(B.X with {}) 都报 cloudflare.invalid / NotSubmitted，底层 Ack=0，B.X 仍 Open。B.Ack(B.X) 成功一次，重取包装再决定失败。另测批内同 ID 或末条缺 BodyBytes，首条也零确认。
 * CF3 / F23 在 AiTests.cs 经 ICfAi 分别注入同次 429 且明确未受理、同次 429 但受理不明、仅异常文本含 429 的已发断线。前两项报 cloudflare.rate_limited，观察依次为 NotSubmitted、SubmittedUnknown，末项 cloudflare.transport / SubmittedUnknown。各只派发一次，无备用路由。组合消费对照 [AI-01](ai.md)，仅首项可标 Retryable。宿主缺乏可信状态时记录未验证。
 
@@ -62,14 +62,24 @@ CF10–CF15 使用不同的凭据句柄，混入 Worker env、执行未注册的
 
 ## M4 · 独立消费与证据
 
-用仅 KV、仅管理清单、仅消息、数据库加 Runtime 四个消费者验证依赖闭包和可达的 JS 导出。按 [WASM](wasm.md) 分列记录每种能力的 BCL、workerd、真实宿主、资源和许可结果。对照手写绑定，记录同样数据的跨桥次数、复制字节、峰值、冷启动、p95 和终止后未释放句柄数。最后一项必须为零。归档 `artifacts/framework/<sha>/cloudflare/M4/` 下的 CF1–CF15、F10、SQ 交接摘要和各入口的独立结论。能力掉级时禁用对应入口并回退先前合格的适配版本，不影响纯管理调用或可移植端口。
+用仅 KV、仅管理清单、仅消息、数据库加 Runtime 四个消费者验证依赖闭包和可达的 JS 导出。按 [WASM](wasm.md) 分列记录每种能力的 BCL、workerd、真实宿主、资源和许可结果。对照手写绑定，记录同样数据的跨桥次数、复制字节、峰值、冷启动、p95 和终止后未释放句柄数。最后一项必须为零。归档 `artifacts/framework/<sha>/cloudflare/M4/` 下的 CF1–CF17、F10、SQ 交接摘要和各入口的独立结论。能力掉级时禁用对应入口并回退先前合格的适配版本，不影响纯管理调用或可移植端口。
 
 ### CF16 · 新建 Shop 后的首个 Worker 事件
+
+模板先按空替换清单运行。仅在取消和过期夹具启用 eventClock，并按 Design 同步登记 worker 的 clock → eventClock。额外保留源码但撤回登记，要求退出 3 且无 Worker 启动。恢复清单后复跑，再同时撤销源码和登记，原模板须重新通过。
 
 1. M1 在空白目录运行 `dotnet kx new Shop --starter worker`，进入 Shop 后执行 `dotnet tool restore`、`dotnet kx build`、`dotnet kx test-slice app`、`dotnet kx test-slice worker`。保留真实 App.StartAsync、App.RequestSlot 和 App.Receipts。检查 explain 的对象客户端依赖 request、clock，业务类只见 ObjectClient 和验证过的 KxContext。无绑定打开空 scope 后首次解析必须 core.input_missing。测试切片以外无测试实现。
 2. M2 在 `tests/worker/Slice.csproj` 用 SliceCase.Create("worker","receipts",1) 固定时钟，给两个事件各一个独立 Runtime 端口，使用真实 ProviderMap、R2Store 和业务入口。槽 receipts 只准 r2.head。预置 A/orders/o1 为 [0,1,2]。A 查 o1 为 3，B 查 o1 为 null。A 和 B 交错，挂住 A 再取消，B 仍能完成。验证一次启动、每个已准入事件一个 scope、每次只取一次 bucket。新事件访问旧包装报 cloudflare.expired，旧端口新增调用数 0。替换 IClock 为同键 Singleton，核实标准时钟退让。最后 Complete，等待释放。
 3. M3 在宿主适配测试依次删去 OBJECTS、改成 KV、给相同对象登记两个槽、仅有读取权却调用创建。分别验证缺绑定、类型或身份不符、权限越界在实际派发前拒绝。改以另一已登记的测试 bucket 实例覆盖资源映射，业务源码及 logical key 不变。让单例保存上一事件门面作为负例，应被错代测试捕获。按 P9、W7 再走真实产物，记录桥调用、退回和清理次数。
 4. M4 先部署只读入口，按完整资格另开创建权限。重建 Worker 后只从已持久化对象重读，缺失的绑定不可降级到本地。回退时先停对应操作，等待活动事件清理，再恢复上一个已核验的绑定表及包。宿主集成与部署分别归档，模板切片不能授予真实环境资格。
+
+### CF17 版本内读取与能力降级
+
+1. M1 在 `tests/Kx.Cloudflare.Runtime.Tests/SectionTests.cs` 准备两个槽，只有 A 提供 ICfR2Section。即使 A 通过 section 也不能推得 range。B 缺接口、A 撤回 conditional_read、旧事件句柄、起点等于全长、空标签逐个拒绝，底层 Get 计数保持 0。新开合法 A 请求验证能力只绑定本次事件。
+2. M2 在 `src/Kx.Cloudflare.Runtime/ICfR2Section.cs` 和 `src/Kx.Cloudflare.Runtime.SharpFlare/R2Section.cs` 接线。记录同一 get 同时具有正确标签、偏移与长度。伪响应分别改起点、长度、标签、全长，或删除 range。均须 cloudflare.malformed、关闭一次、交给消费方的字节数 0。普通 Error 即使含 range 字样也只报 transport，错误后补查次数 0。
+3. M3、M4 用发布的 N 消费者和获准云列分别重放下列夹具。每个阶段独立归档能力快照、传入选项、响应区间、有效字节、调用和关闭次数。若桥丢任一字段，移除 section 后重跑 CF16，必须仍能查询大小。不将独立 JS 结果标为 C# 桥资格。
+
+**2026-12-24 本地实测。** Wrangler 4.176.0、workerd 1.20261216.1、compatibility_date 2026-12-01，独立本地桶两轮。每轮先写 A/receipt=[0,1,2,3] 并保留返回的原始标签 e。用 `get(key,{range:{offset,length:2},onlyIf:{etagMatches:e}})` 做原生边界探针。offset=1 返回全长 4、区间 (1,2)、[1,2]。offset=3 返回区间 (3,1)、[3]。offset=4 仅抛普通 Error，自有字段只有 stack、message，没有结构化越界码，故该本地组合关闭通用 range。三种偏移换成 B/receipt 均为 null，换错误标签均给元数据且无 body。覆盖为 [9,8,7,6] 后，偏移 1 以旧标签仍无 body，以新标签读 [8,7]。产品 `GetSectionAsync` 对尾片只传裁剪后的长度 1，偏移 4 不派发。
 
 ## 上游行为与实施映射
 
@@ -94,9 +104,12 @@ CF10–CF15 使用不同的凭据句柄，混入 Worker env、执行未注册的
 | 15 | [fetchGraphqlResult](https://github.com/cloudflare/workers-sdk/blob/ba7384c8d0f4706e5e7ef8543994bd258884ee2f/packages/wrangler/src/cfetch/index.ts#L51) | [默认 graphql 端点](https://github.com/cloudflare/workers-sdk/blob/ba7384c8d0f4706e5e7ef8543994bd258884ee2f/packages/wrangler/src/__tests__/fetch-graphql-result.test.ts#L12) | `WorkerAnalytics.ReadAsync` 只允许固定只读查询，补充分窗和部分错误拒绝。 | CF14 三次请求返回两个样本，含 errors 时零交付。 |
 | 16 | [BaseUsage.getAccountUsageV2](https://github.com/cloudflare/cloudflare-typescript/blob/a676afa514671711518f0d45421f65f9091d26a2/src/resources/billing/usage.ts#L110) | [usage.test.ts getAccountUsageV2](https://github.com/cloudflare/cloudflare-typescript/blob/a676afa514671711518f0d45421f65f9091d26a2/tests/api-resources/billing/usage.test.ts#L101) | `UsageAsync` 保留原数字文本，限定获准账户，不映射成本。 | CF15 31 天通过，32 天零派发，大整数文本不变。 |
 | 17 | [CfEnv.GetBucket 与 GetRequiredBinding](https://github.com/sebastienros/SharpFlare/blob/88b9809fc8d9d5eebc8f53dede2d2a9756c38941/src/SharpFlare/CfEnv.cs#L136-L154) | [DesktopTestingFakesTests.FakeCfR2Bucket](https://github.com/sebastienros/SharpFlare/blob/88b9809fc8d9d5eebc8f53dede2d2a9756c38941/tests/SharpFlare.Tests/DesktopTestingFakesTests.cs#L73-L105) | 模板把固定槽的同一 Bucket 引用交给 RuntimeBindings，再按当前租户取得对象客户端，禁止在根缓存 | CF16 取消 A 不影响 B，旧包装新增调用 0 次 |
+| 18 | [r2-bucket.c++ 的 preconditionFailed](https://github.com/cloudflare/workerd/blob/d5599301371e2e0bc7232da1371eacdffb5c7d5f/src/workerd/api/r2-bucket.c%2B%2B#L791-L827) | [r2-test.js 的 rpc-conditional-metadata](https://github.com/cloudflare/workerd/blob/d5599301371e2e0bc7232da1371eacdffb5c7d5f/src/workerd/api/tests/r2-test.js#L831-L851) | 只为已知大小、精确标签、合法起点授予条件分段读取，通用范围仍需结构化越界证据。 | CF17 读旧标签不交付新内容，错误文本不决定区间。 |
 
 第 11–16 步在 6 的公共响应验证完成后并行，skip 标记仅指上游样例，所有本地向量均必测。
 
 先做 1。2、3、4、6、8、10 各由独立端口与协议夹具并行推进。5 等 SQ-BRIDGE，7 等 10，9 等 2。某个薄桥失败即关闭其 operation 并保留旧资格列，管理客户端不作为回退路径。
 
 第 17 步先独立验证模板声明和负例，基础端口完成后再运行真实消费切片。原生对照与发布的 Worker 产物单独留证。
+
+第 18 步在对象端口与能力清单就绪后独立核验。保留主机级原始结果，不把已知版本的读取证明扩大到任意范围。
