@@ -8,7 +8,7 @@ python3 eng/ci/schedule.py --module diagnostics
 
 ## M1 · 公开面和传播语料
 
-在 `src/Kx.Diagnostics/Contracts.cs` 锁定接口，在 `tests/Kx.Diagnostics.Tests/Fixtures/` 放合成时钟、静态清单、假导出器和以下原始向量。建立 `tests/consumers/Kx.Diagnostics.cs` 只引主包。桥用独立 `src/Kx.Diagnostics.OpenTelemetry/`、同名 .Tests 测试目录及单包消费者。
+在 `src/Kx.Diagnostics/Contracts.cs` 锁定接口，在 `tests/Kx.Diagnostics.Tests/Fixtures/` 放合成时钟、静态清单、假导出器和以下原始向量。建立 `tests/consumers/Kx.Diagnostics.cs` 只引主包。桥用独立 `src/Kx.Diagnostics.OpenTelemetry/`、同名 .Tests 测试目录及单包消费者。消费者借用同一 IClock 装配 Observation 和 `TelemetryExporter(meter,new OtlpEndpoint(transport),clock)`。冻结 IOtlpEndpoint、IOtlpTransport、OtlpReply、IOtlpBody，测试传输只回放原始状态、媒体类型和可分片正文。
 
 * DG-01 输入 `00-0123456789abcdef0123456789abcdef-0000000000000001-03`，格式化后仅 flags 变为 01。全零 trace/span、大写、多个头、ff 版本、少一位、尾空格都拒绝。换用另一上下文 TraceId 不沿用原 Parent。采样 500 时尾部 7fff 采样、8000 不采样。父级未采样不得提升。采样 0 不产生 Span 或 Log，仍有 Count 和 Duration。
 * DG-02 使用登记好的 32 个操作名，分别执行一次后重放第一个。预期 31 个常规组合，一个溢出组合，首项计数 2，合计 33。修改同一操作 Outcome 构成新组合，未知动态名称只记 other。未登记错误码被替换，未知日志不落库。
@@ -17,12 +17,13 @@ python3 eng/ci/schedule.py --module diagnostics
 
 1. 在 `Propagation.cs`、`Observation.cs` 做 DG-01，显式传父句柄。以两租户交错 A1、B1、A2、B2 验证各自父链接，活动上下文不依赖调用线程。假时钟 103→100，Duration 保持 0；重复 End 再 Dispose 只发一组指标。超过第 64 个句柄返回空操作，非法 ID 不污染输出。
 2. 独立写 `EntryBuffer.cs`、`FlushSession.cs`，做 DG-02、DG-03。先让单 span 发 254 条合法日志再 End，入队 256，丢弃最后一个 Duration，8 批各 32，报告 Sent=256、Dropped=1、Unknown=0。第二批抛错时 Sent=32、Unknown=32、Dropped=193。取消发生在第二批开始前改为 Sent=32、Unknown=0、Dropped=225；消费顺序与序号逐条比对。
-3. 桥组写 `TelemetryExporter.cs`、`OtlpWriter.cs`。DG-05 用 MeterListener 读取单位和标签，重复构造测试不增加 per-request instrument。用独立 OTLP 接收器解析，核对 1001 毫秒编码为 1001000000 的字符串、父子 ID 一致、Error severityNumber=17。注入部分成功、HTTP 429、异常时当前批标 Unknown，禁止重放已投指标。
+3. 桥组写 `TelemetryExporter.cs`、`OtlpWriter.cs`、`OtlpEndpoint.cs`。DG-05 用 MeterListener 读取单位和标签，重复构造测试不增加 per-request instrument。用独立 OTLP 接收器解析，核对 1001 毫秒编码为 1001000000 的字符串、父子 ID 一致、Error severityNumber=17。注入部分成功、HTTP 429、异常时当前批标 Unknown，禁止重放已投指标。
 
 ## M3 · 故障、竞态与跨模块
 
 * DG-04 让 Flush 与 End 由两个可控屏障分别先到。End 先到时得到真实结果，Flush 先到时得到一次 unfinished，绝无双重终止。两个 Flush 同时等待，验证一组导出、两个相同报告。流在首项断开时只记录一次取消，落后到达的回调不追加记录。
-* F21 在错误消息、日志名、动态 URL、租户、工具参数、导出器异常里放唯一 canary，调用先取消且在途导出失败。检查输出和二次诊断均不含 canary，递归日志数为 0，调用者仍观察原取消。关掉采样、禁用 exporter、再开启，Usage 的写入键和次数始终一致。组合验证在夹具中完成，产品不互相引用。
+* DG-04 / F21 在独立夹具中全采样一个根，业务开始时让 US-01 的新存储写一次 `new Kx.Usage.Observation(new Kx.Usage.Meter("p","a","s","global","request","count"),"e1",1000,1,Kx.Usage.Source.Measured)`，预期 Inserted。之后取消业务令牌并抛出预先保存的 `new OperationCanceledException(canary, businessToken)`，在 catch 内显式 End(Cancelled, 未登记码)。把不同 canary 放入业务异常消息、动态 URL、租户、工具参数、未登记码与导出器异常。主例不调用 Log，队列为 Span、Count、Duration 三项。另起会话用 canary 作未知日志名，验证增加一次 Dropped。
+* F21 首次 Flush 用同 TraceId、同已核验身份和独立清理令牌另建 KxContext，时钟 1002、清理截止 1004。屏障确认 exporter 已接到三项后才取消清理令牌，放行使其抛带 canary 的异常。等待 Flush 得 (Cancelled,0,0,3)，导出尝试一次，随后原样重抛业务取消。分别检查异常对象引用未变和 CancellationToken 等于 businessToken，所有导出字段和二次诊断无 canary，递归日志数 0。新会话改用已取消业务上下文 Flush，导出 0 次、(Cancelled,0,3,0)。该对照不能代替在途故障。采样 0、禁用观察、恢复全采样各用独立存储重跑，采样 0 的屏障改等两项指标，禁用时不等屏障且无导出，Usage 始终只发同一键一次。产品包不互相引用。
 * 在 workerd 重建两个实例，验证未 Flush 的内存数据不被计为持久记录。模拟不支持 Metrics 的目标，主包与手写 exporter 仍独立运行，只有桥的支持位关闭。
 
 ### DG-06 · OTLP 逐字节对照
@@ -36,11 +37,14 @@ python3 eng/ci/schedule.py --module diagnostics
 
 请求体分别为 326、299 字节。先观测 Meter 得 Count=1、Duration=2。两个响应均为 200 JSON `{}` 时，报告 Sent=4。若第二个返回 `{"partialSuccess":{"rejectedLogRecords":"1","errorMessage":"canary"}}`，整批报告 Sent=0、Unknown=4，计数器仍为 1，不补投，报告不含 canary。首个响应给 204 或畸形 JSON 时，日志请求次数为 0。旧实例等首个请求时启动新会话，验证其消息与旧快照隔离且不重发历史批次。
 
+DG-06 另在 1003 启动 Flush，截止 1004。计数装饰器等待生产 OtlpEndpoint 对 trace 的 200 JSON `{}` 确认并释放响应后，在返回桥之前推进到 1004。要求日志 endpoint 调用数与传输调用数都为 0，总计 1 次 POST，Count=1、Duration=2，报告 (Expired,0,0,4)。在同一屏障同时取消清理令牌则为 (Cancelled,0,0,4)。重复 Flush 均不补投。用计数装饰器转发给生产 OtlpEndpoint，不能让装饰器代判成功。
+
 ### DG-07 · 丢弃、异常与确认的精确边界
 
 * `ObservationTests.cs` 在同会话采样 1000，先建根 SpanId=1，再以其 Current 作父，ID 源第二次也给 1（均左补零至 16 位）。子 Current=null，记录日志后结束子、根。ID 源恰 2 次，队列含 1 个 Span、2 个 Count、2 个 Duration，无 Log，报告 (Sent,5,1,0)。将第二次改为抛异常，结果相同。独立未采样且 ID 合法的单根得到 (Sent,2,0,0)，禁用得到 (Sent,0,0,0)。
 * `FlushSessionTests.cs` 先用另一主体 Flush 得 (Failed,0,0,0)，原会话仍可写。合法会话队列 33 项，无先前丢弃，批一进行中同时取消和到期且传输失败，结果 (Cancelled,0,1,32)。仅截止到达且首批已经成功，第二批不发，结果 (Expired,32,1,0)。完成后重复 Flush 报告相同，Start 不增加发送或丢弃。
-* `OtlpWriterTests.cs` 把 DG-06 首个响应的 rejectedSpans 依次改为 0、"0"、"01"、-1、1.0、重复键、超出 65536 字节，前两项继续发日志，其余均只发一次 trace 且 Unknown=4。时间取 18446744073709，输出 "18446744073709000000"，再加 1 时不产生 trace 请求，绝不截断。
+* `OtlpEndpointTests.cs` 沿用 DG-06，只替换 IOtlpTransport。首个响应为 200 application/json，`partialSuccess.rejectedSpans` 依次取 0、"0"、"01"、-1、1.0、超 Int64 或重复两个值均为 0 的同名键。另测 204 空体、错误媒体类型、非法 UTF-8、截断 JSON、`{}` 加空格至 65536 和 65537 字节。前两个零及 65536 字节合法对象继续发日志，日志 200 `{}`，报告 (Sent,4,0,0)。其余只发 trace 一次，生产解析报 diagnostics.otlp_rejected，报告 (Failed,0,0,4)。逐字节和按每次最大可读长度分块均验证限读、各响应释放一次。绕过生产校验直接返回成功的变体必须使负例失败。
+* `OtlpWriterTests.cs` 时间取 18446744073709，输出 "18446744073709000000"，再加 1 时不产生 trace 请求，绝不截断。
 
 ## M4 · 证据与发布
 
@@ -59,6 +63,6 @@ python3 eng/ci/schedule.py --module diagnostics
 | 5 | [BatchExportProcessor.OnForceFlush](https://github.com/open-telemetry/opentelemetry-dotnet/blob/2563321301c8ddaed308a00add77ecfaaa341bf5/src/OpenTelemetry/BatchExportProcessor.cs#L169) | [CheckForceFlushWaitsForExportInProgress](https://github.com/open-telemetry/opentelemetry-dotnet/blob/2563321301c8ddaed308a00add77ecfaaa341bf5/test/OpenTelemetry.Tests/Trace/BatchExportActivityProcessorTests.cs#L119) | `FlushSession.cs` 首次封存快照并串行投递，所有 Flush 调用共享同一结果。 | DG-03 256 个入队项目仅 8 批，并发导出峰值 1。 |
 | 6 | [BatchExportProcessor.OnShutdown](https://github.com/open-telemetry/opentelemetry-dotnet/blob/2563321301c8ddaed308a00add77ecfaaa341bf5/src/OpenTelemetry/BatchExportProcessor.cs#L173) | [CheckOnEndRacingShutdownIsAlwaysRejectedOrWaitedFor](https://github.com/open-telemetry/opentelemetry-dotnet/blob/2563321301c8ddaed308a00add77ecfaaa341bf5/test/OpenTelemetry.Tests/Trace/BatchExportActivityProcessorTests.cs#L274) | `Observation.cs` 的 End 与 Flush 同一线性化点，未关闭句柄按创建顺序强制收尾。 | DG-04 两种屏障顺序都只有一个终态，Flush 先到仅一次 unfinished。 |
 | 7 | [OtlpTraceExporter.Export](https://github.com/open-telemetry/opentelemetry-dotnet/blob/2563321301c8ddaed308a00add77ecfaaa341bf5/src/OpenTelemetry.Exporter.OpenTelemetryProtocol/OtlpTraceExporter.cs#L73) | [ToOtlpResourceSpansTest](https://github.com/open-telemetry/opentelemetry-dotnet/blob/2563321301c8ddaed308a00add77ecfaaa341bf5/test/OpenTelemetry.Exporter.OpenTelemetryProtocol.Tests/OtlpTraceExporterTests.cs#L144) | `OtlpWriter.cs` 采用资源和 scope 层次，改写成静态 OTLP JSON；`TelemetryExporter.cs` 分开计数与时长。 | DG-05、DG-06 1001 ms 写成十进制字符串 1001000000，两个请求体 326、299 字节。 |
-| 8 | [OtlpHttpExportClient.SendExportRequest](https://github.com/open-telemetry/opentelemetry-dotnet/blob/2563321301c8ddaed308a00add77ecfaaa341bf5/src/OpenTelemetry.Exporter.OpenTelemetryProtocol/Implementation/ExportClient/OtlpHttpExportClient.cs#L26) | [SendExportRequest_Timeout_ReturnsRetryableFailureResponse](https://github.com/open-telemetry/opentelemetry-dotnet/blob/2563321301c8ddaed308a00add77ecfaaa341bf5/test/OpenTelemetry.Exporter.OpenTelemetryProtocol.Tests/OtlpHttpExportClientTests.cs#L219) | `IOtlpEndpoint.PostAsync` 校验状态与拒绝数；与上游重试提示分离，本会话不重发部分成功批次。 | DG-03、DG-06 第二个子组拒绝 1 条时整批 Unknown=4、Sent=0，Count 保持 1。 |
+| 8 | [OtlpHttpExportClient.SendExportRequest](https://github.com/open-telemetry/opentelemetry-dotnet/blob/2563321301c8ddaed308a00add77ecfaaa341bf5/src/OpenTelemetry.Exporter.OpenTelemetryProtocol/Implementation/ExportClient/OtlpHttpExportClient.cs#L26) | [SendExportRequest_Timeout_ReturnsRetryableFailureResponse](https://github.com/open-telemetry/opentelemetry-dotnet/blob/2563321301c8ddaed308a00add77ecfaaa341bf5/test/OpenTelemetry.Exporter.OpenTelemetryProtocol.Tests/OtlpHttpExportClientTests.cs#L219) | `OtlpEndpoint.PostAsync` 从传输原始回复校验状态与拒绝数；与上游重试提示分离，本会话不重发部分成功批次。 | DG-03、DG-06 第二个子组拒绝 1 条时整批 Unknown=4、Sent=0，Count 保持 1。 |
 
 第 1–2 项冻结 ID 与采样规则，第 3、4 项可并行。第 5–6 项共享竞态夹具，第 7–8 项对照固定字节独立推进，最后运行 F21。升级先排空旧会话并保存原指标单位。若网关不兼容则切回上一版 exporter，保持原采样设置，绝不补发 Unknown 批次；目标无 Metrics 支持时只保留主包和显式 exporter。

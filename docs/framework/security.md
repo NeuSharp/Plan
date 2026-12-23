@@ -8,6 +8,10 @@ F05 的跨模块样本由本模块在 M3 定义，先用受控替身跑通。实
 
 - `src/Kx.Security/{Contracts,Attributes,RuleIndex}.cs` 定义 Design 签名。建立匿名 trace、固定时钟 now=100、身份 u/A、ExpiresUnixMs=120 和资源 r。规则为 `document.read`、TenantRequired 与 ResourceRequired 均 true、权限 `read` 和 `owner`、Match=All。另设公开 `status` 路径。
 - SEC01 在 `tests/Kx.Security.Tests/RuleIndexTests.cs` 验证未注册与大小写不符的 operation 拒绝，公开入口保持匿名，所需资源不可省略。手写规则表非法时启动失败。生成器负样本覆盖 `KXSECURITY001` 至 `004`，包括公开/受保护双标、17 项权限、非法 Match、声明类型错误、可持久化模型引用凭据。无效模型不能发射静态入口，定位诊断至用户声明。
+
+SEC01 / SEC08 先编译带 AccessSurface 的独立库 A，Read 声明 document.read，缺宿主表仍生成一条规则。宿主 B 的 v7 正确装配，v8 改绑 document.list 或替换资源选择器，均 ArgumentException，候选工厂调用 0 次，v7 仍生效。手写清单同测。删去 A 的访问声明再编译，方法处 KXSECURITY001，不发射该表。
+
+SEC08 增加双入口对照。用两个不同签名的读取器替身绑定同一个 Read 和同一资源描述符，v7 发布一次，规则数为 1。v8 依次只替换第二个入口的同值描述符引用、漏登第二个读端、重复登记第一个读端。每次均在分发表比对时抛 ArgumentException，读取器与候选工厂调用均 0，旧版两端仍可用。实际 RPC 规则配对在 F13 的 R-Resource 另测。
 - SEC02 以 `tests/Kx.Security.Tests/DecisionTests.cs` 枚举 Permit/Deny/Abstain 的全部 9 对。All 仅 Permit/Permit 通过，Any 恰好 5 对通过。记录短路后 evaluator 的实际调用次数，确保没有额外 I/O。未知值、抛错转 unavailable，检查未执行业务。空受保护权限表在启动期拒绝。
 
 ## M2 运行时与静态组合
@@ -28,15 +32,22 @@ F05 的跨模块样本由本模块在 M3 定义，先用受控替身跑通。实
 2. 显式入口 DTO 依次嵌套 CredentialRef、VerifiedIdentity[]、包含 AccessRequest 的封闭泛型、深层 KxContext，固定 KXSECURITY004 诊断位置，程序不得发射该入口的安全清单。末位调用参数 KxContext 正常通过。断言事件列名恰为 Design 列出的五个，trace、错误响应、缓存载荷和快照中不存在合成凭据原文。
 3. 同一匿名上下文分别处理仅含主体和权限字符串的普通 DTO、仅有既往成功日志的恢复事件。若无当前关联，均不得调用 WithIdentity 或执行处理器。受控恢复关联仍有效但当前权限撤销时重验失败，禁止发出第二个流项、任务副作用或工具调用。将普通请求、休眠恢复、队列恢复及嵌套调用的期望与实际决定分别归档。
 
+4. SEC07 对同一闭合泛型 DTO 分别使用普通 string 属性、带 `[property: SecuritySensitive]` 的 string 和标记类型的宿主会话，首例生成，后两例在首次引入处各得 KXSECURITY004，均无入口表。再逐项覆盖 Design 禁传表中的合法字段形状及带标记的调用参数。
+5. SEC03 / SEC07 用相同 trace、document.read、105 父截止，末项等待 5ms 后同时取消与到期、仅到期。分别断言原令牌取消与 Core 截止异常，事件均 cancelled，码依次 security.cancelled、core.deadline_exceeded。改截止 110，让末项在 105 自抛无关取消，异常为 security.unavailable，事件 unavailable 与同码。每例仅一条五字段事件，耗时 5，release 一次，残余映射、业务 scope 及处理器均为 0。
+
 ### SEC08 调用租约与策略切换
 
 - M1 在 `src/Kx.Security/CredentialBinding.cs` 冻结签名，M2 在 `tests/Kx.Security.Tests/CredentialBindingTests.cs` 以屏障挂起首个 verify。跨引用先调用返回 null，正确引用第一次调用暂停，第二次立即 null。两个 DisposeAsync 同时到来，均须等待，恢复 verify 后丢弃身份，release 运行 1 次。另测验证通过后 release 抛错为 unavailable、验证已拒绝再释放失败保留 unauthenticated，两例作用域创建数均为 0。验证器主动抛无关取消异常且父预算充足为 unavailable。
 - M3 在 `Composition/BearerChallengeTests.cs` 仅用合成字段，大小写变化及两个 ASCII 空格分别进入一次宿主验证。逗号合并、仅有 Bearer、混合两种渠道分别得 400，验证次数 0。未带凭据为 401 与 Bearer，验证器返回 null 为 401 与 `Bearer error="invalid_token"`，不可判定为 503，禁止在报告中记录原输入。
 - `Composition/PolicySwapTests.cs` 捕获版本 7 后篡改输入数组，仍按 read、owner 依次求值。在末项 Permit 返回前、release 等待中分别发布 8，均得 unavailable、处理器运行 0 次。下一请求按 8 拒绝，发布 9 恢复旧规则并重新核验后才允许。模拟入场时资源属 A，在提交前改为 B，条件写入受影响行数 0，事件发布 0 次。另在确认提交后切换版本，先前成功仍保留。各场景的租约释放数与创建数相等。
 
+### SEC09 与 F05 续接时规则已改变
+
+在 `Composition/PolicySwapTests.cs` 另设无资源操作，v7 为 u/A 授权并发送首帧，登记待执行步骤。在下一项入场前发布 v8 Public，等切换完成才开始两次续接。均须 security.forbidden，Gate、验证器、第二帧与任务处理器增量均为 0，旧流清理一次，任务 Paused。真实休眠另跑一轮，首帧后结束旧流并清理，在空闲 Open 状态休眠。切版后用受控关联和已确认的业务游标申请续接，同样在 Gate 前拒绝，不从附件恢复运行中的流。全新 v8 公开请求匿名放行且不验证。v9 恢复保护，以有效关联重连并显式 Resume，连接、Resume 和随后 run 每次入场各重新核验。独立复跑 SEC05 原撤权分支，保护规则不变时两路各查一次当前身份，业务 0 次，不能以本例的提前拒绝替代。
+
 ## M4 放行和迁移
 
-在 Plan 运行 `python3 eng/ci/schedule.py --module security` 查阅任务和依赖。以下均为将来的验收要求。独立包消费者在普通 .NET、NativeAOT、NetWasm 和 .NET 12 WASI 上分别执行 SEC01–08，记录纯决策耗时、宿主等待、1/16 项最坏路径、拒绝短路次数、常驻映射条目与压缩体积。无真实 verifier 证据时只认便携包，平台不得宣传受保护入口。证据放 `artifacts/framework/<sha>/security/M4/`，包含诊断位置、规则表版本、决定矩阵、跨租户与恢复时序、脱敏扫描结果及依赖闭包。新入口无策略、旧权限删改或策略放宽都触发跨模块回归，先部署包含新旧操作的显式审核清单再迁移调用方，未知操作始终关闭。
+在 Plan 运行 `python3 eng/ci/schedule.py --module security` 查阅任务和依赖。以下均为将来的验收要求。独立包消费者在普通 .NET、NativeAOT、NetWasm 和 .NET 12 WASI 上分别执行 SEC01–09，记录纯决策耗时、宿主等待、1/16 项最坏路径、拒绝短路次数、常驻映射条目与压缩体积。无真实 verifier 证据时只认便携包，平台不得宣传受保护入口。证据放 `artifacts/framework/<sha>/security/M4/`，包含诊断位置、规则表版本、决定矩阵、跨租户与恢复时序、脱敏扫描结果及依赖闭包。新入口无策略、旧权限删改或策略放宽都触发跨模块回归，先部署包含新旧操作的显式审核清单再迁移调用方，未知操作始终关闭。
 
 ## 上游行为与实施映射
 
@@ -49,7 +60,7 @@ F05 的跨模块样本由本模块在 M3 定义，先用受控替身跑通。实
 | 3 | [AuthorizationManagers.anyOf](https://github.com/spring-projects/spring-security/blob/b21fb6d69a1392ed3b0d83ebd8e931bf2670faee/core/src/main/java/org/springframework/security/authorization/AuthorizationManagers.java#L45) | [AuthorizationManagersTests.checkAnyOfWhenOneGrantedThenGrantedDecision](https://github.com/spring-projects/spring-security/blob/b21fb6d69a1392ed3b0d83ebd8e931bf2670faee/core/src/test/java/org/springframework/security/authorization/AuthorizationManagersTests.java#L31) | `SecurityGate.EnterAsync` 的 Any 保留首个允许即短路，全部弃权或拒绝均关闭，不可用单独返回错误。 | SEC02 9 对中 5 对通过。首项 Permit 时第二项调用次数 0。 |
 | 4 | [AuthorizationChannelInterceptor.getAuthentication](https://github.com/spring-projects/spring-security/blob/b21fb6d69a1392ed3b0d83ebd8e931bf2670faee/messaging/src/main/java/org/springframework/security/messaging/access/intercept/AuthorizationChannelInterceptor.java#L99) | [AuthorizationChannelInterceptorTests.preSendWhenAllowThenSameMessage](https://github.com/spring-projects/spring-security/blob/b21fb6d69a1392ed3b0d83ebd8e931bf2670faee/messaging/src/test/java/org/springframework/security/messaging/access/intercept/AuthorizationChannelInterceptorTests.java#L83) | `SecurityGate.cs` 将上下文查询改为请求级 IIdentityVerifier，按可信主体、租户和截止时间建立新上下文。 | SEC03 父预算 105 保持 105，父预算 200 缩至 120，跨请求引用被拒绝。SEC08 关闭与验证重叠时归还一次、处理器零次。 |
 | 5 | [BearerTokenAuthenticationEntryPoint.commence](https://github.com/spring-projects/spring-security/blob/b21fb6d69a1392ed3b0d83ebd8e931bf2670faee/oauth2/oauth2-resource-server/src/main/java/org/springframework/security/oauth2/server/resource/web/BearerTokenAuthenticationEntryPoint.java#L68) | [BearerTokenAuthenticationEntryPointTests.commenceWhenInvalidTokenErrorThenStatus401AndHeaderWithError](https://github.com/spring-projects/spring-security/blob/b21fb6d69a1392ed3b0d83ebd8e931bf2670faee/oauth2/oauth2-resource-server/src/test/java/org/springframework/security/oauth2/server/resource/web/BearerTokenAuthenticationEntryPointTests.java#L130) | `Composition/BearerChallengeTests.cs` 锁定错误码到挑战头的映射。HTTP 适配器保留状态码，剔除内部错误信息。 | SEC04 无效凭据为 401 与 invalid_token，权限不足为 403，不可用为 503。 |
-| 6 | [AuthorizationChannelInterceptor.preSend](https://github.com/spring-projects/spring-security/blob/b21fb6d69a1392ed3b0d83ebd8e931bf2670faee/messaging/src/main/java/org/springframework/security/messaging/access/intercept/AuthorizationChannelInterceptor.java#L68) | [AuthorizationChannelInterceptorTests.preSendWhenDenyThenException](https://github.com/spring-projects/spring-security/blob/b21fb6d69a1392ed3b0d83ebd8e931bf2670faee/messaging/src/test/java/org/springframework/security/messaging/access/intercept/AuthorizationChannelInterceptorTests.java#L89) | `HubAdmission` 与 `IJobAccess` 在恢复事件中重新调用 `ISecurityGate.EnterAsync`，拒绝后阻止受保护帧和副作用。 | SEC05 撤权后无第二个流项。F05 重建时任务转 Paused，执行次数 0。 |
+| 6 | [AuthorizationChannelInterceptor.preSend](https://github.com/spring-projects/spring-security/blob/b21fb6d69a1392ed3b0d83ebd8e931bf2670faee/messaging/src/main/java/org/springframework/security/messaging/access/intercept/AuthorizationChannelInterceptor.java#L68) | [AuthorizationChannelInterceptorTests.preSendWhenDenyThenException](https://github.com/spring-projects/spring-security/blob/b21fb6d69a1392ed3b0d83ebd8e931bf2670faee/messaging/src/test/java/org/springframework/security/messaging/access/intercept/AuthorizationChannelInterceptorTests.java#L89) | `HubAdmission` 与 `IJobAccess` 在仍受保护的恢复事件中重新调用 `ISecurityGate.EnterAsync`，拒绝后阻止受保护帧和副作用。 | SEC05 撤权后无第二个流项。SEC09 / F05 重建时任务转 Paused，执行次数 0，已改公开的受保护续接在 Gate 前拒绝。 |
 | 7 | [AuthorizationChannelInterceptor.setAuthorizationEventPublisher](https://github.com/spring-projects/spring-security/blob/b21fb6d69a1392ed3b0d83ebd8e931bf2670faee/messaging/src/main/java/org/springframework/security/messaging/access/intercept/AuthorizationChannelInterceptor.java#L94) | [AuthorizationChannelInterceptorTests.preSendWhenAuthorizationEventPublisherThenPublishes](https://github.com/spring-projects/spring-security/blob/b21fb6d69a1392ed3b0d83ebd8e931bf2670faee/messaging/src/test/java/org/springframework/security/messaging/access/intercept/AuthorizationChannelInterceptorTests.java#L102) | `Features/Security/Rules.cs` 检查禁用的线类型。组合根保留事件通知，仅投影五个安全字段，不发布凭据和原始消息。 | SEC06 映射条目归零。SEC07 禁止类型报 KXSECURITY004，历史事件无法恢复身份。 |
 
 并行顺序为 1 先验收操作清单，2–3 组成策略分支，4 和 5 分别完成身份与挑战映射，7 先验证声明。三路汇合后跑 6 和 7 的真实调用样本。回退时整组恢复已审核的规则版本、资源映射与身份适配器，重新验证现有连接和任务关联，未通过的操作保持关闭。

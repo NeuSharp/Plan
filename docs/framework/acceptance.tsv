@@ -1,29 +1,29 @@
 gate	driver	cases	targets	negative_control
 F01	IdentityDeadline	core=C02+C03,security=SEC03	M,A,N,N+,W	把父截止 105 覆盖成 200，须检出 105 时多一次处理
-F02	GuardedDispatch	aop=A02+A04,core=C08,security=SEC02,validation=VAL05,resilience=RS07,cache=CA05,diagnostics=DG-02,usage=US-01	M,A,N,N+,W	将缓存读取移至授权前或把 3 次重试记为 3 个审计终态，分别检出读取泄漏和重复审计
-F03	RefreshIsolation	configuration=CFG04+CFG08,validation=VAL04,security=SEC08	M,A,N,N+,W	提前发布 8 或允许旧来源复写 9，旧读者值和最后发布版本分别错位
-F04	FieldProjection	validation=VAL03+VAL07,rpc=F04,http=H-Bytes,signalr=H01	M,A,N,N+,W,B	直接拼接原键导致两个入口的 /a~1b~0c/2 断言失败，另测错误响应上界
-F05	ResumeAuthorization	security=SEC05+SEC08,signalr=H07,execution=EX08	M,N,N+,W,C	让恢复分支跳过一次授权检查，拒绝后新增的任一回调都必须检出
-F06	StaleFill	cache=CA04+CA09,security=SEC03,configuration=CFG04	M,A,N,N+,W,C	让旧世代完成后写回或移除租户键段，分别检出陈旧命中和串读
-F07	FeatureClosure	generators=G07+G08+G09+G10+G11,core=C10,aop=A08,configuration=CFG02,validation=VAL01,security=SEC07,cache=CA01,serialization=J06,http=KXHTTP001,signalr=H01,rpc=F07,messaging=MSG02,integration=IN01,execution=EX01,ai=AI-03,harness=KXHARNESS001	R,M,A,N,N+,W	漏一个 Register 或让两个域抢同名输出，缺失特性和重复 JSON 成员各自阻断
-F08	DiagnosticOwner	analyzers=N08+N09+N10,generators=G08,aop=A07,security=SEC07,serialization=J06,rpc=F07,core=C01,resilience=RS01,reliability=REL01	R,M	保留用户违规同时加入同名生成树，产生双报或零报均阻断
+F02	GuardedDispatch	aop=A02+A04+A12+A14,core=C08,security=SEC02,validation=VAL05,resilience=RS07,cache=CA05,diagnostics=DG-02,usage=US-01	M,A,N,N+,W	将缓存读取移至授权前或把 3 次重试记为 3 个审计终态，分别检出读取泄漏和重复审计
+F03	RefreshIsolation	configuration=CFG04+CFG08+CFG09,validation=VAL04,security=SEC08	M,A,N,N+,W	提前发布 8 或允许旧来源复写 9，旧读者值和最后发布版本分别错位
+F04	FieldProjection	validation=VAL03+VAL07+VAL08,rpc=F04+R-Field,http=H-Bytes,signalr=H01	M,A,N,N+,W,B	直接拼接原键导致两个入口的 /a~1b~0c/2 断言失败，另测错误响应上界
+F05	ResumeAuthorization	security=SEC05+SEC08+SEC09,signalr=H07+H15,execution=EX08	M,N,N+,W,C	让恢复分支跳过一次授权检查，拒绝后新增的任一回调都必须检出
+F06	StaleFill	cache=CA04+CA09+CA10,security=SEC03,configuration=CFG04	M,A,N,N+,W,C	让旧世代完成后写回或移除租户键段，分别检出陈旧命中和串读
+F07	FeatureClosure	generators=G07+G08+G09+G10+G11+G12+G13,core=C10,aop=A08+A13,configuration=CFG02,validation=VAL01,security=SEC07,cache=CA01,serialization=J06+J11,http=KXHTTP001,signalr=H01,rpc=F07,messaging=MSG02,integration=IN01,execution=EX01,ai=AI-03,harness=KXHARNESS001	R,M,A,N,N+,W	漏一个 Register 或让两个域抢同名输出，缺失特性和重复 JSON 成员各自阻断
+F08	DiagnosticOwner	analyzers=N08+N09+N10+N11+N12,generators=G08,aop=A07,security=SEC07,serialization=J06,rpc=F07,core=C01,resilience=RS01,reliability=REL01	R,M	保留用户违规同时加入同名生成树，产生双报或零报均阻断
 F09	GuardedBatch	sqlite=S5+S6,reliability=REL08	M,A,N,N+,W,C	删除紧邻写入的 changes 守卫，旧版本批次须暴露孤立事件
 F10	InvocationLifetime	cloudflare=CF4+CF9,sqlite=S3,wasm=W3+W5	N,N+,W,C	将上次句柄交给新 invocation 或捕获事务异常后假称已回滚，检查调用计数与重读
 F11	UploadExit	providers=P4+P5+P7,cloudflare=CF6+CF9,streaming=BackpressureTests.cs	M,N,N+,W,C	提前提交最后一片或忽略循环 token，分别检出可见对象与额外一次列表调用
-F12	CommittedStream	http=H-Bytes,streaming=LifecycleTests.cs+FaultTests.cs,security=SEC05	M,A,N,N+,W,B	首帧提交后再写 problem，响应开头计数必须从 1 偏离
-F13	DualDispatch	rpc=SnapshotTests.cs+R-Bytes,http=H-Bytes,signalr=H01,validation=VAL03,security=SEC04,streaming=ReplayTests.cs	M,A,N,N+,W,B	让未知 target 进入默认处理器或者给 Void 人为填 null，分别观察多一次调用和报文结构变化
-F14	SocketRebinding	signalr=H09+H10+H11+H12,cloudflare=CF6,streaming=LifecycleTests.cs,security=SEC05	N,N+,W,B,C	第二事件借用旧写端或接续过期主体，旧输出计数和授权日志必须检出
-F15	OneRead	streaming=BackpressureTests.cs+LifecycleTests.cs,core=C03,ai=AI-02	M,A,N,N+,W	挂起第二次 Move 时提前拉第三次或重复释放 lease，次数必须检出
-F16	IndividualSettlement	messaging=MSG05+MSG12,cloudflare=CF2,reliability=REL07	M,N,N+,W,C	把第 3 个投递项中重复的 A 按新业务处理，Inbox 外部计数应检出第 2 次效果
-F17	RecoverDelivery	reliability=REL03+REL05+REL12,sqlite=S5,messaging=MSG06	M,A,N,N+,W,C	首次已发送未确认后再返回未发送，禁止把先前不确定性清掉
-F18	SingleRetryOwner	resilience=RS07+RS10,core=C03,execution=EX08,reliability=REL06	M,A,N,N+,W	强制调度器与管道均重试，未登记幂等能力的调用次数超过 1 即检出
-F19	CheckpointFence	execution=EX03+EX06+EX15,reliability=REL05,messaging=MSG10,cloudflare=CF4	M,N,N+,W,C	延迟 fence 4 到 fence 5 提交后，允许旧回写将位置 100 改回 90 时必须失败
-F20	GroupTombstone	integration=IN06+IN07+IN13,messaging=MSG06,reliability=REL03,execution=EX04,resilience=RS02	M,A,N,N+,W,C	删除墓碑后再送迟到片，重建的组或第二个输出都应检出
-F21	ExportCancellation	diagnostics=DG-04+DG-07,core=C03,usage=US-01	M,A,N,N+,W	令导出器异常替换原取消或把哨兵写入属性，逐字段与异常类型检查均须报警
-F22	PriceBoundary	usage=US-04+US-05+US-08,ai=AI-06,diagnostics=DG-02	M,A,N,N+,W	将重投按当前时间重新定价，首账期数量和差额应偏离独立期望
-F23	BrokenArguments	ai=AI-02+AI-09+AI-14,streaming=FaultTests.cs,usage=US-06,cloudflare=CF3	M,N,N+,W,C	把半个 UTF-8 参数交给工具或把未知用量补零，调用数和缺测标志均检出
-F24	ResumeConfirmed	harness=HA-04+HA-06+HA-07+HA-09+HA-10,ai=AI-03,execution=EX08,reliability=REL06,security=SEC05+SEC08,streaming=ReplayTests.cs	M,A,N,N+,W,C	以入队成功替代业务成功或在恢复中换新操作键，事件号和实际工具次数必须检出
-F25	CrashBarrier	testing=T03+T05+T07+T08,core=C08,wasm=W1+W5	M,A,N,N+,W	改用同一进程同一连接模拟重启，进程标识与命名空间对照必须拒绝证据
-F26	CompilerSwap	wasm=W2+W3+W5+W6,sqlite=S6,cloudflare=CF9,streaming=LifecycleTests.cs	N,N+,W,C	复用旧 JS 或丢导入，若任一试写发生就判该配置失败
+F12	CommittedStream	http=H-Bytes+H-Upload+H-Commit+H-Deadline+H-Head,streaming=LifecycleTests.cs+FaultTests.cs+S-Encode,security=SEC05	M,A,N,N+,W,B	首帧提交后再写 problem，响应开头计数必须从 1 偏离
+F13	DualDispatch	rpc=SnapshotTests.cs+R-Bytes+R-Resource+R-Head+R-Terminal,http=H-Bytes,signalr=H01,validation=VAL03,security=SEC04,streaming=ReplayTests.cs	M,A,N,N+,W,B	让未知 target 进入默认处理器或者给 Void 人为填 null，分别观察多一次调用和报文结构变化
+F14	SocketRebinding	signalr=H09+H10+H11+H12+H13+H14+H15+H16,cloudflare=CF6,streaming=LifecycleTests.cs,security=SEC05	N,N+,W,B,C	第二事件借用旧写端或接续过期主体，旧输出计数和授权日志必须检出
+F15	OneRead	streaming=BackpressureTests.cs+LifecycleTests.cs+S-Cancel+S-Pressure,core=C03+C09,ai=AI-02	M,A,N,N+,W	挂起第二次 Move 时提前拉第三次或重复释放 lease，次数必须检出
+F16	IndividualSettlement	messaging=MSG05+MSG12+MSG13,cloudflare=CF2,reliability=REL07+REL15	M,N,N+,W,C	把第 3 个投递项中重复的 A 按新业务处理，Inbox 外部计数应检出第 2 次效果
+F17	RecoverDelivery	reliability=REL03+REL05+REL09+REL12+REL13+REL16,sqlite=S5,messaging=MSG06	M,A,N,N+,W,C	首次已发送未确认后再返回未发送，禁止把先前不确定性清掉
+F18	SingleRetryOwner	resilience=RS07+RS10+RS13,core=C03,execution=EX08,reliability=REL06	M,A,N,N+,W	强制调度器与管道均重试，未登记幂等能力的调用次数超过 1 即检出
+F19	CheckpointFence	execution=EX03+EX06+EX15+EX18+EX19+EX20+EX21,reliability=REL05+REL14,messaging=MSG10,cloudflare=CF4	M,N,N+,W,C	延迟 fence 4 到 fence 5 提交后，允许旧回写将位置 100 改回 90 时必须失败
+F20	GroupTombstone	integration=IN06+IN07+IN13+IN14+IN15+IN16+IN17+IN18,messaging=MSG06,reliability=REL03,execution=EX04+EX18,resilience=RS02	M,A,N,N+,W,C	删除墓碑后再送迟到片，重建的组或第二个输出都应检出
+F21	ExportCancellation	diagnostics=DG-04+DG-07+DG-06,core=C03,usage=US-01	M,A,N,N+,W	令导出器异常替换原取消或把哨兵写入属性，逐字段与异常类型检查均须报警
+F22	PriceBoundary	usage=US-04+US-05+US-08,ai=AI-06,diagnostics=DG-02	M,A,N,N+,W	去重后把 e1 归段时间由 999 改为 1000，分段 (13,5)→(0,18)、成本 30→33、Delta 5→2，总量仍为 18
+F23	BrokenArguments	ai=AI-01+AI-02+AI-09+AI-14,streaming=FaultTests.cs,usage=US-06,cloudflare=CF3	M,N,N+,W,C	完整参数显式执行一次，截断零次。半个 UTF-8 被执行、把未知用量补零、无证据 429 自动重试均失败
+F24	ResumeConfirmed	harness=HA-04+HA-06+HA-07+HA-09+HA-10+HA-11+HA-12+HA-13+HA-14,ai=AI-03,execution=EX08+EX19+EX20,reliability=REL06,security=SEC05+SEC08,streaming=ReplayTests.cs	M,A,N,N+,W,C	以入队成功替代业务成功或在恢复中换新操作键，事件号和实际工具次数必须检出
+F25	CrashBarrier	testing=T03+T05+T07+T08+T04,core=C08,wasm=W1+W5	M,A,N,N+,W	改用同一进程同一连接模拟重启，进程标识与命名空间对照必须拒绝证据。同宿主仅按 k 缓存或缺 T04 同样失败
+F26	CompilerSwap	wasm=W2+W3+W5+W6,sqlite=S6+S3,cloudflare=CF9+CF4,streaming=LifecycleTests.cs	N,N+,W,C	复用旧 JS 或丢导入，若任一试写发生就判该配置失败
 F27	DocumentDispatch	ci=F27,generators=G01,sqlite=S1,core=C01	D	只在临时文档副本删除阶段或改错 Design 对象，用三份参与文档作输入，不运行产品
-F28	SharedBytes	serialization=J01+J02+J08+J10,generators=G09,rpc=R-Bytes,messaging=MSG01,cache=CA08,http=H-Bytes,signalr=H01	M,A,N,N+,W,B	同值 long 经 double 中转、放行转义重名或误把 59 字节当整帧，各自必须失败
+F28	SharedBytes	serialization=J01+J02+J08+J10+J12+J07,generators=G09,rpc=R-Bytes,messaging=MSG01,cache=CA08,http=H-Bytes,signalr=H01	M,A,N,N+,W,B	同值 long 经 double 中转、放行转义重名或误把 59 字节当整帧，各自必须失败

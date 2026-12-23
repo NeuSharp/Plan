@@ -4,7 +4,7 @@
 
 ## M1 合同与负例
 
-`Contracts.cs` 与 `PolicyValidator.cs` 固定公共快照。RS01 覆盖 MaxAttempts=0、Minimum>Window、QueueSize=0 且 QueueWaitMs>0、ProviderKey 无键、计时器或 Core.Link 不支持，回调计数均 0。可见嵌套两层多次策略与 Never 强制重发分别给 KXRESILIENCE001/002。建立可手动推进的双时钟、确定性抖动源和只在测试端存在的暂停委托。
+`Contracts.cs` 与 `PolicyValidator.cs` 固定公共快照及具体类的 public void StopAccepting()。RS01 覆盖 MaxAttempts=0、Minimum>Window、QueueSize=0 且 QueueWaitMs>0、ProviderKey 无键、计时器或 Core.Link 不支持，回调计数均 0。可见嵌套两层多次策略与 Never 强制重发分别给 KXRESILIENCE001/002。建立可手动推进的双时钟、确定性抖动源和只在测试端存在的暂停委托。
 
 ## M2 主实现
 
@@ -13,13 +13,21 @@
 3. `Breaker.cs`，RS05 Window=4、Minimum=4、FailPercent=50，按成败成败后立即 Open。29999ms 拒绝，第 30000ms 两请求只放一个。探针取消后下一次允许，成功清零；旧代迟到失败不得污染新窗口。另走失败再开一次。
 4. `Admission.cs`，RS06 Concurrency=1、PerTenant=1、QueueSize=3、QueueWaitMs=100，A1 占用，A2、B1、A3 排队，C1 被拒。取消 A2，释放 A1，B1 先于 A3。将授权、取消、到期、异常交叉排列，验证每项恰一终态，最终 Active/Waiting/计时器注册全为 0。
 
+### 预算与准入的反例
+
+- RS04 设 TotalMs=AttemptMs=100、父截止 100、ReadOnly、MaxAttempts=3。按（单调，UTC）从 (0,0) 开始，(10,85) 首次返回可重试 NotSubmitted，D 缩至 25，抖动 10。到 (20,20) 第二次 Arm 仅 5，立即同样失败，抖动 6，直接返回第二个错误及 NotSubmitted，调用 2 次，等待仅 [10]。改抖动 4，在 (24,24) 可第三次调用，Arm=1。
+- RS05 另取 Concurrency=PerTenant=Window=Minimum=MaxAttempts=1、QueueSize=1、QueueWaitMs=100。一次瞬态失败打开熔断器。30000ms 探针 P 暂停，Q 在 P 完成前就得 resilience.open/true、NotSubmitted，Waiting 始终 0。1ms 后 P 成功，Q 仍调用 0 次，只有新请求进入。禁用队列复跑结果相同。P 主动取消时不增代，下一请求取得唯一探针。
+- RS03 父令牌可取消且无截止，AttemptMs=20。5ms 建连交付时建连注册 0，10ms 首帧，25ms 第二帧仍成功。30ms 父取消使第三次挂起读取以原父令牌终止，建连回调 1 次、流清理 1 次，随后才释放 scope。
+
 ## M3 集成故障
 
 RS07 对 Never、ReadOnly、ProviderKey 各注入第一次提交未知、二次成功与明确永久拒绝，次数分别为 1、2、2；永久拒绝均 1。F18 在 Execution 回调外再施加超时，供应商无幂等、已接收但断言无法确认，记录一次调用和 NeedsReview，重启不能多发。RS08 两个实例同时接受各自上限流量，抛弃一个实例再造，另一实例熔断状态不变。在真实 Worker 验证取消链接、长 I/O 忽略取消后释放与队列超时，按绑定记录不支持状态。
 
 ### 实例重建与配置演进
 
-RS09 将策略置 Open 并挂起另一策略的等待者，重建实例。新实例快照应为 Closed、Active=Waiting=Sampled=Failed=Generation=0，旧等待者不恢复，未决副作用仍在持久层。更换选项版本时提供重复 MaxAttempts、未知字段、过大整数三种输入，拒绝生成可执行策略。重放分类数值越界时零回调。
+RS09 模拟进程崩溃，将策略置 Open 并挂起另一策略的等待者，直接重建实例。新实例快照应为 Closed、Active=Waiting=Sampled=Failed=Generation=0，旧等待者不恢复，未决副作用仍在持久层。更换选项版本时提供重复 MaxAttempts、未知字段、过大整数三种输入，拒绝生成可执行策略。重放分类数值越界时零回调。
+
+RS13 在 `AdmissionTests.cs` 单测在线替换。旧实例 Concurrency=PerTenant=QueueSize=1、QueueWaitMs=100，A 持槽、B 排队。10ms 切新实例，旧实例连续两次 StopAccepting，B 与迟到的旧请求均 busy/true、NotSubmitted，回调 0 次。20ms A 完成 1 次且未被换版取消，旧 Active、Waiting 与注册归零，新实例为 RS09 初态。反转先后，让 A 释放并使 B 已获槽才停收，B 仅执行 1 次。F18 另按持久租约 MaxAttempts=1、Never、关闭队列，令已获槽的 A 在替换后返回 Unknown，检查持久意图转 NeedsReview，新实例、调度器及重启恢复均不重发。
 
 ### 时间与提交竞态
 
@@ -28,7 +36,7 @@ RS09 将策略置 Open 并挂起另一策略的等待者，重建实例。新实
 
 ## M4 发布验收
 
-从实际 NuGet 分别消费单次、全策略两个程序，对比直调完成值、同步抛错、异步完成、退避取消与 8 个并发请求，NativeAOT、NetWasm、.NET 12 WASI 分轨记录 p50/p99、每次所分配对象与 CPU、排队峰值、压缩尺寸。10000 次拒绝后无遗留等待者、没有后台任务、无超预算新尝试，运行时依赖中不允许 Polly、ASP.NET Core 或宿主 SDK。
+归档 RS01–13 的时序、计数和错误证据。从实际 NuGet 分别消费单次、全策略两个程序，对比直调完成值、同步抛错、异步完成、退避取消与 8 个并发请求，NativeAOT、NetWasm、.NET 12 WASI 分轨记录 p50/p99、每次所分配对象与 CPU、排队峰值、压缩尺寸。10000 次拒绝后无遗留等待者、没有后台任务、无超预算新尝试，运行时依赖中不允许 Polly、ASP.NET Core 或宿主 SDK。
 
 ## 文档校验
 
@@ -46,6 +54,6 @@ RS09 将策略置 Open 并挂起另一策略的等待者，重建实例。新实
 | 4 | [TimeoutResilienceStrategy.cs · ExecuteCore](https://github.com/App-vNext/Polly/blob/2f2627dd1dc7e28d3112aef375ad55f4152c45fb/src/Polly.Core/Timeout/TimeoutResilienceStrategy.cs#L26) | [TimeoutResilienceStrategyTests.cs · Execute_CallerCancellation_EnsureExceptionCarriesCallerToken](https://github.com/App-vNext/Polly/blob/2f2627dd1dc7e28d3112aef375ad55f4152c45fb/test/Polly.Core.Tests/Timeout/TimeoutResilienceStrategyTests.cs#L229) | `Budget.cs` 链接父令牌与宿主定时器，等待迟到结果，保留已确认写入。 | RS04 同时取消返回父 token，迟到成功无第二次调用。 |
 | 5 | [CircuitStateController.cs · OnActionPreExecuteAsync](https://github.com/App-vNext/Polly/blob/2f2627dd1dc7e28d3112aef375ad55f4152c45fb/src/Polly.Core/CircuitBreaker/Controller/CircuitStateController.cs#L128) | [CircuitStateControllerTests.cs · Flow_Closed_HalfOpen_Open_HalfOpen_Closed](https://github.com/App-vNext/Polly/blob/2f2627dd1dc7e28d3112aef375ad55f4152c45fb/test/Polly.Core.Tests/CircuitBreaker/Controller/CircuitStateControllerTests.cs#L630) | `Breaker.cs` 采用惰性半开与单探针，按逻辑调用计样本，切换代数屏蔽迟到结果。 | RS05 达 50% 后打开，第 30000ms 只放一人，成功清零。 |
 | 6 | [RateLimiterResilienceStrategy.cs · ExecuteCore](https://github.com/App-vNext/Polly/blob/2f2627dd1dc7e28d3112aef375ad55f4152c45fb/src/Polly.RateLimiting/RateLimiterResilienceStrategy.cs#L41) | [RateLimiterResilienceStrategyTests.cs · Execute_LeaseRejected](https://github.com/App-vNext/Polly/blob/2f2627dd1dc7e28d3112aef375ad55f4152c45fb/test/Polly.RateLimiting.Tests/RateLimiterResilienceStrategyTests.cs#L42) | `Admission.cs` 将外部限流租约改写为有界租户 FIFO 和轮转准入，所有结束方式归还同一槽。 | RS06 B1 先于 A3，Active、Waiting 与定时器注册全部归零。 |
-| 7 | [CircuitStateController.cs · Dispose](https://github.com/App-vNext/Polly/blob/2f2627dd1dc7e28d3112aef375ad55f4152c45fb/src/Polly.Core/CircuitBreaker/Controller/CircuitStateController.cs#L253) | [CircuitStateControllerTests.cs · Disposed_EnsureThrows](https://github.com/App-vNext/Polly/blob/2f2627dd1dc7e28d3112aef375ad55f4152c45fb/test/Polly.Core.Tests/CircuitBreaker/Controller/CircuitStateControllerTests.cs#L164) | `ResiliencePipeline.Inspect` 只暴露进程内快照，重启时清空实例态，外部写入仍需独立核对。 | RS08 另一实例不变，RS09 新实例计数全零，F18 未知非幂等调用不重发。 |
+| 7 | [CircuitStateController.cs · Dispose](https://github.com/App-vNext/Polly/blob/2f2627dd1dc7e28d3112aef375ad55f4152c45fb/src/Polly.Core/CircuitBreaker/Controller/CircuitStateController.cs#L253) | [CircuitStateControllerTests.cs · Disposed_EnsureThrows](https://github.com/App-vNext/Polly/blob/2f2627dd1dc7e28d3112aef375ad55f4152c45fb/test/Polly.Core.Tests/CircuitBreaker/Controller/CircuitStateControllerTests.cs#L164) | `ResiliencePipeline.StopAccepting` 摘除等待项，Inspect 只暴露进程内快照，重启时清空实例态，外部写入仍需独立核对。 | RS08 另一实例不变，RS09 新实例计数全零，RS13 / F18 在线切换保留在途，未知非幂等调用不重发。 |
 
 第 1 步冻结计数口径，第 2/4/5/6 步并行。第 3 步在 2 与 4 完成后联合验证，再汇合至 7。回退先停止新请求进入旧实例，等在途回调真正结束后释放资源；恢复旧配置也必须保持已知不安全写入只调用一次，旧等待队列不恢复。

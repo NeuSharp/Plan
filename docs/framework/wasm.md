@@ -6,8 +6,20 @@
 
 `tests/wasm/fixtures/` 保存 W1–W6 的期望、能力键与拒绝理由，`tests/wasm/consumers/` 的 N、N+、W 使用同一份可移植输入，宿主入口分开。先独立登记负例。N 固定 SDK 11.0.101、SharpFlare 0.2.1、NetWasm 0.16.1，N+ 仅换 NetWasm 0.17.1。W 追踪 SDK 12.0.100-alpha.1.26618.118、wasi-sdk 34.0、公开 SharpFlare 0.2.1 的已知阻塞，保留失败列。更新版本时新增列，禁止覆盖旧证据。测试用项目、命名空间、依赖锁、产物与凭据作用域完全分开。
 
-* W1 先按 Design 的四项样例验证 `9007199254740993|True|9|2`。补测父 A 取消、父 B 取消、枚举器取消、取消与达到 deadline 同时发生、重复释放。每项恰好一次终止与释放，最后一项取消优先于 deadline。另测 UTF-8 四字节跨片、UTC 毫秒、泛型值类型、静态 JSON 类型元数据、checked 整数溢出和 nullable。正常路径与异常都对照普通托管消费者。
+* W1 先按 Design 的四项样例验证 `9007199254740993|True|9|2`。补测父 A 取消、父 B 取消、枚举器取消、取消与达到 deadline 同时发生、重复释放。每项恰好一次终止与释放，同时发生时取消优先于 deadline。另测 UTF-8 四字节跨片、UTC 毫秒、泛型值类型、静态 JSON 类型元数据、checked 整数溢出和 nullable。正常路径与异常都对照普通托管消费者。
 * W2 在消费者分别只引入 Core、Core 加单个模块、加入选定适配器。故意缺失公开 WASI 资产、引入桌面假实现、丢失导出、保留旧适配文件和泄漏分析器，必须分别阻断，不得自动换包。W 的公开包 CS0103 是阻塞证据，不计为正向通过。
+
+### F26 目标与执行清单
+
+`tests/framework/F26/CompilerSwapTests.cs` 使用 `tests/wasm/fixtures/F26.json`。每项冻结 target、sourceLane、environment、入口、工具锁、能力键、原件清单、用例及其输入和预期摘要。独立领取时只依赖本页向量及随附的公开端口、预算、U01–U10。真实 F26 在各参与方 M3 结束后由 WASM 负责人收集实际运行制品，按 [联合清单](acceptance.tsv) 核对清单和下述调用契约。每个参与方交付自己的候选制品、入口和现场记录，禁止把另一个模块的计划当作运行证明。对应来源为[SQLite](sqlite.md) S3–S6 与 [U01–U10](../sqlite/acceptance/local.md#host-upgrade-evidence)、[云宿主](cloudflare.md) CF4/CF9、[流式](streaming.md) LifecycleTests.cs 及 [共同预算](testing.md) 的锁定输入。只读预检缺项按目标列出，不从其他列补齐。
+
+| target | 发布消费者及执行 |
+|---|---|
+| N、N+ | 上述各自消费者与工具锁，独立 workerd 的 FetchAsync 和 DO 事件入口。分别保存实际适配器版本、日期和 flags |
+| W | 正式 net12.0-wasi 发布的 Worker reactor，以对应入口在 workerd 实测。缺 WASI 资产时部署次数 0 |
+| C | 逐一指定 sourceLane=N、N+ 或 W 及该列 Local 原件与运行号。部署消费者只用该列相同 Worker 和 DO 入口，固定 Wrangler 版本与配置摘要，在授权隔离账号绑定独立 D1、DO 及所需资源，记录区域、限额、实际消耗与清理。未分配则不启动，调度受阻、Remote 资格 Unknown |
+
+各列先执行 W2 的资产核对和 W3 的双请求实测，再执行 W5 组合与 W6 校验。F26 逐项复用 F10 的 W3、W5、S3、CF4、CF9 原始向量，不等待或代签 F10 判决。CF9 单独不能替代 F10。每列在新命名空间先跑原件，W6 故障副本只运行部署前校验，恢复后重跑原件。删掉 C 映射和参与者契约时 C 启动 0 次，缺项逐条报告。补回后只删 CF4 实测行仍须拒绝该列 F26。四目标整体声明要求各列齐全，任一阻塞不抹去 N 的独立证据。
 
 ### W1/W2 独立消费顺序
 
@@ -23,8 +35,10 @@
 
 ## M3 · 绑定差异与故障
 
-* W5 独立里程碑用只引用宿主桥的手写探针。真实模块与发布包组合在 F26 验收，不以手写结果替代。组合在 `tests/wasm/worker/` 用独立 workerd handler 运行发布后的包。固定兼容日期，比较 Worker 直调和框架调用。串起 [SQLite](sqlite.md) S3–S6、[云宿主](cloudflare.md) F10 和 [流式](streaming.md) 的早停。重建 DO 后状态来自存储，旧句柄拒绝，已投递消息按原 ID 去重。检查背压时最大未结算读为 1。真实云端单列验证休眠、跨实例行为和宿主预算。
-* W6 / F26 用同一消费者先删掉必须导入的函数，再改变返回签名并混入旧 JS。三次都须在开放能力前失败，不能执行测试写入。恢复干净产物，要求各列独立跑齐相同向量。W 若仍受公开 NuGet 阻塞，记录 blocked，保持 Local 和 Remote 均关闭。独立验证 N 不受影响。
+* W5 独立里程碑用只引用宿主桥的手写探针。真实模块与发布包组合在 F26 验收，不以手写结果替代。组合在 `tests/wasm/worker/` 用独立 workerd handler 运行发布后的包。固定兼容日期，比较 Worker 直调和框架调用。F26 组合仅按清单执行下列模块向量，SQLite 升级另加 S4/S5。重建 DO 后状态来自存储，旧句柄拒绝，已投递消息按原 ID 去重。检查背压时最大未结算读为 1。真实云端单列验证休眠、跨实例行为和宿主预算。
+* W5 / F26 在 DslContext 的 DO 同步子事务按 S3 插入 1、内层 2 后抛错、外层 3，新事件仅读 1 和 3。另按 CF4 在独立 DO 写 7，下一事件旧 Exec 零派发，新 TransactionSync 写 8 后让异常逃出，重建仍读 7。CF9 在第二个 RuntimeBindings 中将 [0,3,1] 长度的块交给 ICfBody.ReadAsync，缓冲 2，得到 2、1、1、0，已关闭的旧包装零读取。
+* S6 走发布包的 D1 与 DO 原始投影，依次读取标签 3、1、`__proto__`、constructor、x、x、i、t。首六值为 5..10，最后两项为 9007199254740993 和它的文本 CAST。文本必须精确，数值须精确或在有损读取时报类型化错误。LifecycleTests.cs 调 StreamPump.Guard，首读前取消源 Get=0，首项后 break 时 Dispose=1；在 CopyAsync 挂起写时取消，等 I/O 退出，无预取或额外写入，资源只释放一次。
+* W6 / F26 的四个副本按 M4 逐一验证。恢复后各列独立跑齐相同向量。W 若仍受公开 NuGet 阻塞，记录 Blocked，保持 Local 和 Remote 均关闭。独立验证 N 不受影响。
 * 连接 [U01–U10](../sqlite/acceptance/local.md#host-upgrade-evidence) 的编译、绑定、事务、实际消费证据，缺失任一项时阻止对应 SQLite 后端升级，不阻碍独立的无数据库模块。
 
 ## M4 · 发布证据和撤回
@@ -33,7 +47,9 @@
 
 ### W6 判定器与回退演练
 
-在 `tests/wasm/assets/QualificationTests.cs` 由一份已验证可达的 fetch 调用分别生成缺导入、参数类型错、旧 JS 三份独立副本。对照模块类型段、导入名和宿主函数清单的签名，不能只查 JavaScript 函数参数个数。三份均要求 Blocked、测试写入 0。原件通过发布校验但未启动时为 Built，真实 workerd 正反例齐全为 Local。移除远端测试权限后只将 remote 行记为环境阻塞、Unknown。用同工具同版本替换一个 DLL 字节时必须重新计算清单摘要，禁止沿用旧资格。关掉 GC 计数源时该值为 unavailable，仍检查峰值和在途读数。缺少必须证明的释放计数时禁止提升。
+在 `tests/wasm/assets/QualificationTests.cs` 以运行时输入证明原件 A 的 fetch 实际调度导入 f 一次，记录真实签名。固定判定器夹具取 f(i32)→i32，另在每个目标用真实可达导入做同等单点变更。每份以 A 重新复制，保持 guest 有效，记录独立摘要和父运行。依次删除宿主 f、仅改声明为 f(i64)→i32、仅改为 f(i32)→i64、仅替换旧 JS。依次断言缺导入、参数类型不符、结果类型不符、脚本摘要不符，四份均 Blocked、测试写入 0。忽略返回类型或只查 JS 形参数量的变异判定器必须被检出。
+
+取旧 JS 副本 B，与 A 分别按 AB 和 BA 次序归档，指定同一完整证据集合查询。其余必测项齐全时均为 A Local、B Blocked。A 的 DLL 变更一字节并据实登记新摘要但无运行的 D 为 Unknown，沿用 A 的清单冒充则 Blocked。移除任一负例或换错父运行，不能授予 Local。原件通过发布校验但未启动时为 Built，真实 workerd 正反例齐全为 Local。移除远端测试权限后只将 remote 行记为环境阻塞、Unknown。用同工具同版本替换一个 DLL 字节时必须重新计算清单摘要，禁止沿用旧资格。关掉 GC 计数源时该值为 unavailable，仍检查峰值和在途读数。缺少必须证明的释放计数时禁止提升。
 
 回退夹具先断开候选入口，恢复旧 wasm、JS、绑定清单和包锁整套，再以旧实例之外的新实例运行 W1、W3 和受影响模块只读验证。只替换 wasm 但保留候选 JS 必须在调用前失败。启动成功后对未决操作按原键核对，不触发第二次写入。每次记录环境键、输入与证据摘要以及旧部署恢复结果。
 
@@ -49,6 +65,6 @@
 | 4 | [SharpFlareWasiBridge.Fetch](https://github.com/sebastienros/SharpFlare/blob/88b9809fc8d9d5eebc8f53dede2d2a9756c38941/src/SharpFlare/Internal/SharpFlareWasiBridge.cs#L29) | [WasiRuntime_EmitsUnmanagedCallersOnlyExportsAndMain](https://github.com/sebastienros/SharpFlare/blob/88b9809fc8d9d5eebc8f53dede2d2a9756c38941/tests/SharpFlare.Tests/SharpFlareEntrypointGeneratorTests.cs#L514) | `tests/wasm/interop/` 延用 callId，增加真实挂起、交错和重复回调，弥补仅断言声明的不足。 | W3 请求 B 交付一次，A 晚回调不得交叉写入，两者活跃句柄均为 0。 |
 | 5 | [SqlParameterSerializer.SerializeParameters](https://github.com/sebastienros/SharpFlare/blob/88b9809fc8d9d5eebc8f53dede2d2a9756c38941/src/SharpFlare/Internal/SqlParameterSerializer.cs#L14) | [SerializeParameters_SafeVsUnsafeIntegers_Preserves64BitPrecision](https://github.com/sebastienros/SharpFlare/blob/88b9809fc8d9d5eebc8f53dede2d2a9756c38941/tests/SharpFlare.Tests/SqlParameterSerializerTests.cs#L42) | `tests/wasm/interop/` 从输入编码扩到真实 SQL 投影回读，追加切片和非有限数值。 | W4 精确回读 2^53+1 或在有损路径拒绝，NaN 不发送。 |
 | 6 | [SharpFlareWasiBridge.DurableObjectFetch](https://github.com/sebastienros/SharpFlare/blob/88b9809fc8d9d5eebc8f53dede2d2a9756c38941/src/SharpFlare/Internal/SharpFlareWasiBridge.cs#L215) | [testDurableObjectWorker](https://github.com/sebastienros/SharpFlare/blob/88b9809fc8d9d5eebc8f53dede2d2a9756c38941/tests/run-integration-tests.mjs#L290) | `tests/wasm/worker/` 复用真实宿主入口，增加代号校验、强制重建和中断读取。 | W5 旧句柄零访问，背压时未结算读至多 1，重建后仅读已提交状态。 |
-| 7 | [ExtractWasmExportNames](https://github.com/sebastienros/SharpFlare/blob/88b9809fc8d9d5eebc8f53dede2d2a9756c38941/src/SharpFlare.Sdk/Tasks/GenerateSharpFlareWorkerTask.cs#L414) | [CollectSharpFlareWasmExportsTask_ExtractsOnlyDefinedSharpFlareFunctions](https://github.com/sebastienros/SharpFlare/blob/88b9809fc8d9d5eebc8f53dede2d2a9756c38941/tests/SharpFlare.Tests/GenerateSharpFlareWorkerTaskTests.cs#L327) | `tests/wasm/assets/` 除导出名外核对 import、函数签名和 JS 文件集，按能力键独立判定。 | W6 / F26 缺导入、错签名和残留旧脚本均阻断，测试写入 0 次。 |
+| 7 | [ExtractWasmExportNames](https://github.com/sebastienros/SharpFlare/blob/88b9809fc8d9d5eebc8f53dede2d2a9756c38941/src/SharpFlare.Sdk/Tasks/GenerateSharpFlareWorkerTask.cs#L414) | [CollectSharpFlareWasmExportsTask_ExtractsOnlyDefinedSharpFlareFunctions](https://github.com/sebastienros/SharpFlare/blob/88b9809fc8d9d5eebc8f53dede2d2a9756c38941/tests/SharpFlare.Tests/GenerateSharpFlareWorkerTaskTests.cs#L327) | `tests/wasm/assets/` 除导出名外核对 import、函数签名和 JS 文件集，按能力键独立判定。 | W6 / F26 缺导入、错参数、错结果和残留旧脚本均阻断，测试写入 0 次。 |
 
 第 1 步固定输入后，2、3、4、5 可并行。第 6 步逐列等待 2–5 相应正例，第 7 步封存每列的通过或拒绝记录。失败列回退至最后已通过的完整工具清单，已停止支持的列保留阻塞状态，不跨列重发写入。

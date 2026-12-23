@@ -1,0 +1,181 @@
+"""Export one module's own instructions and only public slices of its prerequisites."""
+import argparse
+from functools import lru_cache
+from hashlib import sha256
+from pathlib import Path
+import re
+import subprocess
+
+from checks import load, require
+from framework import MODULES, ROOT, acceptance, read_catalog
+from schedule import LOCK, SQ, STAGES, invalidated, lock_data, ready, schedule, validate_lock
+
+
+# Headers, not line numbers. A renamed or missing section must stop export.
+PUBLIC = {
+    "core": ("公开签名", "上下文的不可变条件", "作用域的调用者责任", "上层复用时不能跨越的边界"),
+    "cloudflare": ("包与入口", "可移植签名", "资源与差异处理", "能力清单与入口裁决"),
+    "messaging": ("公开契约", "消费循环与宿主", "可装配入口与主机翻译"),
+    "streaming": ("发布面与所有权", "拉取、取消与故障优先级", "跨协议的编码与位置"),
+    "http": ("编译与运行边界", "路由和内容决策", "响应状态与错误", "SSE 与 Worker 桥", "编码边界和终止判定", "调用边界和失败收口"),
+    "signalr": ("公开签名和边界", "连接与调用状态机", "JSON 与 Hub 的双重约束", "客户端、目录和宿主接线"),
+    "reliability": ("公开 API", "装配、提交证据与租约恢复"),
+    "execution": ("公开契约", "入口、转移与恢复裁决"),
+    "resilience": ("公开 API", "装配证明与失败裁决"),
+    "usage": ("公开契约", "数据、重放与边界"),
+    "testing": ("公开契约与时序规则", "证据分层与性能裁定"),
+    "ai": ("公开契约", "从请求到回执的校验责任", "流和失败边界"),
+    "generators": ("特性登记与版本协定", "DI 用户声明 · 只在编译期出现"),
+    "analyzers": ("驱动契约与规则归属", "首批规则"),
+    "sqlite": ("独立包与执行器",),
+    "aop": ("稳定签名", "编译期声明"),
+}
+
+
+def providers(name, data, finish):
+    projects, refs, _ = data
+    names = {projects[r]["module"] for k in refs if projects[k]["module"] == name for r in refs[k]}
+    names.update(m for m in ("generators", "analyzers") if m + ".M2" in finish[name + ".M2"])
+    # Metadata fixtures are compile-time inputs, never runtime dependencies.
+    if name == "wasm":
+        names.update(("cloudflare", "sqlite", "streaming", "testing"))
+    if name == "generators":
+        names.add("core")
+    if name == "analyzers":
+        names.update(("core", "generators", "aop", "reliability", "resilience"))
+    result = names - {name}
+    require(result <= PUBLIC.keys(), f"Unclassified public input for {name}")
+    return sorted(result)
+
+
+def sections(text, titles):
+    blocks = re.split(r"(?m)(?=^## )", text)
+    result = []
+    for title in titles:
+        matching = [b for b in blocks if b.startswith("## " + title + "\n")]
+        require(len(matching) == 1, "Missing or duplicate public section: " + title)
+        result.append(matching[0].rstrip())
+    return "\n\n".join(result) + "\n"
+
+
+def public_contract(name, consumer, read):
+    text = sections(read(f"{ROOT}/{name}.md"), PUBLIC[name])
+    if name == "reliability":
+        # Storage tables and DML are not the caller's interface.
+        text = re.sub(r"(?ms)^### 原子写算法\n.*?(?=^### Outbox、恢复与死信)", "", text)
+        text = re.sub(r"(?m)^SQLite 在最后一个业务守卫后.*\n", "", text)
+        require("kx_guard" not in text and "RequireWindow" in text, "Atomic surface drift")
+    if name == "sqlite":
+        if consumer == "cloudflare":
+            binding = read("docs/sqlite/runtime/cloudflare.md")
+            begin, end = "### Binding contracts", "## Pinned Worker and entry points"
+            require(binding.count(begin) == binding.count(end) == 1, "Worker port headings")
+            text = binding[binding.index(begin):binding.index(end)]
+        elif consumer == "wasm":
+            upgrades = read("docs/sqlite/contracts/upgrades.tsv")
+            require([r.split("\t")[0] for r in upgrades.splitlines()[1:]] ==
+                    [f"U{n:02}" for n in range(1, 11)], "Missing host upgrade contract")
+            text += "\n```tsv\n" + upgrades.rstrip() + "\n```\n"
+        elif consumer == "reliability":
+            text += sections(read("docs/sqlite/runtime/transactions.md"), ("C# entry points", "Batch contract and direct counts"))
+    require(text.strip() and text.count("\n```") % 2 == 0, "Incomplete contract " + name)
+    return text
+
+
+def edge_sheet(start, finish, keys):
+    rows = ["node\tstart\textra"]
+    for key in sorted(keys):
+        rows.append("\t".join([key, ",".join(sorted(start[key])) or "-",
+                               ",".join(sorted(finish[key] - start[key])) or "-"]))
+    return "```tsv\n" + "\n".join(rows) + "\n```\n"
+
+
+def ci_oracle(start, finish):
+    rows = ["\n### CI 调度对照", edge_sheet(start, finish, finish), "```text"]
+    done = set()
+    while done != finish.keys():
+        wave = ready(start, finish, done)["can_finish"]
+        require(wave, "Unreachable milestone")
+        rows.append("wave " + " ".join(wave))
+        done.update(wave)
+    for key in ("SQ-PORTS", "execution.M3", "SQ-TX"):
+        rows.append(key + " -> " + " ".join(invalidated(finish, {key})))
+    return "\n".join([*rows, "```", ""])
+
+
+def git(repo, *args):
+    return subprocess.check_output(["git", "-C", str(repo), *args])
+
+
+def material(name, data, spec, start, finish, plan, design):
+    projects, _, gates = data
+    entry = next(g for g in gates if g["owner"] == name)
+    instructions = plan(f"{ROOT}/{name}.md") + "\n## 领取范围\n\n"
+    instructions += edge_sheet(start, finish, [name + "." + s for s in STAGES])
+    for key, value in {**entry, **spec[entry["id"]]}.items():
+        instructions += f"\n* `{key}`　{value}"
+    instructions += "\n"
+    if name == "ci":
+        instructions += ci_oracle(start, finish)
+    design_text = design(f"{ROOT}/{name}.md")
+    for key, row in projects.items():
+        if row["module"] == name:
+            design_text += f"\n* `Kx.{key}` ({row['role']}) → `{row['references']}`\n"
+    files = {"Plan.md": instructions, "Design.md": design_text}
+    for source in providers(name, data, finish):
+        files[f"dependencies/{source}.md"] = public_contract(source, name, design)
+    return {key: value.encode() for key, value in files.items()}
+
+
+def export(args):
+    require(not args.out.exists(), "Use a fresh output directory")
+    require(not git(".", "status", "--porcelain", "--", "docs", "eng/ci"), "Commit Plan inputs before export")
+    head = git(".", "rev-parse", "HEAD").decode().strip()
+    lock = load(LOCK)
+    validate_lock(lock)
+    pin = lock["commit"]
+    require(lock_data(args.design, pin) == lock, "Design objects differ from lock")
+
+    @lru_cache(maxsize=None)
+    def design(path):
+        raw = git(args.design, "show", f"{pin}:{path}")
+        if Path(path).parent == ROOT:
+            require(sha256(raw).hexdigest() == lock["files"][Path(path).name], path)
+        return raw.decode()
+
+    def plan(path):
+        return git(".", "show", f"{head}:{path}").decode()
+
+    data = read_catalog()
+    spec = acceptance(data[2], MODULES)
+    start, finish = schedule(data, load(SQ)["nodes"])
+    bundles = {}
+    for name in sorted(MODULES if args.all else [args.module]):
+        files = material(name, data, spec, start, finish, plan, design)
+        if name == "sqlite":
+            for prefix, repo, sha in (("Plan", ".", head), ("Design", args.design, pin)):
+                paths = git(repo, "ls-tree", "-r", "-z", "--name-only", sha, "--", "docs/sqlite").split(b"\0")
+                for path in filter(None, paths):
+                    rel = path.decode()
+                    files[f"{prefix}/{rel}"] = git(repo, "show", f"{sha}:{rel}")
+        bundles[name] = files
+    require(git(".", "rev-parse", "HEAD").decode().strip() == head and
+            not git(".", "status", "--porcelain", "--", "docs", "eng/ci"), "Plan changed during export")
+    args.out.mkdir(parents=True)
+    for name, files in bundles.items():
+        for rel, content in files.items():
+            target = args.out / name / rel
+            target.parent.mkdir(parents=True, exist_ok=True)
+            with target.open("xb") as output:
+                output.write(content)
+    print("Plan", head, "Design", pin, "modules", len(bundles))
+
+
+if __name__ == "__main__":
+    parser = argparse.ArgumentParser(description=__doc__)
+    selection = parser.add_mutually_exclusive_group(required=True)
+    selection.add_argument("--module", choices=sorted(MODULES))
+    selection.add_argument("--all", action="store_true")
+    parser.add_argument("--design", required=True, type=Path)
+    parser.add_argument("--out", required=True, type=Path)
+    export(parser.parse_args())

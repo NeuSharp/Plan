@@ -10,6 +10,8 @@
 2. N01 `DescriptorTests.cs` 先比较分析器实际规则表与生成器诊断清单夹具，不得重复 ID 或遗漏 SupportedDiagnostics。故意加入重复项，检查失败。以 pragma 和编译选项分别测试静态 Context 存储 Error 与直接调用 Warning，前者仍出现，后者可精确压制。Warning 作为 Error 时保留原 ID 与位置。删去一条注册后，用必命中的负例识别静默缺失。
 3. `FixtureBuilder.cs` 支持带标记 span 的源、多个语法树、用户文件和生成文件、已编译引用、相同全名不同程序集、别名、中文注释、CRLF/LF 和源文件重排。比较键是路径、UTF-16 源位置、长度、ID、参数，不依赖并发枚举顺序。禁止依靠 grep 文本判断语义。
 
+N11 `ProtocolFixtureTests.cs` 从领域公开声明编译内存引用，按 Design 的 v1 符号表逐项断言程序集身份、AssemblyMetadata、解析到的完整名、元数和签名。缺材料或未命中预定分支均阻断验收。按独立生成器编号清单展开全部保留号段，和六条基础、五条领域金标查重，再按实际登记集合比较描述符。给清单变体额外放入 KXRELIABILITY001，N01 必须失败。各已接入规则都用实际违规复验消息。`stage: SaveAsync` 绑定 async void 方法组时，恰一条 KXRELIABILITY001，位置 SaveAsync，消息 `SaveAsync. Use a synchronous stage.`。只将期望参数改为 CommitAsync 必须检出差异。改为同步方法得到零条。
+
 ## M2 分规则实现
 
 | 编号与实现文件 | 负向输入 | 正向对照与断言 |
@@ -22,6 +24,17 @@
 
 N09 `OperationShapeTests.cs` 逐次替换同一方法体，直接 `next();`、`_ = next.Invoke();`、`Task<int> _ = next();`、`return next();` 的 KXANA005 个数依次为 1、1、0、0，前两者 span 分别为 next 和 Invoke。另以 `Task<int> _;` 预先声明真实变量再赋值，也为 0。普通 await 和 await using 无额外规则命中。静态 object 字段初始化为 Context、赋给同名实例字段、直接 Context 自动属性加初始化器，KXANA001 个数为 1、0、1。两个接口同时映射同一实现，this 调用只报 003，this.other 调用只报 002，显式接口变量零条。将调用名改成隐藏基类成员的非接口方法，零条。
 
+N12 `OperationBoundaryTests.cs` 以 `C.Current = ctx;` 写入 KxContext。手写 `static KxContext Current { set { } }`、用户自动属性、生成 partial 中的自动属性、引用库公开属性分别得一条 KXANA001，位置依次为 C.Current、声明 Current、C.Current、C.Current。删除赋值仅第二组仍报。交换树顺序与并发设置后逐项相同。
+
+N12 的领域组在直接 Never 回调内固定 `var r = await vendor.WriteAsync(req);`。以下 W 为同一条 `await vendor.WriteAsync(req);`，Unknown 为静态导入的 Observation.Unknown。非提前退出路径末尾补 `return r;`，各路径均能编译。按行验证 KXRESILIENCE002，命中只定位第二个 WriteAsync。把正例的第二次调用改成 LookupAsync，或在重发前覆盖 r，均为 0。
+
+| 首次写后的代码 | 条数 |
+| --- | --- |
+| `if (r.Observation == Unknown) { W }` | 1 |
+| `if (r.Observation == Unknown) return r; W` | 0 |
+| `if (r.Observation != Unknown) return r; W` | 1 |
+| `if (r.Observation == Unknown) { Log(); } W` | 0 |
+
 ## M3 集成与故障
 
 **独立验收边界。** M3 与 M4 只依赖本分析器、已接入的本地规则和公开签名夹具。每个已登记规则必须命中对应违规。源与生成代码并存用预置语法树复现，未接入领域只检查声明边界，不给其真实行为记通过。独立里程碑不等待 Generators、其他领域的包或 F08。双插件消费者和跨域错误归属统一由 F08 复验。
@@ -29,7 +42,8 @@ N09 `OperationShapeTests.cs` 逐次替换同一方法体，直接 `next();`、`_
 - N05 `GeneratedTests.cs` 将同一 partial 类型分在用户源和 auto-generated 源。用户片段有一个真实违规，生成片段含相同操作，期望总数 1，位置只在用户文件。交换文件顺序，修复后为 0。再把违规移入用户侧 partial 构造器，按所选编译器语法能力分别记录，防止重复回调。生成源码的运行时正确性由对应模块的包消费测试判定。
 - N06 `IsolationTests.cs` 以两个不同引用集合同时创建 100 个独立 Compilation，交错重复 10 轮。一个包含 Kx.Core，另一个只有同名替身。并发与串行诊断集合逐项相同，无跨编译污染。至少两逻辑核心环境验证并发，单核只记串行。分别在开始、操作遍历、汇总时取消，重跑与干净启动相同，无 AD0001。
 - N07 `DiagnosticTests.cs` 输入带 emoji、中文、空白变更和大小写别名，验证每个位置均属于本次编译对应树且不越界。用测试专用坏分析器报告另一棵树的位置和未声明的 ID，断言测试装置能检测失败。消息不得含原始参数字面量和绝对路径。
-- F08 单独使用实际 Aop 运行库、Generators 与 Analyzers 的联合消费者，重跑 N01 的真实规则去重和 N08 全部向量。经别名声明带 ref 的代理接口方法，另有生成文件内同签名普通成员，预期恰好一条定位用户参数的 KXAOP002，零 KXANA 重复。改成单 DTO 后诊断清空、代理可调用。把代理替换为具体目标验证新增一条 KXANA002。领域专有异步事务、重试嵌套和逃逸向量各自复用 N05–N07 骨架。
+- N11 再把 `next(); scope.DisposeAsync();` 放在同一用户文件中。完整 v1 得 KXANA005、006 各一条。仅把 Aop 协议改 2，保留有效 Core，得 006 一条，N08 对 005 的必命中检查须失败。恢复得到两条。只移除 Sqlite 叶包，基础 CommitAsync 的异步 stage 仍报 KXRELIABILITY001。
+- F08 复跑 N11、N12 全组并单独使用实际 Aop 运行库、Generators 与 Analyzers 的联合消费者，重跑 N01 的真实规则去重和 N08 全部向量。经别名声明带 ref 的代理接口方法，另有生成文件内同签名普通成员，预期恰好一条定位用户参数的 KXAOP002，零 KXANA 重复。改成单 DTO 后诊断清空、代理可调用。把代理替换为具体目标验证新增一条 KXANA002。领域专有异步事务、重试嵌套和逃逸向量各自复用 N05–N07 骨架。
 
 N08 `VersionAndOwnershipTests.cs` 独立阶段用版本 1 的公开签名夹具对每条已接入规则运行已知违规，确认依赖解析与回调实际命中。缺失引用时不生成虚假诊断。注入版本 2 或删去必要签名后，仅分析器消费者的正向命中测试必须失败，不能将零诊断判为可用。F08 换成真实运行库，先重放合法基线和版本变异。双插件消费者分别收到唯一 KXGEN001/002。为一个用户 DTO 同时声明 KxJson 和 RPC，嵌入 CredentialRef 后确认 Security 检查只在同一用户成员发 KXSECURITY004 一次。将字段改为普通 string 并只引入非法 JSON 版本，仅报 KXSERIALIZATION001，零 KXANA 重复。
 
@@ -46,12 +60,12 @@ N10 `DomainOperationTests.cs` 在已接入领域规则的版本 1 夹具运行�
 | 顺序 | 上游源码 | 上游测试 | Kx 落点与差异 | 验收 |
 | --- | --- | --- | --- | --- |
 | 1 | [`AnalyzerDriver.FilterDiagnosticsSuppressedInSource`](https://github.com/dotnet/roslyn/blob/41e834187be12e62d01cfc2255765abbf8ab36b7/src/Compilers/Core/Portable/DiagnosticAnalyzer/AnalyzerDriver.cs#L1207) | [`DiagnosticAnalyzerTests.TestReportingNotConfigurableDiagnostic`](https://github.com/dotnet/roslyn/blob/41e834187be12e62d01cfc2255765abbf8ab36b7/src/Compilers/CSharp/Test/Emit3/Diagnostics/DiagnosticAnalyzerTests.cs#L1130) | 在 `Rules/Descriptors.cs` 标记不可配置的 Error，允许局部压制直接调用 Warning。 | N01 pragma 不得压制静态上下文错误，可压制代理绕过告警；重复 ID 注册被拒绝。 |
-| 2 | [`AnalyzerDriver.ExecuteSymbolActions`](https://github.com/dotnet/roslyn/blob/41e834187be12e62d01cfc2255765abbf8ab36b7/src/Compilers/Core/Portable/DiagnosticAnalyzer/AnalyzerDriver.cs#L1801) | [`DiagnosticAnalyzerTests.TestNoDuplicateCallbacksForFieldDeclaration`](https://github.com/dotnet/roslyn/blob/41e834187be12e62d01cfc2255765abbf8ab36b7/src/Compilers/CSharp/Test/Emit3/Diagnostics/DiagnosticAnalyzerTests.cs#L675) | 在 `Rules/StaticContext.cs` 区分声明与写入，直接类型优先报声明，装箱赋值只报目标。 | N02 三个反例各一条 KXANA001，同名异程序集、不可变槽均为 0。 |
+| 2 | [`AnalyzerDriver.ExecuteSymbolActions`](https://github.com/dotnet/roslyn/blob/41e834187be12e62d01cfc2255765abbf8ab36b7/src/Compilers/Core/Portable/DiagnosticAnalyzer/AnalyzerDriver.cs#L1801) | [`DiagnosticAnalyzerTests.TestNoDuplicateCallbacksForFieldDeclaration`](https://github.com/dotnet/roslyn/blob/41e834187be12e62d01cfc2255765abbf8ab36b7/src/Compilers/CSharp/Test/Emit3/Diagnostics/DiagnosticAnalyzerTests.cs#L675) | 在 `Rules/StaticContext.cs` 区分声明与写入，可报告的直接类型优先报声明，其他写入只报目标。 | N12 手写 setter 仍报左侧。N02 三个反例各一条 KXANA001，同名异程序集、不可变槽均为 0。 |
 | 3 | [`AnalyzerDriver.ExecuteDeclaringReferenceActions`](https://github.com/dotnet/roslyn/blob/41e834187be12e62d01cfc2255765abbf8ab36b7/src/Compilers/Core/Portable/DiagnosticAnalyzer/AnalyzerDriver.cs#L1911) | [`DiagnosticAnalyzerTests.TestInvocationInPartialMethod`](https://github.com/dotnet/roslyn/blob/41e834187be12e62d01cfc2255765abbf8ab36b7/src/Compilers/CSharp/Test/Emit3/Diagnostics/DiagnosticAnalyzerTests.cs#L3170) | 在 `Rules/ProxyBypass.cs` 按实际接口实现解析调用目标，this 与 base 路径优先于一般绕过。 | N03 两个直接调用各报 KXANA002，三个内部调用各报 KXANA003，接口调用为 0。 |
 | 4 | [`AnalyzerDriver.GetOperationsToAnalyze`](https://github.com/dotnet/roslyn/blob/41e834187be12e62d01cfc2255765abbf8ab36b7/src/Compilers/Core/Portable/DiagnosticAnalyzer/AnalyzerDriver.cs#L3008) | [`DiagnosticAnalyzerTests.TestRegisterOperationBlockAndOperationActionOnSameContext`](https://github.com/dotnet/roslyn/blob/41e834187be12e62d01cfc2255765abbf8ab36b7/src/Compilers/CSharp/Test/Emit3/Diagnostics/DiagnosticAnalyzerTests.cs#L3621) | 在 `Rules/ContinuationEscape.cs` 追踪本方法内直接逃逸，在 `Rules/DroppedAwait.cs` 区分丢弃、await 与返回 Task。 | N04 四个逃逸各报 KXANA004，丢弃调用与释放分别报 005 和 006，正确等待为 0。 |
 | 5 | [`AnalyzerDriver.ShouldSuppressGeneratedCodeDiagnostic`](https://github.com/dotnet/roslyn/blob/41e834187be12e62d01cfc2255765abbf8ab36b7/src/Compilers/Core/Portable/DiagnosticAnalyzer/AnalyzerDriver.cs#L626) | [`DiagnosticAnalyzerTests.TestGeneratedCodeAnalyzerPartialType`](https://github.com/dotnet/roslyn/blob/41e834187be12e62d01cfc2255765abbf8ab36b7/src/Compilers/CSharp/Test/Emit3/Diagnostics/DiagnosticAnalyzerTests.cs#L1555) | 在 `KxAnalyzer.Initialize` 明确排除生成片段，定位仍以手写操作所在树为准。 | N05 交换 partial 文件顺序仍只报 1 条，修复后为 0。F08 签名错误只归 KXAOP002。 |
 | 6 | [`AnalyzerDriver.CreateAnalyzerGateMapAsync`](https://github.com/dotnet/roslyn/blob/41e834187be12e62d01cfc2255765abbf8ab36b7/src/Compilers/Core/Portable/DiagnosticAnalyzer/AnalyzerDriver.cs#L2251) | [`DiagnosticAnalyzerTests.TestConcurrentAnalyzer`](https://github.com/dotnet/roslyn/blob/41e834187be12e62d01cfc2255765abbf8ab36b7/src/Compilers/CSharp/Test/Emit3/Diagnostics/DiagnosticAnalyzerTests.cs#L1405) | 在 `Analysis/KnownTypes.cs` 为每次编译独立建立符号表。禁止保存进程级用户符号或串行化所有分析。 | N06 100 个编译交错 10 轮与串行集合一致，零 AD0001，单核不计并发证明。 |
 | 7 | [`AnalyzerDriver.IsInGeneratedCode`](https://github.com/dotnet/roslyn/blob/41e834187be12e62d01cfc2255765abbf8ab36b7/src/Compilers/Core/Portable/DiagnosticAnalyzer/AnalyzerDriver.cs#L1255) | [`DiagnosticAnalyzerTests.TestReportingDiagnosticWithInvalidLocation`](https://github.com/dotnet/roslyn/blob/41e834187be12e62d01cfc2255765abbf8ab36b7/src/Compilers/CSharp/Test/Emit3/Diagnostics/DiagnosticAnalyzerTests.cs#L1007) | 在 `Analysis/Locations.cs` 校验主位置和附加位置所属树，按 UTF-16 计算起点与长度。 | N07 假树和越界负例被识别，中文及 emoji 后的位置与标记精确一致。 |
-| 8 | [`AnalyzerDriver.GetAnalyzerActionsAsync`](https://github.com/dotnet/roslyn/blob/41e834187be12e62d01cfc2255765abbf8ab36b7/src/Compilers/Core/Portable/DiagnosticAnalyzer/AnalyzerDriver.cs#L2043) | [`DiagnosticAnalyzerTests.TestAnalyzerWithNoSupportedDiagnostics`](https://github.com/dotnet/roslyn/blob/41e834187be12e62d01cfc2255765abbf8ab36b7/src/Compilers/CSharp/Test/Emit3/Diagnostics/DiagnosticAnalyzerTests.cs#L1263) | 由 `VersionAndOwnershipTests.cs` 在每个已装载的规则集触发已知错误，防止回调缺席被当成干净编译。 | N08 版本不符时独立消费者的命中测试失败；双插件路径只有一次 KXGEN001，禁传凭证只报 KXSECURITY004。 |
+| 8 | [`AnalyzerDriver.GetAnalyzerActionsAsync`](https://github.com/dotnet/roslyn/blob/41e834187be12e62d01cfc2255765abbf8ab36b7/src/Compilers/Core/Portable/DiagnosticAnalyzer/AnalyzerDriver.cs#L2043) | [`DiagnosticAnalyzerTests.TestAnalyzerWithNoSupportedDiagnostics`](https://github.com/dotnet/roslyn/blob/41e834187be12e62d01cfc2255765abbf8ab36b7/src/Compilers/CSharp/Test/Emit3/Diagnostics/DiagnosticAnalyzerTests.cs#L1263) | 由 `VersionAndOwnershipTests.cs` 在每个已装载的规则集触发已知错误，防止回调缺席被当成干净编译。 | N11 核对独立签名及消息，N12 四条重发分支命中数 1、0、1、0。N08 版本不符时独立消费者的命中测试失败；双插件路径只有一次 KXGEN001，禁传凭证只报 KXSECURITY004。 |
 
-第 1 步固定描述符后，并行完成第 2–4 步的三组规则与第 5–7 步的分析隔离。第 8 步先完成本地签名夹具，在 F08 复验双插件及领域组合。定位、严重度、版本或并发行为回归时，独立阶段退回通过本地 N01–N08 断言的分析器，联合阶段退回已通过 F08 的插件组合，并重新编译受影响消费者。不得以静默停用分析器或全局压制告警为通过条件。
+第 1 步固定描述符后，并行完成第 2–4 步的三组规则与第 5–7 步的分析隔离。第 8 步先完成本地签名夹具，在 F08 复验双插件及领域组合。定位、严重度、版本或并发行为回归时，独立阶段退回通过本地 N01–N12 断言的分析器，联合阶段退回已通过 F08 的插件组合，并重新编译受影响消费者。不得以静默停用分析器或全局压制告警为通过条件。

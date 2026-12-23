@@ -6,22 +6,31 @@
 
 * 只写 `src/Kx.AI/` 的 `Contracts.cs`、`Tools.cs`、`Models.cs` 和 `tests/Kx.AI.Tests/` 的消费者、失败样本及 `Fixtures/`。从输入契约逐个生成公开签名快照，主包引用 Core 和 Streaming。五个包分别使用 `src/<包名>/<包名>.csproj`、`tests/<包名>.Tests/`、`tests/consumers/<包名>.cs`。先以具体预期断言复现失败，再实现对应行为。
 * AI-01 伪路由注册 p/m、q/m。选 p/m 后制造 429、首字后断网，分别得 ai.rate_limited、ai.unknown，q 的调用数均为 0。重复注册、冒充已登记模型提高 Window、tools=false 却附声明、MaxOutput=Window+1 应在首个 I/O 前拒绝。服务作用域内客户端未释放，已打开的响应各释放一次。
+* AI-01 / AI-04 冻结主包 ModelRoute、UsageMode 和两桥构造签名。让 Microsoft 与 Cloudflare 桥各自直调和经 Select 调用，同一文本请求带 Window=256、MaxOutput=129。仅批准 128 时 ai.unsupported、发送 0 次，批准 256 时成功、发送 1 次。再把 MaxOutput 降为 8，保留冒充的 Window=256，128 表仍须拒绝，以排除仅校验输出长度的变体。两表各使用该桥合法的同名模型，Cloudflare 取 Design 的唯一文本模型。构造后清空或篡改原表不改变结果。重键、非法 UsageMode 构造失败，空表禁用，换主体报 ai.denied。
 * AI-03 生成器归 `src/Kx.Generators/Features/AI/`，对应测试归 `tests/Kx.Generators.Tests/Features/AI/`。为工具 `sum` 写 `(int X,int Y)` 输入、`(int Total)` 输出。重复名、ref 参数、递归 record 各自仅触发 KXAI001、002、003。合法生成输出与手写目录同测。两次重新排序源文件的 schema、提示名和生成字节相同，仅改 sum 的属性不可使无关目录重新生成。
 * 固定假时钟 1000、截止 1001、序号从 1 起。文本用 `A你🙂`，在每个 UTF-8 字节边界分块，提供非法尾字节、重键、深度 33、超长参数、截断 UTF-8、额外字段与未授权资源样本。快照禁止记录真实输入或凭证。
 
 ## M2 · 可并行实现
 
 1. 主包一组写 `ModelRouter.cs`、`RequestValidator.cs`、`ToolDispatcher.cs`。AI-03 补测拒绝清单外工具、篡改模式、策略撤销、模型伪造授权字段、已声明但未装配的名称。拒绝后调用数均为 0。合法调用 Id=c7、Name=sum、参数 X=2 Y=3，按 operationId=o1 分发一次，Result 的 Id=c7 且 Total=5。工具自身抛错不回传原始异常文本。
-2. 另一组写 `UpdateAssembler.cs`、`TokenAccumulator.cs`。AI-02 交错输入 slot 1 的完整 sum 调用与 slot 0 的两段文本，按 0、1 交付 Message，事件序号无缺口，最后一条 ai.finish(Calls)。仅半段工具参数、缺 slot 0、重复 Id、同 slot 换类型、重复结束、空 EOF 都得 ai.protocol，执行数 0。128 槽通过，129 槽 ai.limit。不同枚举器 token 取消或首项后 Dispose，检查响应释放一次、无后台拉取、无完成项。时钟在第二次读取前推进到 1001 得 core.deadline_exceeded。
-3. 适配组按包独立开发。AI-04 `Kx.AI.Microsoft/MicrosoftModelClient.cs` 以已锁定 11.1.0 的 IChatClient 伪实现返回文本、调用、结果、UsageDetails。比较 Complete 与逐条重建的 Reply 值，禁止比较对象引用。相邻更新更换非空 MessageId、角色、AuthorName 应拒绝拼接。借用客户端不 Dispose，无自动工具调用。
-4. AI-06 `Kx.AI.Usage/TokenObserver.cs` 在一次请求中接收累计快照 (10,1,4)、(10,3,4)，只落一次最终观测 6 未命中、4 命中、3 输出。增量样本 (4,1,1)+(6,2,3) 同结果。未知命中不补 0，溢出、负数和命中超过总输入均拒绝。注入 sink 故障，模型调用次数保持 1，补录同键后总量不变。
+2. 另一组写 `UpdateAssembler.cs`、`TokenAccumulator.cs`。AI-02 交错输入 slot 1 的完整 sum 调用与 slot 0 的两段文本，按 0、1 交付 Message，事件序号无缺口，最后一条 ai.finish(Calls)。仅半段工具参数、缺 slot 0、重复 Id、同 slot 换类型、重复结束、空 EOF 都得 ai.protocol，执行数 0。128 槽通过，129 槽 ai.limit。不同枚举器 token 取消或首项后 Dispose，检查响应释放一次、无后台拉取、无完成项。Microsoft 和 Cloudflare 各自用同一假时钟从 1000 开始，交付首段后、第二次读取前推进到 1001 得 core.deadline_exceeded，第二读 0 次，已得枚举器或响应释放一次。
+3. 适配组按包独立开发。AI-04 `Kx.AI.Microsoft/MicrosoftModelClient.cs` 以已锁定 11.1.0 的 IChatClient 伪实现返回文本、调用、结果、UsageDetails。比较 Complete 与逐条重建的 Reply 值，禁止比较对象引用。相邻更新更换非空 MessageId、角色、AuthorName 应拒绝拼接。借用客户端不 Dispose，无自动工具调用。逐次返回相同 UsageDetails (4,1,1)、(6,2,3)，将受信行从 Snapshot 换到 Delta，最终应分别为 (6,2,3)、(10,3,4)。
+4. AI-06 `TokenAccumulator.cs` 在一次请求中接收累计快照 (10,1,4)、(10,3,4)，由 `ObservedModelClient.cs` 调用 `Kx.AI.Usage/TokenObserver.cs` 一次，最终落 6 未命中、4 命中、3 输出。增量样本 (4,1,1)+(6,2,3) 同结果。未知命中不补 0，溢出、负数和命中超过总输入均拒绝。注入 sink 故障，模型调用次数保持 1，实时通知不自动补发，可靠补录另测。
 
 ## M3 · 协议、故障和宿主
 
 * AI-05 `Kx.AI.Mcp/McpToolCatalog.cs` 用 ModelContextProtocol.Core 2.5.0 与进程内受控 HTTP 服务，抓取去敏 method、id、版本和能力位。验证 server/discover、tools/list 两页、tools/call，一次成功；逐请求具备版本头和三项必需元数据。服务只支持 2025-11-25、缺 tools 能力、循环游标、17 页、重复名、发现后变更 schema、权限切换均不得调用工具。isError、input_required、取消和已发请求断开均不自动重发。两个租户同名工具不得共享目录缓存。
-* AI-07 / F23 在工具调用参数含“你”的第二个字节后关闭流，预期 ai.protocol、执行工具 0 次、用量未提供字段保留 null。同时触发父令牌与枚举器取消时以 OperationCanceledException 结束且释放一次。
+* AI-01 / CF3 在 ICfAi.RunAsync 和 QueryAsync 两个端口各自注入 CfPortException。cloudflare.rate_limited / NotSubmitted、cloudflare.rate_limited / SubmittedUnknown 分别返回 ai.rate_limited 且 Retryable 为 true、false。供应商断线文本含 429，但 Runtime 只抛 cloudflare.transport / SubmittedUnknown 时映射 ai.unknown、Retryable=false。三例分别只派发一次，零重发、零换路。没有同次 429 的可信宿主证据不得把桩结果记为该宿主通过。
 * AI-07 `Kx.AI.Cloudflare/CloudflareClient.cs` 以 ICfAi、ICfBody 假实现录制 model、gateway、请求 JSON、读取次数和 DisposeAsync 次数；拆分 SSE 的 CRLF 与 [DONE]，缺终止、拒绝绑定及取消分别注入。嵌入输入两段，输出维度为 3 和 2 时整体失败；33 项在发送前拒绝。检索同分 b、a 排成 a、b；跨租户索引、NaN、错误维度、重复 Id 均拒绝。workerd 仅跑离线协议桩，禁止默认连远程 AI。
 * AI-08 串联 Kx.AI 与 Kx.Streaming 消费者，不引用任何网络包。单独建消费者分别加四个桥接包，对比每个 .deps.json、包依赖与发布后的可达模块清单。MCP 允许其工具包引入的 AI.Abstractions、Logging.Abstractions，主包不得出现上述组件。
+
+### AI-02 / F23 · 从字节到显式工具调用
+
+在 `tests/Kx.AI.Cloudflare.Tests/BrokenArgumentsTests.cs` 提供仅测试使用的 IModelClient，借用 CF3 的 ICfBody 桩逐次读取。通过友元测试程序集调用主包产品 `UpdateAssembler.cs` 的增量解码、参数积累与整轮校验，不另写解析器。给 ObservedModelClient 的 TokenObserver 注入 US-06 的 IUsageSink 桩，再用 `StreamPump.Guard` 消费装饰后的流。固定已声明、已授权的 Pure 工具 echo，输入输出都是仅有必填 string S 的 record，slot=0、Id=c7。夹具把原始 `1e` 字节标作槽完成并随即提供 Stop.Calls，随后还需确认 EOF。此分帧只在测试中使用，不能打开 Cloudflare 文本桥的工具能力。
+
+1. 原始十六进制 `7b2253223a22e4bda0227d1e` 表示 `{"S":"你"}` 和标志。整块、逐字节和每个单切点均得到 1/ai.part（完整 Call）与 2/ai.finish(Calls)。消费到正常结束才调用 ToolDispatcher 一次，返回 Result，Id=c7、Name=echo、Value 为相同 JSON 对象。未提供用量，最终回调一次，三个字段全 null，投影 output 与 input_total 均 null。
+2. 在 e4 bd 后直接 EOF 得 ai.protocol，无 Call、无 finish、工具与最终计量均 0 次。另测完整对象缺标志、e4 bd 后提前给标志，亦不得执行。在 e4 bd 交付后、下一次读之前由屏障同时取消父令牌及枚举令牌，得 OperationCanceledException，后续读 0 次。
+3. 各例 body 恰释放一次。AI-09 核对真实文本 SSE 切点，AI-14 核对整组声明和计数。三项一并验收，永远拒绝工具、执行半个参数、用零补缺测各须独立令 F23 失败。
 
 ### AI-09 · 可复现的字节、版本和提交边界
 
@@ -35,7 +44,9 @@
 
 三个样本实际为 73、44、201 字节，第二项按解码后计。逐字节、整块、遍历所有单切点三种喂法都只发 1/ai.text 与 2/ai.finish，最终按 UTF-8 逐字节比对第三行。删去 [DONE]、把 e4 bd a0 改为 e4 28 a0、追加第二个 [DONE]、把内部 v 改成 2，均得 ai.protocol。工具 JSON `{"Y":3,"X":2}` 输出 `{"X":2,"Y":3}`，输入 `{"X":1,"\u0058":2,"Y":3}`、`{"X":2e0,"Y":3}`、X=2147483648 均不得执行工具。旧版正在等待的 sum 由 int 改成 string 时禁止重绑定，恢复原版才能继续。
 
-AI-06 的输出写入成功后丢确认，第二次 Record 应为 Duplicate，后续两个维度各写一次；断在每一位确认前后重复此实验，最终始终三条记录、一次模型请求。若原时间戳被重新取时覆盖，应触发 usage.conflict，不能确认工作项。
+AI-06 / F22 在持久夹具中先保存 o1、atUnixMs=1000、账户与原请求，等确认后把时钟推进到 1001（本例截止 2000）。分别用新夹具走 CompleteAtAsync 和 StreamAtAsync，最终 Tokens=(10,3,4)。实时 observer 调用 0 次。把已确认 Reply 与 `TokenObserver.CreateObservations` 生成的 output=3、input=6、cached=4 及全未确认位持久化。所有 AtUnixMs 必须仍为 1000。生成投影时 sink 调用 0 次。两个持久入口另测 atUnixMs=-1 均得 ai.invalid、零派发、零回调。
+
+工作项处理器依次调 IUsageSink.RecordAsync。output 已写但丢确认，重启后重送该项得 Duplicate，确认该位再写 input。确认 input 位后再重启，仅发送 cached。对每一维度分别在确认前后切断，最终始终三条记录、一次模型调用。独立变体仅把已写未确认的 output 改为 1001 重放，得 usage.conflict，该位未确认且暂停后续写入。
 
 ### AI-10 至 AI-13 · 独立的 AI Search 只读适配
 
@@ -74,7 +85,7 @@ python3 eng/ci/schedule.py --module ai
 | 3 | [ChatResponseExtensions.ProcessUpdate](https://github.com/dotnet/extensions/blob/ec513f282588f3913b27da41b51bca01c333b3a7/src/Libraries/Microsoft.Extensions.AI.Abstractions/ChatCompletion/ChatResponseExtensions.cs#L538) | [ToChatResponse_RoleOrIdOrAuthorNameChangeDictatesMessageChange](https://github.com/dotnet/extensions/blob/ec513f282588f3913b27da41b51bca01c333b3a7/test/Libraries/Microsoft.Extensions.AI.Abstractions.Tests/ChatCompletion/ChatResponseUpdateExtensionsTests.cs#L71) | `UpdateAssembler.cs` 采用显式消息边界，禁止把不同候选拼成同一 Assistant 消息。 | AI-02、AI-04 分片 1、0、0 按槽 0、1 组装，变更身份字段报 ai.protocol。 |
 | 4 | [AIFunctionFactory.Create](https://github.com/dotnet/extensions/blob/ec513f282588f3913b27da41b51bca01c333b3a7/src/Libraries/Microsoft.Extensions.AI.Abstractions/Functions/AIFunctionFactory.cs#L299) | [SupportsSingleFunctionCallPerRequestAsync](https://github.com/dotnet/extensions/blob/ec513f282588f3913b27da41b51bca01c333b3a7/test/Libraries/Microsoft.Extensions.AI.Tests/ChatCompletion/FunctionInvokingChatClientTests.cs#L79) | `Features/AI/ToolInvoker` 以编译期声明替换 MethodInfo 调用，`ToolDispatcher.cs` 先做绑定、解码与策略检查。 | AI-03 仅授权 sum(2,3) 返回 Total=5，重名、ref、递归输入各一个指定诊断。 |
 | 5 | [FunctionInvokingChatClient.GetStreamingResponseAsync](https://github.com/dotnet/extensions/blob/ec513f282588f3913b27da41b51bca01c333b3a7/src/Libraries/Microsoft.Extensions.AI/ChatCompletion/FunctionInvokingChatClient.cs#L437) | [FunctionReturningFunctionResultContentWithMismatchedCallId_WrapsIt](https://github.com/dotnet/extensions/blob/ec513f282588f3913b27da41b51bca01c333b3a7/test/Libraries/Microsoft.Extensions.AI.Tests/ChatCompletion/FunctionInvokingChatClientTests.cs#L441) | `ToolDispatcher.cs` 不复制自动循环或包裹错误 ID 的策略，完整回执强制匹配同轮 Id 和 Name。 | AI-03、F23 错配结果不得提交，参数在多字节中断时工具调用为 0。 |
-| 6 | [UsageDetails.Add](https://github.com/dotnet/extensions/blob/ec513f282588f3913b27da41b51bca01c333b3a7/src/Libraries/Microsoft.Extensions.AI.Abstractions/UsageDetails.cs#L118) | [Add_WithNullValues_HandlesCorrectly](https://github.com/dotnet/extensions/blob/ec513f282588f3913b27da41b51bca01c333b3a7/test/Libraries/Microsoft.Extensions.AI.Abstractions.Tests/UsageDetailsTests.cs#L110) | `TokenAccumulator.cs` 先按供应商区分快照与增量；`TokenObserver.RecordAsync` 保留缺测、逐项确认。 | AI-06 两个累计快照只得到 6/4/3，丢首个确认重放仍恰好三条。 |
+| 6 | [UsageDetails.Add](https://github.com/dotnet/extensions/blob/ec513f282588f3913b27da41b51bca01c333b3a7/src/Libraries/Microsoft.Extensions.AI.Abstractions/UsageDetails.cs#L118) | [Add_WithNullValues_HandlesCorrectly](https://github.com/dotnet/extensions/blob/ec513f282588f3913b27da41b51bca01c333b3a7/test/Libraries/Microsoft.Extensions.AI.Abstractions.Tests/UsageDetailsTests.cs#L110) | `TokenAccumulator.cs` 先按供应商区分快照与增量；`TokenObserver.CreateObservations` 保留缺测，持久消费者按位确认。 | AI-06 两个累计快照只得到 6/4/3，丢首个确认重放仍恰好三条。 |
 | 7 | [EmbeddingGeneratorExtensions.GenerateAndZipAsync](https://github.com/dotnet/extensions/blob/ec513f282588f3913b27da41b51bca01c333b3a7/src/Libraries/Microsoft.Extensions.AI.Abstractions/Embeddings/EmbeddingGeneratorExtensions.cs#L175) | [GenerateAndZipEmbeddingsAsync_ReturnsExpectedList](https://github.com/dotnet/extensions/blob/ec513f282588f3913b27da41b51bca01c333b3a7/test/Libraries/Microsoft.Extensions.AI.Abstractions.Tests/Embeddings/EmbeddingGeneratorExtensionsTests.cs#L105) | `CloudflareClient.EmbedAsync` 保留输入顺序；`SearchAsync` 增加分区、维度和有限数检查。 | AI-07 33 项不出网，维度 3/2 拒绝，同分 a 在 b 前，跨租户返回 0 条。 |
 | 8 | [McpClient.AddKnownTools](https://github.com/modelcontextprotocol/csharp-sdk/blob/4e4544d127659e0966aeaa404c12932cc0e1572f/src/ModelContextProtocol.Core/Client/McpClient.cs#L142) | [Client_ListTools_NoOptions_EmitsRequiredMeta](https://github.com/modelcontextprotocol/csharp-sdk/blob/4e4544d127659e0966aeaa404c12932cc0e1572f/tests/ModelContextProtocol.Tests/Client/July2026ProtocolListMetaEmissionTests.cs#L76) | `McpToolCatalog.InvokeAsync` 不把 SDK 缓存的工具当作授权，按每次请求重新校验版本、可见性、参数和策略。 | AI-05 缺元数据、游标循环、权限变更均不得 tools/call；正常两页后只调用一次。 |
 | 9 | [ChatResponseExtensions.ToChatResponseAsync](https://github.com/dotnet/extensions/blob/ec513f282588f3913b27da41b51bca01c333b3a7/src/Libraries/Microsoft.Extensions.AI.Abstractions/ChatCompletion/ChatResponseExtensions.cs#L164) | [JsonSerialization_Roundtrips](https://github.com/dotnet/extensions/blob/ec513f282588f3913b27da41b51bca01c333b3a7/test/Libraries/Microsoft.Extensions.AI.Abstractions.Tests/ChatCompletion/ChatResponseUpdateTests.cs#L113) | `CloudflareClient.StreamAsync` 逐事件解码，`UpdateAssembler.cs` 输出封闭格式 1；不透传 SDK 对象。 | AI-09 所有切点还原同一 201 字节 Reply，缺终止、非法 UTF-8 和未知版本拒绝。 |

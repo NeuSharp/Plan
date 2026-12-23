@@ -73,6 +73,64 @@ class Schedule(unittest.TestCase):
         with self.assertRaises(ValueError):
             s.invalidated(self.finish, {"typo"})
 
+    def test_scenario_is_not_a_union_of_hosts(self):
+        gates = fw.read_catalog()[2]
+        spec = fw.acceptance(gates, fw.MODULES)
+        packets = s.scenario_packets(gates, spec)
+        self.assertEqual(packets["E09"]["runs"], {"D": ["F27@D"]})
+        migration = packets["E07"]
+        self.assertEqual(set(migration["runs"]), {"N", "N+", "W"})
+        for key, packet in packets.items():
+            for host, proofs in packet["runs"].items():
+                self.assertEqual(len(proofs), len(set(proofs)))
+                self.assertFalse(s.missing_proofs(packet, host, set(proofs)))
+                for k in proofs:
+                    self.assertEqual(s.missing_proofs(packet, host, set(proofs) - {k}), [k])
+        self.assertTrue({"F07@R", "F08@M", "F08@R", "F26@N", "F26@C"} <= set(migration["runs"]["N"]))
+        self.assertIn("F14@B", packets["E03"]["runs"]["W"])
+        for host, passed in (("R", set()), ("N", {"F26@W"}), ("W", {"F08@W"})):
+            with self.assertRaises(ValueError):
+                s.missing_proofs(migration, host, passed)
+        for gate, targets in (("F08", "M"), ("F26", "N,W"), ("F07", "N,N+,W")):
+            with self.assertRaises(ValueError):
+                s.scenario_packets(gates, {**spec, gate: {"targets": targets}})
+
+    def test_real_bridges_and_required_cloud_evidence(self):
+        reopened = set(s.invalidated(self.finish, {"SQ-TX"}))
+        self.assertTrue({"reliability.M3", "F20", "F24"} <= reopened)
+        self.assertFalse({"integration.M3", "harness.M3"} & reopened)
+        gates = fw.read_catalog()[2]
+        rows = fw.acceptance(gates, fw.MODULES)
+        rows["F10"]["targets"] = "N,N+,W,B"
+        with patch.object(fw, "table", return_value=list(rows.values())), self.assertRaisesRegex(
+                ValueError, "F10 incompatible"):
+            fw.acceptance(gates, fw.MODULES)
+
+    def test_manifest_rejects_mixed_builds_and_partial_proofs(self):
+        gates = fw.read_catalog()[2]
+        packet = s.scenario_packets(gates, fw.acceptance(gates, fw.MODULES))["E07"]
+        build = dict(product="1"*40, plan="2"*40, design="3"*40, input="4"*64, toolchains="5"*64)
+        rows = [dict(id=name, lane="N", build=build, status="passed", evidence="6"*64)
+                for name in packet["runs"]["N"]]
+        doc = dict(scenario="E07", target="N", build=build, proofs=rows)
+        s.check_evidence(packet, "N", doc, build["design"])
+        for delta in (dict(build=dict(build, toolchains="7"*64)), dict(lane="W"), dict(status="blocked"),
+                      dict(id="F08@N"), dict(evidence="bad")):
+            with self.subTest(delta=delta), self.assertRaises(ValueError):
+                s.check_evidence(packet, "N", dict(doc, proofs=[dict(rows[0], **delta), *rows[1:]]), build["design"])
+        for bad in (rows[1:], rows + [rows[0]]):
+            with self.assertRaises(ValueError):
+                s.check_evidence(packet, "N", dict(doc, proofs=bad), build["design"])
+
+    def test_dropping_a_required_case_fails(self):
+        gates = fw.read_catalog()[2]
+        rows = fw.acceptance(gates, fw.MODULES)
+        for gate, case in (("F25", "T04"), ("F26", "CF4"), ("F17", "REL09"), ("F24", "HA-14")):
+            changed = dict(rows[gate], cases=rows[gate]["cases"].replace("+" + case, ""))
+            with patch.object(fw, "table", return_value=list({**rows, gate: changed}.values())), self.assertRaisesRegex(
+                    ValueError, "missing required case"):
+                fw.acceptance(gates, fw.MODULES)
+
     def test_review_lock_rejects_drift(self):
         lock = s.load(s.LOCK)
         s.validate_lock(lock)

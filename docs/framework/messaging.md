@@ -36,6 +36,12 @@ MSG09 将 Design 两个帧分别交原始 codec，以及装配了应用静态 JS
 
 在 Plan 仓运行 `python3 eng/ci/schedule.py --module messaging` 查阅模块依赖与派发状态。产品测试按阶段保留用例 ID、宿主、上游快照、输入、期望、实际、计数与失败原始证据。文档检查不能替代宿主验收。
 
+### MSG13 构造、原始字节与绑定边界
+
+在 `MessageTableTests.cs` 以同一 codec C 绑定两个版本及一个输出，处理器 H 由 slot 解析。编译 `MessageTable.Create(b => { b.Reason("reliability.conflict"); Kx.Generated.MessageDispatch.Bind(b,c,s => s.Get(slot)); })`，颠倒特性次序，仍只传一次 C、一次 H 工厂。手写表对照。让 codec 篡改收到的解码缓冲、调用方改写原数组、业务改写 Original 副本，后续两次读取均等于首帧。
+
+在 `MessageBusTests.cs` 绑定 (25,2,49)，25 字节一帧通过，两帧合计 50 被拒。26 字节单帧、3 帧、未绑定目标都零提交。`QueueConsumerTests.cs` 启动上限 4 失败，17 时 Retry(17) 保留、18 变 5。未登记的 Quarantine 码零落库且 Retry(5)，登记的 reliability.conflict 持久化确认后 Ack。
+
 ## 上游行为与实施映射
 
 唯一主参照为 Spring Framework 的 Spring Messaging，稳定版 7.1.1，研究锁定 main `6774ccd8e29d35898ef2fa47073e86ade0fc0501` 的 [MessageBuilder.java · build](https://github.com/spring-projects/spring-framework/blob/6774ccd8e29d35898ef2fa47073e86ade0fc0501/spring-messaging/src/main/java/org/springframework/messaging/support/MessageBuilder.java#L141) 和 [MessageBuilderTests.java · createIdRegenerated](https://github.com/spring-projects/spring-framework/blob/6774ccd8e29d35898ef2fa47073e86ade0fc0501/spring-messaging/src/test/java/org/springframework/messaging/support/MessageBuilderTests.java#L114)。采用消息头不可覆盖和显式目标转换，重投时保留原始逻辑 ID。workerd 的代码与测试仅用于核对宿主提交、交付和确认边界，不决定可移植层的 API。

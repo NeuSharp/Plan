@@ -1,5 +1,6 @@
 """Validate the portable package graph and select affected cross-module contracts."""
 import argparse
+import registry
 import csv
 from graphlib import TopologicalSorter
 import os
@@ -151,6 +152,34 @@ def references(content, path):
     return len(rows)
 
 
+# The Plan owns target selection independently of the shared Design tables.
+TARGET_GROUPS = {
+    "M,A,N,N+,W": "01 02 03 15 18 21 22 25",
+    "M,A,N,N+,W,B": "04 12 13 28",
+    "M,A,N,N+,W,C": "06 09 17 20 24",
+    "M,N,N+,W,C": "05 11 16 19 23",
+    "N,N+,W,B,C": "14",
+    "N,N+,W,C": "10 26",
+    "R,M,A,N,N+,W": "07",
+    "R,M": "08",
+    "D": "27",
+}
+REQUIRED_TARGETS = {"F" + k: set(cols.split(",")) for cols, ids in TARGET_GROUPS.items() for k in ids.split()}
+
+
+# Removing a still-valid case ID is different from misspelling it.
+REQUIRED_CASES = {
+    "F16": {"messaging": {"MSG13"}, "reliability": {"REL15"}},
+    "F17": {"reliability": {"REL09", "REL12", "REL16"}},
+    "F19": {"execution": {"EX18"}, "reliability": {"REL14"}},
+    "F20": {"integration": {"IN17", "IN18"}},
+    "F23": {"ai": {"AI-01", "AI-02"}, "cloudflare": {"CF3"}},
+    "F24": {"harness": {"HA-10", "HA-12", "HA-13", "HA-14"}},
+    "F25": {"testing": {"T04"}},
+    "F26": {"cloudflare": {"CF4", "CF9"}, "sqlite": {"S3", "S6"}, "wasm": {"W3", "W5", "W6"}},
+}
+
+
 def acceptance(gates, modules):
     """Require one named fixture from every actor, even those without a package."""
     rows = table("acceptance.tsv", "gate driver cases targets negative_control")
@@ -163,14 +192,16 @@ def acceptance(gates, modules):
         require(row["negative_control"].strip(), key + " missing negative control")
         require(re.fullmatch("[A-Z][A-Za-z0-9]+", row["driver"]), key + " driver")
         targets = distinct(row["targets"].split(","), key + " target")
-        require(targets == {"D"} if key == "F27" else targets <= {"M", "A", "N", "N+", "W", "B", "C", "R"},
+        require(targets == REQUIRED_TARGETS[key],
                 key + " incompatible targets")
         actors = []
         for assignment in row["cases"].split(","):
             module, sep, refs = assignment.partition("=")
             actors.append(module)
             require(sep and refs, key + " invalid case reference")
-            for case in distinct(refs.split("+"), key + " cases"):
+            cases = distinct(refs.split("+"), key + " cases")
+            require(REQUIRED_CASES.get(key, {}).get(module, set()) <= cases, key + " missing required case")
+            for case in cases:
                 if module in content:
                     require(re.search(r"(?<![\w.-])" + re.escape(case) + r"(?![a-zA-Z0-9_-])",
                                       content[module], re.ASCII), f"{key}: unknown case {module}/{case}")
@@ -178,6 +209,9 @@ def acceptance(gates, modules):
     return {r["gate"]: r for r in rows}
 
 def documents(modules, gates):
+    if "ci" in modules:
+        expected_routes = "```text\n" + registry.routing_contract() + "\n```"
+        require((ROOT / "ci.md").read_text().count(expected_routes) == 1, "CI route table drift")
     require(modules and modules <= MODULES, "Empty or unknown module selection")
     expected = {f"{m}.md" for m in MODULES} | {"README.md", "packages.tsv", "gates.tsv", "flows.tsv"}
     expected.update({"design.lock.json", "acceptance.tsv"})
@@ -214,7 +248,7 @@ def main():
     print("Scenarios:", *selected_flows(flows(data[2]), gates))
 
     from schedule import verify
-    verify()
+    verify(set(modules))
 
 
 if __name__ == "__main__":

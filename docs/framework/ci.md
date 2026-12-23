@@ -14,9 +14,46 @@
 
 独立 SQL 对照用 `python3 eng/ci/outbox.py`。A、B 各一个版本 1 的实体，A 首次提交 e，旧版本被 CHECK 拒绝，版本 2 重复 e 被唯一键拒绝，B 同键成功。故意去掉守卫，A 旧版本可产生 phantom。读回两个实体版本均为 2、audit 仅两行、intent 恰三行、guard 空、整数与文本 2^53+1 精确。此对照证明待验收断言能检出错误，不计入宿主通过数。
 
+### Plan 路径和命令清单
+
+`fnmatchcase` 在完整仓内路径匹配，星号可跨斜杠。所有匹配类型合并，递归取 affected types，再取去重的 checks。减号表示空集合。prose 只免自己的检查，不能排除其他匹配。现存文件没有任何类型即失败。已删除路径按仍有效的注册取并集，连同旧注册一起删除时允许零匹配。清单与本仓 registry 逐字校验。
+
+```text
+[paths]
+docs/framework/sqlite.md, docs/framework/reliability.md, docs/framework/gates.tsv, docs/sqlite/acceptance/vectors.json -> outbox
+docs/framework/*, README.md, CURRENT-PHASE.md, docs/sqlite/implementation-graph.json -> framework
+LICENSE, .gitignore, .gitattributes, eng/ci/LICENSE, docs/*.md -> prose
+eng/ci/README.md, README.md, CURRENT-PHASE.md, docs/sqlite/*.md -> graph
+eng/ci/*.py, .github/workflows/*.yml -> infrastructure
+docs/sqlite/tasks/*.md, docs/sqlite/implementation-graph.json, docs/sqlite/design-inputs.json, ledger/evidence/sqlite/handoff.md -> graph
+docs/sqlite/acceptance/edge-cases.json, docs/sqlite/design-inputs.json -> edges
+docs/sqlite/acceptance/local-matrix.tsv, docs/sqlite/research/edge-hosts.json, docs/sqlite/research/costs.json, docs/sqlite/research/call-controls.json, docs/sqlite/research/binding-cases.json -> graph
+docs/sqlite/research/compositions.json, docs/sqlite/research/compositions*.md, docs/sqlite/acceptance/oracle.md -> compositions
+docs/sqlite/acceptance/vectors.json -> vectors
+[types: checks / affected types]
+compositions -> compositions / graph
+edges -> edges / graph
+framework -> framework / -
+graph -> graph, matrix / -
+infrastructure -> ci-self-test / framework, outbox, vectors, edges, compositions
+outbox -> outbox / -
+prose -> - / -
+vectors -> vectors / graph
+[commands]
+ci-self-test = python3 -m unittest discover -s eng/ci/tests -v
+compositions = python3 eng/ci/compositions.py
+edges = python3 eng/ci/edges.py
+framework = python3 eng/ci/framework.py
+graph = python3 eng/ci/graph.py
+matrix = python3 eng/ci/matrix.py
+outbox = python3 eng/ci/outbox.py
+vectors = python3 eng/ci/vectors.py
+```
+
 ## M3 F27 故障注入与跨仓复核
 
 * 在 Plan 核对实施表每行的连续顺序、源码和测试的完整提交与行链接、落点及验收首个编号或用例名。将源码改为可变分支、拿掉测试行号、删除表格中间行、给验收换上不存在的编号均须失败。只检查引用结构。源码语义仍由上游对照审查确认。
+* 样本复核是 framework 进程内部的一步，不单独注册命令。按影响集分别检查 harness、usage、diagnostics。命中 serialization、rpc、cache、messaging 任一项就复算 F28 的组合字节。ai 自身没有独立样本步骤，命中的下游 Harness 仍在同一进程检查。
 * [样本复核](../../eng/ci/samples.py) 只读取固定数据。改动事件顺序、操作键、审批失败的终态、提交前输出、预算扣减、观测关联、用量精度和 DTO 头部各自应失败。触及相应文档时与 framework 一起运行，不装载用户代码，不执行 Markdown 里的命令。
 
 * 真实 Git 夹具将一条变更从 core.md 更名到 sqlite.md，必须同时选两侧，旧模块丢失导致目录清单失败。复原并拆成两文件真实内容修改后选择并集，清单通过。另用多提交 push、首推、含空格与汉字、删除和错误 head 验证边界。
@@ -24,11 +61,21 @@
 * 调度单测从空集开始，首次独立启动所有 M1。仅接受 sqlite.M1 后 SQ-BUILD、SQ-CI、SQ-SURFACE、SQ-ORACLE 均可启动，后三项暂不可结案。传入孤立的 core.M4、SQ-ORACLE 或 F01 必须失败。重复加入可结案集合直至覆盖 176 项，无剩余节点。调度演算不登记完成状态。
 * 并行单测让两个检查互相等候，一个返回 1，另一个成功。两者都必须写完独立结果，入口最终失败。对 verification.py 注入 missing、skipped、cancelled、failure、额外 job 与格式错误，均不得给出通过。
 
+### F27 确定性输入
+
+- Design 的锁定路径必须恰为 28 个模块对应的同名 md、README.md、packages.tsv、gates.tsv、flows.tsv。模块全集从门的唯一 owner 列与两仓独立声明的 MODULES 交叉验证。跨仓从固定 Git 对象重新枚举，缺页、多页、嵌套同名文件和表字节变化均失败。Plan 的 acceptance.tsv 独立核对 28 组目标，F10 末尾 C 改成 B 在此失败。E09 的 105→106 仅改共享 gates.tsv 的 F01 stimulus，旧锁拒绝。
+- 独立 CI 实施包附完整调度边、最早波次及撤回对照。每个节点的验收前置为 start 与 extra 的并集。下一轮取前置均已完成的全部节点，编号排序，与登记顺序无关。SQ-ORACLE 的验收前置为 sqlite.M1、SQ-CI、SQ-SURFACE，单独通过 SQ-BUILD 不能签收。撤销 SQ-TX 保留 integration.M3 与 harness.M3 的替身结果，撤销实际运行的 F20、F24。
+- 本地 Outbox 使用 item(tenant 主键,v)、intent(tenant,id 联合主键)、guard(ok 非空且 CHECK=1)、audit(tenant,v)，仅 AFTER UPDATE 写 audit。每步独立 BEGIN IMMEDIATE，按 tenant、版本更新后立即写 guard(changes())，再插 intent、清 guard 并提交，任一错误回滚整步。顺序是 A/1/e、A/1/stale、A/2/e、B/1/e、跳过 guard 的 A/1/phantom。第二步 CHECK 拒绝，第三步主键拒绝。两行 audit 为 A/2、B/2，三个意图 A/e、B/e、A/phantom。另以 9007199254740993 的整数及十进制文本转 INTEGER 对照浮点失真。REL14 在 SQL 内注入 30099/30100/30101 毫秒与槽版本 6/7，只有到期前且版本一致可以提交。删除时间条件的变体在等号处产生额外写入。
+
 ### 联合清单和反哺的负例
 
 在 `eng/ci/tests/test_schedule.py` 覆盖 [联合测试清单](acceptance.tsv) 的完整编号、参与者顺序、每组用例引用与执行目标。删除一个参与者、将已知用例改成不存在的编号、把文档 D 掺入产品、删除负对照和篡改路径名须分别失败。以 F24 输出核对 HA-10、审批替身、原子存储、流和建连后的授权。测试撤回 execution.M3 和 SQ-PORTS 两条路径，只有各自的验收后继重新打开。验证 F27 不受任一产品重验影响。
 
 对两仓分别验证无环非法引用以及 E02、E05 的必要前置。保留 F02 在 E01 中但从 E02 删除，必须独立失败。以 J08 的中文输入按原始 UTF-8 复算偏移；把 37 改为字符位置、调换码与路径、破坏缓存或消息帧的精确边界均不得通过。
+
+### F27 场景证据混用
+
+以 `python3 eng/ci/schedule.py --scenario E07 --target N --evidence evidence.json` 核对候选清单。JSON 根只含 scenario、target、build、proofs。build 固定 product、plan、design 三个 40 位小写提交号与 input、toolchains 两个 64 位小写摘要。D 不涉及产品，product 固定使用 Plan 提交。proofs 为数组，每项只有 id（例如 F08@R）、lane（所服务的运行列 N）、完整同值 build、status（仅 passed）、evidence（本项原始证据 64 位摘要）。必须与 runs.N 一一对应，禁止重复键。C 的 sourceLane 对应本次运行列。Design 须与锁一致。更换单行工具链、替换列、删项、重复、blocked 或错摘要格式均失败。检查只核对清单一致性，实际验收需同时核对制品、原始报告和提交来源。
 
 ## M4 两仓验收
 

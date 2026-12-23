@@ -10,6 +10,13 @@
 
 M1 的交付是快照、端口输入和手写反例，可独立冻结。无须等待 SQ-BUILD 或主包运行。
 
+### 本轮账本和精确发现
+
+* 本轮覆盖 [历史交接](../sqlite/README.md) 与 [产品 CI](../sqlite/product-ci.md) 的产品基线、集成分支及 PR 目标核验。冻结任务记录的 Kx main 基线，从该提交派生并提交英文 [all] PR 到 main。内层账本仍只有 design（`39af68a0a210f1db219cc61973c9b991b40e5bfa`）和 accepted，条目仍为 id、commit、pr、run、evidence。外层清单绑定 main 基线、当前 Plan 和框架 Design 锁、TX4.framework.1 与 SERV2.framework.1 输入摘要、内层账本摘要、实际 PR head、被测合并树及报告摘要。逐项复核必需作业、制品原字节及生产提交在接收分支的祖先关系。squash 后不能拿新哈希冒充被测提交，变树或缺祖先须重新验证。历史图与 dispatch.py 只核验原结构和依赖。
+* SQ-BUILD 与 SQ-CI 联合 PR 在同一个 main 合并树各出一份报告，先登记 BUILD 解锁 PORTS 开工，再登记 CI 满足 PORTS 的验收前置。换成历史 sqlite PR、错合并树、过期报告或缺失祖先，拒绝该项并撤下依赖项。单改当前向量仅撤销受影响的新证据。
+* 在 SQ-CI 登记既有套件的 TestCategory。Framework 下 ParityTests.cs（S1、S2、S6）→ SQ-DIFF，CommitTests.cs（S3–S5）→ SQ-TX，MigrationTests.cs（部署与接管）→ SQ-SERVICES，UpgradeConsumerTests.cs（双锁与输入清单）→ SQ-ACCEPT。只放可隔离的托管输入与断言，保持原共享程序集六条直接边。每个具名场景预先登记唯一显示名 `Framework.<文件主名>.<场景>.<分支>`、caseId、host、step 及独立 variant，按原八元键入册。无分类发现集必须与 27 个适配器登记行并集相等，按 uid 关联唯一通过的 TRX 行。删一条登记或多一项未归类测试均失败。
+* SQ-WORKER 在原安装包 Worker 夹具分别对真实 D1 和 DO 运行适用的 S 行及迁移，保留独立新会话或新事件读回。托管替身只验证时序和损坏响应。框架外部消费者另做 Core、Aop、Reliability 叠加与 REL08，禁止反向注入共享测试或新增第 28 个适配器。SQ-ACCEPT 自身只消费前序输入，框架在其结束后再核对报告。
+
 ## M2 · 并行实现与差分
 
 汇合 SQ-BUILD、SQ-CI、SQ-PORTS、SQ-CORE 的实测通过证据，后续包按独立开工边接续。本节 S1/S2 先交固定语料，实际三端运行并入 M3。
@@ -26,6 +33,8 @@ M1 的交付是快照、端口输入和手写反例，可独立冻结。无须�
 2. S5 建 `t(id INTEGER PRIMARY KEY, version INTEGER NOT NULL)`、`event(id INTEGER PRIMARY KEY)`，t 初始化为 (1,1)。D1 一个 batch 先 `UPDATE t SET version=2 WHERE id=1 AND version=0` 再无条件插入事件 1。独立查询应见孤儿事件，证明负例有效。清空事件表后改用 `INSERT INTO event SELECT 1 WHERE changes()=1`，预期两表不变。保持 id=1 并将版本谓词改为 version=1，预期两步直接影响均为 1，t 为 (1,2)。恢复初值，预置重复事件主键，预期批失败、t 仍为 (1,1)。两次派发间断网不得模拟同批。截断已提交响应，禁止重试，查键核对。多行 CAS 直接拒绝。
 3. S6 执行 `SELECT 5 AS "3",6 AS "1",7 AS "__proto__",8 AS "constructor",9 AS x,10 AS x,9007199254740993 AS i,CAST(9007199254740993 AS TEXT) AS t`。原生数值若失真须拒绝，文本精确读取。追加 signed 64 位两端、超界和空行。执行 `sqlite_version()` 单独记录错误并继续功能探针。按租户 A、B 交错相同局部主键，缺少租户或绑定重用时 I/O 计数为零。
 
+**S5 / F09 位置反例。** 当前计数批次物理序列是 UPDATE、`SELECT changes() AS kx_count_1`、INSERT、`SELECT changes() AS kx_count_3`。无保护、受保护未命中、命中分别返回 [0,1]、[0,0]、[1,1]，新读验证事件存在、缺失、存在。对三份已确认成功响应分别仅交换 1 与 3 两项，均应 Decode / InvalidPayload、PhysicalIndex=1、Committed、计数交付 0、重发 0。只保留旧别名也须失败。另测确认前断网，保持 Unknown。SQ-D1 负责实际生成与解码，CommitTests 只提供可隔离的向量。
+
 2026-12-23 在 macOS arm64、Node 24.23.0、Wrangler 4.176.0、workerd 1.20261216.1、compatibility_date 2026-12-01 做了独立的本地 JS 绑定复核。S3 的内层失败留下 1、3。S5 零行未保护版本留下事件 1，保护版无事件，另一次空表中批插入两次同键报错且最终为空。S6 两端 raw 均保留八个标签，最后两项为数值 9007199254740992 和字符串 “9007199254740993”，版本函数两端都被拒绝。以上仅为所列分支的宿主证据，其他向量、C# 产品包及云端尚待执行。
 
 ### S5/S6 部署消费者与历史迁移
@@ -35,6 +44,7 @@ M1 的交付是快照、端口输入和手写反例，可独立冻结。无须�
 1. 两资源各初始化历史表并应用 001，写入 (1,7)。只升级 A。核对 A 两条历史、B 一条。新消费者读取 A 得 (1,7,1)，旧消费者显式读取 id,v 仍得 (1,7)。向 A 写空 v 须失败，A 仍只有一行。B 只开放旧消费者，不能将 A 的能力缓存用在 B。
 2. 在 B 的第二步 DDL 与历史插入间注入重复主键错误。独立重读仍只有版本 1 且无 rev。再按原件升级，故意丢掉提交回复。新事件或主库会话确认版本 2 与列投影后再次运行部署器，新增 DDL 和历史写入都为 0。读回不可用时保持隔离，不能因超时重发。只改 001 注释、删历史行 1、切换目标绑定分别测试，均拒绝推进，业务写入 0。
 3. 将旧消费者故意改成要求两列的 SELECT * 位置映射，增加 rev 后必须在放行前检出度数变化。还原原始旧制品的显式列查询并复测，不能直接删除 rev。记录旧副本恢复后的行数、值和最后提交水位。未证实恢复能力的宿主不宣称已具备此升级路径。
+4. 另起仅有 001 的 D1 资源 B，持久写 Pending 后派发 002，卡在回执及提交前终止部署器。两次重启分别读旧前缀、模拟读不可用，累计派发仍为 1。放行原提交，新的 first-primary 读得 [1,2] 和 (1,7,1)，接管者记 Applied 并保留 Unknown，新增 DDL、历史写均为 0。旧代落账、换资源或换绑定接管均失败。独立分支确认回滚且无 rev 后才允许新尝试再派发一次。真实宿主不能控制的提交窗口用受控端口重放，另交安装包实际读回。
 
 ## M4 · 独立发布验收
 
@@ -42,7 +52,7 @@ M1 的交付是快照、端口输入和手写反例，可独立冻结。无须�
 
 ### U01–U10 与新框架的交接
 
-1. 在 `Framework/UpgradeConsumerTests.cs` 核对原 27 节点的 ID、开工边、验收边及原锁摘要，再核对本轮 Design 锁。改一个历史端口字节应在旧锁检查失败。仅改框架消费向量应要求更新框架验收，不能伪造新的旧合同。所有新增证据指向同批次的 SQ-ACCEPT 清单。
+1. 在 `Framework/UpgradeConsumerTests.cs` 核对原 27 节点的 ID、开工边、验收边及原锁摘要，再核对本轮 Design 锁。改一个历史端口字节应在旧锁检查失败。仅改框架消费向量应要求更新框架验收，不能伪造新的旧合同。外层清单在 SQ-ACCEPT 完成后检查 sourceCommit、六包版本及摘要完全相同，单列独立五包报告摘要，不混入六包。删 DO 新事件读回、替身冒充 D1 时拒绝对应宿主，缺 REL08 时 F09 不通过。基线和故障列齐全可单独判基线，缺替换列不得判 host-only。
 2. U01/02 核对两根实际 SDK、独立还原源及导入。U03/04 重放端口和 ABI 反例。U05/06 在两根运行 S3–S6。U07/08 比对同一候选的五套冻结包、实际 DLL 路径与摘要、MVID、旧消费者二进制及新生成输出，工具与分析器按实际加载路径核对。U09 两次部署使用独立空状态，随后将旧 Worker 重新指向试验数据，用旧查询和新事件恢复验收。U10 按 Design 分级，留存两个清单摘要和判定原因。
 3. 固定包不动，仅把 Sqlite 选中资产从 net10.0 改为 net11.0，其他证据等价时必须判 asset-review。保持选中资产但改变 Mapper 输出判 contract-review。删除一个必测 Worker 响应判 blocked。完整等价的仅宿主对照才是 host-only。旧分支历史报告、独立五包任务或本地私有替换包均不得顶替正式六包消费。
 
@@ -58,7 +68,7 @@ M1 的交付是快照、端口输入和手写反例，可独立冻结。无须�
 | 4 | [SelectQueryImpl.accept 的 DISTINCT ON 分支](https://github.com/jOOQ/jOOQ/blob/a92c9d279c83866a5aa84a4353c6fdce5a0383fb/jOOQ/src/main/java/org/jooq/impl/SelectQueryImpl.java#L1523-L1568) | [window1.test 用例 10.1](https://github.com/sqlite/sqlite/blob/27b37bc52ecc262e032936c5eb5971df212b84cd/test/window1.test#L425-L439) | `Kx.Sqlite/Select/` 使用分区行号和确定性并列键，保持原投影和外层 LIMIT。 | S2 打乱输入及重复行后仍选出 8 和 4。 |
 | 5 | [SqlStorage::exec 与 Cursor::raw](https://github.com/cloudflare/workerd/blob/d5599301371e2e0bc7232da1371eacdffb5c7d5f/src/workerd/api/sql.c%2B%2B#L301-L310) | [sql-test.js 嵌套事务及重复列](https://github.com/cloudflare/workerd/blob/d5599301371e2e0bc7232da1371eacdffb5c7d5f/src/workerd/api/tests/sql-test.js#L831-L897) | `Kx.Sqlite.Cloudflare/Durable/` 通过受限同步事务和 ordinal 迭代读取，不能退回对象字段覆盖。 | S3 内层失败只留 1、3，外层失败无新增行，跨 turn 读取零派发。 |
 | 6 | [D1DatabaseSession.getBookmark](https://github.com/cloudflare/workerd/blob/d5599301371e2e0bc7232da1371eacdffb5c7d5f/src/cloudflare/internal/d1-api.ts#L258-L336) | [testD1ApiWithSessionsOldTokensSkipped](https://github.com/cloudflare/workerd/blob/d5599301371e2e0bc7232da1371eacdffb5c7d5f/src/cloudflare/internal/test/d1/d1-api-test-with-sessions.js#L114) | `Kx.Sqlite.Cloudflare/D1/` 保留 opaque bookmark，借用同一 session 串行提交，阻止异步交叠。 | S4 同一 session 第二次并发提交被拒绝，迟到响应不覆盖新书签。 |
-| 7 | [D1DatabaseSession.batch](https://github.com/cloudflare/workerd/blob/d5599301371e2e0bc7232da1371eacdffb5c7d5f/src/cloudflare/internal/d1-api.ts#L285-L323) | [testD1ApiQueriesHappyPath 的 batch](https://github.com/cloudflare/workerd/blob/d5599301371e2e0bc7232da1371eacdffb5c7d5f/src/cloudflare/internal/test/d1/d1-api-test-common.js#L303) | `Framework/CommitTests.cs` 增加零行写入、紧邻守卫和唯一冲突，另验 Reliability 的 CHECK 中止。 | S5 / F09 无保护时留下事件，受保护时无孤儿，过期版本时三张可靠性表无新增。 |
+| 7 | [D1DatabaseSession.batch](https://github.com/cloudflare/workerd/blob/d5599301371e2e0bc7232da1371eacdffb5c7d5f/src/cloudflare/internal/d1-api.ts#L285-L323) | [testD1ApiQueriesHappyPath 的 batch](https://github.com/cloudflare/workerd/blob/d5599301371e2e0bc7232da1371eacdffb5c7d5f/src/cloudflare/internal/test/d1/d1-api-test-common.js#L303) | `Framework/CommitTests.cs` 增加零行写入、紧邻守卫和唯一冲突，外部消费者另验 Reliability 的 CHECK 中止。 | S5 / F09 无保护时留下事件，受保护时无孤儿，过期版本时三张可靠性表无新增。 |
 | 8 | [SqlStorage::wrapSqlValue](https://github.com/cloudflare/workerd/blob/d5599301371e2e0bc7232da1371eacdffb5c7d5f/src/workerd/api/sql.c%2B%2B#L141-L159) | [SerializeParameters_SafeVsUnsafeIntegers_Preserves64BitPrecision](https://github.com/sebastienros/SharpFlare/blob/88b9809fc8d9d5eebc8f53dede2d2a9756c38941/tests/SharpFlare.Tests/SqlParameterSerializerTests.cs#L42) | `Framework/ParityTests.cs` 将参数测试扩到双向读写，按 ordinal 提取已验证的十进制文本，拒绝丢精度的 Number。 | S6 两端保留 8 个标签，文本等于 9007199254740993，失真的数值不得作为成功结果。 |
 
 第 1 步输出供 2 使用；3、4 在 SQ-API 可用后和 2 并行。5、6 可并行验证独立端口；7 依赖 6 和 SQ-TX，8 汇合 2、5、6。该映射只展开重点路径，全部 27 个包仍按原图开工和验收。若新宿主行为偏离，关闭受影响能力并退回旧适配器，禁止降级为多次数据库请求。

@@ -19,7 +19,25 @@
 * A 组拥有 JsonModel.cs、JsonDiagnostics.cs、JsonEmitter.cs，按 Generators 的 Read、Bind、Emit 追踪字段图，手写和生成共用格式约定。增加 J03 LimitsTests.cs，以未知字段承载多层容器，根计为 1；16/17 层、256/257 键、1024/1025 项、65536/65537 个 UTF-16 单元分别通过/limit。用合法尾空白填满 1048576 字节，额外 1 字节失败。逐个字段注入错误并校验 Pointer，过长未知键也生效。
 * B 组拥有 ReaderTests.cs、WriterTests.cs 和手写对照。J04 `你🙂` 的原始字节为 `e4bda0f09f9982`，转义为 `\u4F60\uD83D\uDE42`。逐字节切开再由帧层合并，所有切分与连续输入等价。去掉最后一字节、加入孤立高低代理项、用非法字节 0xff 替代中文、在字符串内插入裸 LF，均为 syntax。只能在完整输入后交付 DTO。检查与未转义字段重复的错误位置。
 * J05 NumericTests 依次送 Int32 两端、±1 越界、Int64 两端、±(2^53±1)、decimal 最大系数和 1e−28 的完整小数文本。文本 "00"、"+7"、"-0"、"1.2300"、"1e3"、29 位有效小数、超最大系数和超 Int64 各失败 number。double 的正负零同输出，1e400、1e-400、内存 NaN/Infinity 拒绝。多区域重复。写入缓冲最后一段 Advance 溢出必须返回零可见字节。两组共用生产者独立编写的固定预期，禁止用待测输出刷新期望。
-* J06 编译两组文件，先重排，再改无关空白，最后只改被一个根引用的子类型。检查前两次发射结果字节完全相同，第三次只重发受影响根。跨程序集访问公开 JsonCodec。移除分析器、混入反射式自定义转换器、丢弃被要求的元数据均须失败，不能悄悄采用其他序列化方案。
+* J06 编译两组文件，先重排，再改无关空白，最后只改被一个根引用的子类型。检查前两次发射结果字节完全相同，第三次只重发受影响根。跨程序集访问公开 JsonCodec。移除生成器却继续调用静态 JsonCodec、混入反射式自定义转换器、丢弃被要求的元数据均须失败，不能悄悄采用其他序列化方案。
+
+J11 `RequiredMemberTests.cs` 与合法邻根 Change 一同编译以下记录。即使构造体已赋值，也只报一次 KXSERIALIZATION003 于属性 Id，Item 不发射，Change 不变，最终编译无 CS9035。另去掉 Item 上的标记，改为从标记根 Box 的 Value 属性引用该子记录，得到 004，路径 Value.Id。给 Item 构造器加 `[System.Diagnostics.CodeAnalysis.SetsRequiredMembers]` 后恢复。直接读 `{"Id":7}` 只构造一次且回写原字节，`{}` 仍报 serialization.missing、/Id、偏移 1，零构造。F07 复跑同编译的依赖抑制与恢复。
+
+```csharp
+[KxJson("item", 1)]
+public sealed partial record class Item {
+    public required int Id { get; init; }
+    public Item(int Id) => this.Id = Id;
+}
+```
+
+J12 `WriterBudgetTests.cs` 以 `Payload(string[] A, string B, string C)` 为线形状，A 含 15 个各 65536 个 ASCII 字母 a 的串，B 为重复 b，C 为空串。使用两种遵守 sizeHint 的私有缓冲，一种每次按最小请求给段，一种预留足够空间容纳整次输出。写完 B 的属性名应有 983096 字节。对两组缓冲及手写、生成路径逐一运行下表。失败均为 serialization.limit、ByteOffset=null、零可见前缀，先前成功返回的数组不变。F28 在桥接前单独重跑，不将大正文交给传输层。
+
+| B 长度 | 首个边界与期望 |
+| --- | --- |
+| 65470 | 最终 1048576 字节，成功 |
+| 65471 | C 值结束恰为 1048576，根结束符超限，Path 为空 |
+| 65480 | 写完 B 值为 1048578，Path 为 /B。换成会抛错的 C getter，其调用次数仍为 0 |
 
 ### J08 错误定位与构造时机
 
@@ -46,7 +64,10 @@ syntax	-	40	{"Amount":"1","Id":"2","Tags":[],"more":"\uD800"}
 
 在独立组合消费者把 J01 的 codec 传给 RPC、缓存、消息。按 [RPC 已核验十六进制](rpc.md) 校对正文。RPC 只使用 59 字节。消息 Id=A、Kind=change、v1、无关联和因果、时间 0，帧头是 `4b584d010141066368616e67650001000000000000000000000000003b`，总长 88。缓存 Schema=1、TypeId=change，写入 1000、TTL 60，帧头是 `4b58433100000000000003e8000000000000ee48`，总长 79。剥去各自外层后逐字节比较。三个消费者共用原始重复字段负例，分别为 rpc.payload、隔离且零 handler 调用、cache.corrupt。不得把任何协议外层塞进 codec。域模块尚未就绪时先以各自接口替身完成本模块 M3，真实组合归 F28。
 
-J07 先部署 v1/v2 两个 codec，v2 增加必填 Region。先按旧版本读 v1 记录，通过固定纯转换为 Region="global" 的 v2 对象，再读新写。v2 codec 直接读旧字节必须 missing。删 v1 读者时旧消息进入隔离、旧缓存键不跨 schema 命中。恢复旧读者后原消息按同键恢复一次；原始请求不重写。显式迁移与版本冲突须保留审计结果。
+J07 `VersionRecoveryTests.cs` 在 F28 复跑。v2 为同 TypeId 且新增必填 string Region。先部署 v1/v2 双读，对 J01 原正文按 v1 读取并纯转换为 Region="global" 的 v2 对象，再读新写。直接用 v2 读 J01 则报 serialization.missing、/Region、偏移 58。分别运行两个故障向量。
+
+1. 保留 v1 绑定只撤下 v1 codec，或以 v2 实例替换。启动被拒绝，接收与 handler 均为 0。
+2. 测试中同时撤下 v1 绑定和读者，只声明 v2，保留帧接收和隔离端口。两次投递同来源同 receiptId 的 J01 历史帧，得到 messaging.unsupported_version，仅一条隔离记录，原键及 88 字节完整保留，v2 解码和 handler 各 0 次。旧缓存键不能命中 Schema=2。恢复双绑定且重新授权后，显式重放同一隔离条目两次。首次经 v1 解码、纯转换、成功处理并登记完成，第二次无新增交付。总计 v1 解码和成功处理各一次，幂等比较仍使用原帧。保留显式迁移和版本冲突审计。
 
 ### J10 字节临界点和桥的错误归属
 
@@ -54,7 +75,7 @@ J07 先部署 v1/v2 两个 codec，v2 增加必填 Region。先按旧版本读 v
 
 ## M4 独立发布与成本
 
-同一数据分别走手写直接读写、显式生成 codec、显式官方元数据对照。官方对照遇类型表示或重名规则差异时按预先记录的语义差异归类，不把宽松输出当通过。独立 NuGet 消费者在托管、NativeAOT、NetWasm 和 WASI 候选分别跑 J01–07 适用向量，拒绝回退反射、保留旧程序集或夹带编译器依赖。`tests/consumers/Kx.Serialization.cs` 不引用 RPC、缓存或消息包。仅在组合消费者启用 F28。
+同一数据分别走手写直接读写、显式生成 codec、显式官方元数据对照。官方对照遇类型表示或重名规则差异时按预先记录的语义差异归类，不把宽松输出当通过。独立 NuGet 消费者在托管、NativeAOT、NetWasm 和 WASI 候选分别跑 J01–J12 适用向量，拒绝回退反射、保留旧程序集或夹带编译器依赖。`tests/consumers/Kx.Serialization.cs` 不引用 RPC、缓存或消息包。仅在组合消费者启用 F28。
 
 收集 59 B、4 KiB、64 KiB、上限附近的分配、峰值、吞吐、p95、压缩增量及 1/32/128 个 DTO 的编译增量。比较同目标手写参考，按 [Testing](testing.md) 的固定判据决定回归。结果随锁、目标、签名、诊断、实际读取字节、最小失败输入存入 `artifacts/framework/<sha>/serialization/M4/`。不支持的目标记阻塞，禁止降级为通用反射。
 
@@ -64,11 +85,11 @@ J07 先部署 v1/v2 两个 codec，v2 增加必填 Region。先按旧版本读 v
 
 | 顺序 | 上游源码 | 上游测试 | Kx 落点与差异 | 验收 |
 | --- | --- | --- | --- | --- |
-| 1 | [`JsonSerializerContext.GetTypeInfo`](https://github.com/dotnet/runtime/blob/ee358105ac01d75539f3b08a5afd8230664af4ff/src/libraries/System.Text.Json/src/System/Text/Json/Serialization/JsonSerializerContext.cs#L108) | [`JsonSerializerContextTests.VariousNestingAndVisibilityLevelsAreSupported`](https://github.com/dotnet/runtime/blob/ee358105ac01d75539f3b08a5afd8230664af4ff/src/libraries/System.Text.Json/tests/System.Text.Json.SourceGeneration.Tests/JsonSerializerContextTests.cs#L20) | JsonModel.cs 从声明构造可见类型图，拒绝超出指定 DTO 子集的嵌套或不可见声明 | J01、J06，生成静态属性可跨程序集调用，合法邻根仍有输出 |
+| 1 | [`JsonSerializerContext.GetTypeInfo`](https://github.com/dotnet/runtime/blob/ee358105ac01d75539f3b08a5afd8230664af4ff/src/libraries/System.Text.Json/src/System/Text/Json/Serialization/JsonSerializerContext.cs#L108) | [`JsonSerializerContextTests.VariousNestingAndVisibilityLevelsAreSupported`](https://github.com/dotnet/runtime/blob/ee358105ac01d75539f3b08a5afd8230664af4ff/src/libraries/System.Text.Json/tests/System.Text.Json.SourceGeneration.Tests/JsonSerializerContextTests.cs#L20) | JsonModel.cs 从声明构造可见类型图，拒绝超出指定 DTO 子集的嵌套或不可见声明 | J01、J06、J11，拒绝无法直接构造的 required 成员，生成静态属性可跨程序集调用，合法邻根仍有输出 |
 | 2 | [`Utf8JsonReader.Read`](https://github.com/dotnet/runtime/blob/ee358105ac01d75539f3b08a5afd8230664af4ff/src/libraries/System.Text.Json/src/System/Text/Json/Reader/Utf8JsonReader.cs#L278)、[`Utf8JsonReader.GetString`](https://github.com/dotnet/runtime/blob/ee358105ac01d75539f3b08a5afd8230664af4ff/src/libraries/System.Text.Json/src/System/Text/Json/Reader/Utf8JsonReader.TryGet.cs#L27) | [`RequiredKeywordTests.RequiredPropertyOccuringTwiceInThePayloadWorksAsExpected`](https://github.com/dotnet/runtime/blob/ee358105ac01d75539f3b08a5afd8230664af4ff/src/libraries/System.Text.Json/tests/Common/RequiredKeywordTests.cs#L65) | JsonEmitter.cs 按解码后名字记录 seen，已知和未知对象都检查。上游允许的重复在此拒绝 | J02，转义别名重复定位第二键，缺字段独立报错 |
 | 3 | [`Utf8JsonReader.Read`](https://github.com/dotnet/runtime/blob/ee358105ac01d75539f3b08a5afd8230664af4ff/src/libraries/System.Text.Json/src/System/Text/Json/Reader/Utf8JsonReader.cs#L278)、[`Utf8JsonReader.CurrentDepth`](https://github.com/dotnet/runtime/blob/ee358105ac01d75539f3b08a5afd8230664af4ff/src/libraries/System.Text.Json/src/System/Text/Json/Reader/Utf8JsonReader.cs#L105) | [`Utf8JsonReaderTests.TestDepthBeyondLimit`](https://github.com/dotnet/runtime/blob/ee358105ac01d75539f3b08a5afd8230664af4ff/src/libraries/System.Text.Json/tests/System.Text.Json.Tests/Utf8JsonReaderTests.cs#L1856)、[`Utf8JsonReaderTests.CommentsAreInvalidByDefault`](https://github.com/dotnet/runtime/blob/ee358105ac01d75539f3b08a5afd8230664af4ff/src/libraries/System.Text.Json/tests/System.Text.Json.Tests/Utf8JsonReaderTests.cs#L2696) | ReaderTests.cs 从根深度 1 验证生成读取逻辑，跳过字段也计入共享上限 | J03，16 层通过、17 层失败，注释不得被当成空白 |
 | 4 | [`Utf8JsonReader.BytesConsumed`](https://github.com/dotnet/runtime/blob/ee358105ac01d75539f3b08a5afd8230664af4ff/src/libraries/System.Text.Json/src/System/Text/Json/Reader/Utf8JsonReader.cs#L77)、[`Utf8JsonWriter.WriteStringValue`](https://github.com/dotnet/runtime/blob/ee358105ac01d75539f3b08a5afd8230664af4ff/src/libraries/System.Text.Json/src/System/Text/Json/Writer/Utf8JsonWriter.WriteValues.String.cs#L47) | [`Utf8JsonReaderTests.InvalidJsonSplitRemainsInvalid`](https://github.com/dotnet/runtime/blob/ee358105ac01d75539f3b08a5afd8230664af4ff/src/libraries/System.Text.Json/tests/System.Text.Json.Tests/Utf8JsonReaderTests.cs#L2034)、[`Utf8JsonWriterTests.EscapingTestWhileWritingSurrogate`](https://github.com/dotnet/runtime/blob/ee358105ac01d75539f3b08a5afd8230664af4ff/src/libraries/System.Text.Json/tests/System.Text.Json.Tests/Utf8JsonWriterTests.cs#L517) | ReaderTests.cs 与 WriterTests.cs 比较全部切分点，先拒绝孤立代理项，完整帧才创建对象 | J04，七字节样本逐点复原，截断不产生 DTO |
-| 5 | [`Utf8JsonWriter.Grow`](https://github.com/dotnet/runtime/blob/ee358105ac01d75539f3b08a5afd8230664af4ff/src/libraries/System.Text.Json/src/System/Text/Json/Writer/Utf8JsonWriter.cs#L1206)、[`Utf8JsonWriter.Flush`](https://github.com/dotnet/runtime/blob/ee358105ac01d75539f3b08a5afd8230664af4ff/src/libraries/System.Text.Json/src/System/Text/Json/Writer/Utf8JsonWriter.cs#L448) | [`Utf8JsonWriterTests.InvalidBufferWriter`](https://github.com/dotnet/runtime/blob/ee358105ac01d75539f3b08a5afd8230664af4ff/src/libraries/System.Text.Json/tests/System.Text.Json.Tests/Utf8JsonWriterTests.cs#L1680)、[`Utf8JsonWriterTests.GrowBeyondBufferSize`](https://github.com/dotnet/runtime/blob/ee358105ac01d75539f3b08a5afd8230664af4ff/src/libraries/System.Text.Json/tests/System.Text.Json.Tests/Utf8JsonWriterTests.cs#L1705) | JsonEmitter.cs 先在有界私有缓冲写规范数值文本，失败丢弃整个缓冲 | J05，溢出无可见前缀，2^53+1 原样往返 |
+| 5 | [`Utf8JsonWriter.Grow`](https://github.com/dotnet/runtime/blob/ee358105ac01d75539f3b08a5afd8230664af4ff/src/libraries/System.Text.Json/src/System/Text/Json/Writer/Utf8JsonWriter.cs#L1206)、[`Utf8JsonWriter.Flush`](https://github.com/dotnet/runtime/blob/ee358105ac01d75539f3b08a5afd8230664af4ff/src/libraries/System.Text.Json/src/System/Text/Json/Writer/Utf8JsonWriter.cs#L448) | [`Utf8JsonWriterTests.InvalidBufferWriter`](https://github.com/dotnet/runtime/blob/ee358105ac01d75539f3b08a5afd8230664af4ff/src/libraries/System.Text.Json/tests/System.Text.Json.Tests/Utf8JsonWriterTests.cs#L1680)、[`Utf8JsonWriterTests.GrowBeyondBufferSize`](https://github.com/dotnet/runtime/blob/ee358105ac01d75539f3b08a5afd8230664af4ff/src/libraries/System.Text.Json/tests/System.Text.Json.Tests/Utf8JsonWriterTests.cs#L1705) | JsonEmitter.cs 先在有界私有缓冲写规范数值文本，失败丢弃整个缓冲 | J05、J12，跨分段首错路径一致，溢出无可见前缀，2^53+1 原样往返 |
 | 6 | [`JsonSerializerContext.GetTypeInfo`](https://github.com/dotnet/runtime/blob/ee358105ac01d75539f3b08a5afd8230664af4ff/src/libraries/System.Text.Json/src/System/Text/Json/Serialization/JsonSerializerContext.cs#L108) | [`JsonSerializerContextTests.Converters_AndTypeInfoCreator_NotRooted_WhenMetadataNotPresent`](https://github.com/dotnet/runtime/blob/ee358105ac01d75539f3b08a5afd8230664af4ff/src/libraries/System.Text.Json/tests/System.Text.Json.SourceGeneration.Tests/JsonSerializerContextTests.cs#L150) | JsonDiagnostics.cs 对未登记的类型关闭隐式回退，组合消费者按版本绑定读者 | J06、J07、F28，主包无反射补救，三处正文均为 59 字节，旧消息只由 v1 读者复原 |
 | 7 | [GetString](https://github.com/dotnet/runtime/blob/ee358105ac01d75539f3b08a5afd8230664af4ff/src/libraries/System.Text.Json/src/System/Text/Json/Reader/Utf8JsonReader.TryGet.cs#L27) | [TestingGetStringInvalidUTF16](https://github.com/dotnet/runtime/blob/ee358105ac01d75539f3b08a5afd8230664af4ff/src/libraries/System.Text.Json/tests/System.Text.Json.Tests/Utf8JsonReaderTests.TryGet.cs#L1085) 与 [TestingGetStringInvalidUTF8](https://github.com/dotnet/runtime/blob/ee358105ac01d75539f3b08a5afd8230664af4ff/src/libraries/System.Text.Json/tests/System.Text.Json.Tests/Utf8JsonReaderTests.TryGet.cs#L1105) | JsonEmitter.cs 在已确定字符串类型之后隔离解码错误，未知字段同样校验 | J08，未知孤立高代理项偏移 40，路径为空，构造 0 次 |
 | 8 | [TryGetDouble](https://github.com/dotnet/runtime/blob/ee358105ac01d75539f3b08a5afd8230664af4ff/src/libraries/System.Text.Json/src/System/Text/Json/Reader/Utf8JsonReader.TryGet.cs#L1169) | [TestingTooLargeDoubleConversionToInfinity](https://github.com/dotnet/runtime/blob/ee358105ac01d75539f3b08a5afd8230664af4ff/src/libraries/System.Text.Json/tests/System.Text.Json.Tests/Utf8JsonReaderTests.TryGet.cs#L649) | NumericTests.cs 将上游可表示的非有限结果拒绝在 DTO 外 | J08，已声明 double 的 1e400 失败，零系数下溢保留零 |

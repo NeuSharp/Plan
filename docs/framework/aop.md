@@ -4,9 +4,11 @@
 
 ## M1 合同与负例
 
-1. `Contracts.cs`、`Attributes.cs`、`KxPipeline.cs` 固定了 Design 的 KxCall、KxPhase 数值、delegate、策略、流清理、三个入口和声明特性。独立消费者在两个目标各编译一次。搭建 `RecordingAdvice.cs`，事件记录包含操作名、阶段、前后顺序、Attempt、身份、异常分类，严禁原始请求体。
+1. `Contracts.cs`、`Attributes.cs`、`KxPipeline.cs` 固定了 Design 的 KxCall、KxPhase 数值、delegate、策略、流清理、同步事务能力、Invoke、InvokeAsync、两种 Stream 签名和声明特性。独立消费者在两个目标各编译一次。搭建 `RecordingAdvice.cs`，事件记录包含操作名、阶段、前后顺序、Attempt、身份、异常分类，严禁原始请求体。
 2. A01 `ChainValidationTests.cs` 用无步骤、全阶段、同阶段 -1/0/1、32 项验证合法输入。分别注入顺序倒置、相同相位同序号、未知值、空项、两次 Resilience/Transaction 和第 33 项。确认 aop.invalid_chain，步骤和目标调用均为 0。传入已取消上下文，目标调用仍为 0。
 3. 创建 `Features/Aop/ProxyDiagnosticsTests.cs` 的正负声明源文本，按 A07 表中定位建立预期，构建项目不直接引用尚未生成类型。替身事件日志和输入变异必须能独立识别切错顺序、吞掉错误和重复释放。
+
+A12 `TransactionCapabilityTests.cs` 用只返回 next() 的普通同步策略。User 槽通过，移到 Transaction 后生成器只报 KXAOP003 于 typeof，手写调用抛 aop.invalid_chain，连外层 Trace 都未进入。改为异步或流优先只报 KXAOP005。再换为实现 IKxSyncTransaction 的记录型适配器，IsAvailable=false 时生成成功，手写和代理调用均拒绝且零写入。切为 true 后运行 A01、A02、A04 的全部同步事务正例，再切回 false 复用原代理仍拒绝。F02 复测拒绝边界。E02 使用真实同步事务，初值 7，写 9 后抛 E，回滚保留同一 E，重建读取 7。再正常提交并重建读 9。
 
 ## M2 管道实现
 
@@ -19,6 +21,8 @@
 ## M3 代理与跨模块故障
 
 A06 `Features/Aop/ProxyEmitter.cs` 读取用户接口和特性，生成代理构造器、各方法强类型调用和静态阶段顺序。用手写实现、手写管道和生成代理运行 A02–A05 同一输入。void、普通值、可空引用、Task、Task<R>、ValueTask、ValueTask<R>、流逐一执行。用只能取一次结果的 ValueTask 源验证包装不重复消费。由 scope 提供同一份可释放策略，重复调用后仍存活，关闭 scope 时仅一次异步释放。跨程序集引用公开接口，由接口库的 public 工厂创建 internal 代理。应用直接引用代理类的负例必须因访问级别失败。删除工厂只在方法体出现的生成类型引用后，接口库仍可单独编译。
+
+A13 `ClosedAdviceOrderTests.cs` 在 ITarget 的三个不同名方法分别用 `Guard<Demo.B>`、`Guard<Demo.A>`、`Guard<Demo.A>`，其中 `Guard<T> : IKxAdvice<T,int>`。改排为 A、A、B，发射器及公开工厂的参数依旧为 `(ITarget, IClock, Guard<Demo.A>, Guard<Demo.B>)`，原工厂不改即可编译。scope 只解析两份策略，两个 A 方法共享实例，B 只进入 B 策略。F07 在真实编译器包消费者复跑。
 
 A07 对合法程序集逐次单点变异，定位到最小语法片段，错误数 1。修正后恢复代理，其他接口输出逐字节不变。
 
@@ -53,6 +57,8 @@ A10 `AttemptBoundaryTests.cs` 用 replaySafe 的只读操作和单一 Resilience
 
 A11 `StreamSnapshotTests.cs` 在 Stream 返回后清空调用方步骤列表，首次拉取仍进入原先两个策略。源 Current 自增一次，外层读取两次得到相同值且源计数仅 1。源正常结束后 Dispose 抛 E1，内层 Exit 抛 E2，外层必须看到 Failed 和同一 E1，最后抛 E1。改成在 Move 内抛与当前令牌无关的取消，终态为 Failed。只有关联令牌确已取消的路径记 Canceled。先 Dispose 后尝试 Move 返回 false，不能重新打开源。
 
+A14 `StreamCleanupReportTests.cs` 在手写 Stream、含流代理上均显式注入接收器，断言每条记录的 Operation、TraceId 与分类。空链 Move 抛 E1、源 Dispose 抛 E2，调用方收到同一 E1，仅报一次 aop.source_dispose_failed。A11 的耗尽路径只报一次 aop.exit_failed。再让 Move、源释放和内层 Exit 依次抛错，报告依次为源释放和退出失败。接收器自身每次抛 E3 仍须逐项尝试，外层得到首错，lease 后才关 scope，重复释放无新增记录。仅源释放失败时该错为主错，报告数 0。原签名调用也保留主错。F02 在流组合夹具复验。
+
 ## M4 发布验收
 
 ```sh
@@ -67,12 +73,12 @@ python3 eng/ci/schedule.py --module aop
 
 | 顺序 | 上游源码 | 上游测试 | Kx 落点与差异 | 验收 |
 | --- | --- | --- | --- | --- |
-| 1 | [`DefaultAdvisorChainFactory.getInterceptorsAndDynamicInterceptionAdvice`](https://github.com/spring-projects/spring-framework/blob/6774ccd8e29d35898ef2fa47073e86ade0fc0501/spring-aop/src/main/java/org/springframework/aop/framework/DefaultAdvisorChainFactory.java#L47) | [`AbstractAopProxyTests.cannotAddInterceptorWhenFrozen`](https://github.com/spring-projects/spring-framework/blob/6774ccd8e29d35898ef2fa47073e86ade0fc0501/spring-context/src/test/java/org/springframework/aop/framework/AbstractAopProxyTests.java#L724) | 把运行时筛选前移到 `ChainRules.cs` 和 ProxyEmitter，构造时冻结顺序和容量，禁止动态追加。 | A01 第 33 项或重号均在调用前报 aop.invalid_chain，零目标调用。 |
+| 1 | [`DefaultAdvisorChainFactory.getInterceptorsAndDynamicInterceptionAdvice`](https://github.com/spring-projects/spring-framework/blob/6774ccd8e29d35898ef2fa47073e86ade0fc0501/spring-aop/src/main/java/org/springframework/aop/framework/DefaultAdvisorChainFactory.java#L47) | [`AbstractAopProxyTests.cannotAddInterceptorWhenFrozen`](https://github.com/spring-projects/spring-framework/blob/6774ccd8e29d35898ef2fa47073e86ade0fc0501/spring-context/src/test/java/org/springframework/aop/framework/AbstractAopProxyTests.java#L724) | 把运行时筛选前移到 `ChainRules.cs` 和 ProxyEmitter，构造时冻结顺序和容量，禁止动态追加。 | A12 缺少事务能力零进入。A01 第 33 项或重号均在调用前报 aop.invalid_chain，零目标调用。 |
 | 2 | [`ReflectiveMethodInvocation.proceed`](https://github.com/spring-projects/spring-framework/blob/6774ccd8e29d35898ef2fa47073e86ade0fc0501/spring-aop/src/main/java/org/springframework/aop/framework/ReflectiveMethodInvocation.java#L144) | [`AbstractAopProxyTests.beforeAdviceThrowsException`](https://github.com/spring-projects/spring-framework/blob/6774ccd8e29d35898ef2fa47073e86ade0fc0501/spring-context/src/test/java/org/springframework/aop/framework/AbstractAopProxyTests.java#L1281) | 在 `SyncChain.cs` 逐层进入，前置失败不访问内链。外层 Trace 在退出时关闭。 | A02 未授权或无效输入均读缓存 0 次，命中时不进入目标。 |
 | 3 | [`ReflectiveMethodInvocation.getProxy`](https://github.com/spring-projects/spring-framework/blob/6774ccd8e29d35898ef2fa47073e86ade0fc0501/spring-aop/src/main/java/org/springframework/aop/framework/ReflectiveMethodInvocation.java#L108) | [`AbstractAopProxyTests.reentrance`](https://github.com/spring-projects/spring-framework/blob/6774ccd8e29d35898ef2fa47073e86ade0fc0501/spring-context/src/test/java/org/springframework/aop/framework/AbstractAopProxyTests.java#L281) | 在 `AsyncChain.cs` 隔离本次调用游标，经过代理才拦截，this 自调用不补织入。 | A03 内部调用仅 1 次入口，通过代理为 2 次。未等待内部 Task 报 aop.unjoined。 |
 | 4 | [`ReflectiveMethodInvocation.invocableClone`](https://github.com/spring-projects/spring-framework/blob/6774ccd8e29d35898ef2fa47073e86ade0fc0501/spring-aop/src/main/java/org/springframework/aop/framework/ReflectiveMethodInvocation.java#L192) | [`AbstractAopProxyTests.cloneInvocationToProceedThreeTimes`](https://github.com/spring-projects/spring-framework/blob/6774ccd8e29d35898ef2fa47073e86ade0fc0501/spring-context/src/test/java/org/springframework/aop/framework/AbstractAopProxyTests.java#L994) | 在 `KxPipeline.Invoke` 仅准许已证明重放安全的 Resilience 步骤重复建立内层调用，各次独立事务。 | A04 两次回滚后第三次提交，缓存发布一次；撤销重放许可后无第二次 begin。 |
-| 5 | [`AfterReturningAdviceInterceptor.invoke`](https://github.com/spring-projects/spring-framework/blob/6774ccd8e29d35898ef2fa47073e86ade0fc0501/spring-aop/src/main/java/org/springframework/aop/framework/adapter/AfterReturningAdviceInterceptor.java#L44) | [`AbstractAopProxyTests.afterReturningAdvisorIsNotInvokedOnException`](https://github.com/spring-projects/spring-framework/blob/6774ccd8e29d35898ef2fa47073e86ade0fc0501/spring-context/src/test/java/org/springframework/aop/framework/AbstractAopProxyTests.java#L1360) | 将成功通知从普通返回扩展到 `KxPipeline.InvokeAsync` 真正完成，失败保留原错，ValueTask 只消费一次。 | A06 手写与生成路径轨迹相同，双接口策略只异步释放一次。 |
-| 6 | [`JdkDynamicAopProxy.invoke`](https://github.com/spring-projects/spring-framework/blob/6774ccd8e29d35898ef2fa47073e86ade0fc0501/spring-aop/src/main/java/org/springframework/aop/framework/JdkDynamicAopProxy.java#L153) | [`AbstractAopProxyTests.declaredException`](https://github.com/spring-projects/spring-framework/blob/6774ccd8e29d35898ef2fa47073e86ade0fc0501/spring-context/src/test/java/org/springframework/aop/framework/AbstractAopProxyTests.java#L397) | 将 finally 中的资源归还扩展到 `AdvisedStream.cs` 的枚举终态。先释放源，再逆序退出，再释放令牌。 | A05 首项后 break 为 Abandoned，未开始释放无进入记录，清理异常不覆盖主错。 |
+| 5 | [`AfterReturningAdviceInterceptor.invoke`](https://github.com/spring-projects/spring-framework/blob/6774ccd8e29d35898ef2fa47073e86ade0fc0501/spring-aop/src/main/java/org/springframework/aop/framework/adapter/AfterReturningAdviceInterceptor.java#L44) | [`AbstractAopProxyTests.afterReturningAdvisorIsNotInvokedOnException`](https://github.com/spring-projects/spring-framework/blob/6774ccd8e29d35898ef2fa47073e86ade0fc0501/spring-context/src/test/java/org/springframework/aop/framework/AbstractAopProxyTests.java#L1360) | 将成功通知从普通返回扩展到 `KxPipeline.InvokeAsync` 真正完成，失败保留原错，ValueTask 只消费一次。 | A13 同定义不同闭合策略的参数顺序恒定。A06 手写与生成路径轨迹相同，双接口策略只异步释放一次。 |
+| 6 | [`JdkDynamicAopProxy.invoke`](https://github.com/spring-projects/spring-framework/blob/6774ccd8e29d35898ef2fa47073e86ade0fc0501/spring-aop/src/main/java/org/springframework/aop/framework/JdkDynamicAopProxy.java#L153) | [`AbstractAopProxyTests.declaredException`](https://github.com/spring-projects/spring-framework/blob/6774ccd8e29d35898ef2fa47073e86ade0fc0501/spring-context/src/test/java/org/springframework/aop/framework/AbstractAopProxyTests.java#L397) | 将 finally 中的资源归还扩展到 `AdvisedStream.cs` 的枚举终态。先释放源，再逆序退出，再释放令牌。 | A05 首项后 break 为 Abandoned，未开始释放无进入记录，A14 清理次错有序报告且不覆盖主错。 |
 | 7 | [`ReflectiveMethodInvocation.invokeJoinpoint`](https://github.com/spring-projects/spring-framework/blob/6774ccd8e29d35898ef2fa47073e86ade0fc0501/spring-aop/src/main/java/org/springframework/aop/framework/ReflectiveMethodInvocation.java#L178) | [`AbstractAopProxyTests.overloadedMethodsWithDifferentAdvice`](https://github.com/spring-projects/spring-framework/blob/6774ccd8e29d35898ef2fa47073e86ade0fc0501/spring-context/src/test/java/org/springframework/aop/framework/AbstractAopProxyTests.java#L1075) | 在 `ProxyEmitter.cs` 生成直接调用。上游区分重载，Kx 拒绝同名重载并按 RPC 声明统一入口 ID。 | A07 重载只报 KXAOP002。A08 FindAsync 映射 catalog.v1.find，错误前缀只报 KXAOP007。 |
 
 第 1 步冻结规则后，并行实现第 2–4 步的调用链、第 5–6 步的终止协议和第 7 步的声明负例。最后对比三条路径并跑 F02。代理失配时退回相同顺序的手写管道，授权、事务或资源释放任一断言失败都阻断入口，禁止直接放行原对象。

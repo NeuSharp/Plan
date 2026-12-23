@@ -4,12 +4,13 @@
 
 ## M1 合同与负例
 
+- 编译消费者先用同租户的 SqliteJournal 组装 OutboxRelay 与 InboxHandler；M1 只编译叶包声明，M2 将 Journal 换成内存模型，M3 运行同一消费者与真实叶包。检查两程序集各一个 Kx.Generation=1。REL01 另注入 tenantId=A 的存储和 B 上下文，所有方法在首次读写前拒绝，错误为 reliability.invalid。
 - `Contracts.cs`、`AtomicWriter.cs` 定义冻结写集。REL01 测试原请求、响应、Effect 提交后篡改，回读不变。两次 Put 同键、17 个意图、超限字节、空租户、版本递增越界和回调抛错均零提交。`src/Kx.Analyzers/Features/Reliability/` 及配套测试覆盖 async void、捕获 writer 到字段、嵌套 Commit 的 001..003 诊断。
 - `OperationStoreTests.cs` 用独立内存模型先给 REL02，100 个并发同租户同键同请求仅 1 个 Committed，99 个 Duplicate，回调次数允许 1..100，业务行版本只增一次；换正文 Conflict，换授权租户或消费者名独立提交。并发取消后不得泄漏写者。
 
 ## M2 主实现
 
-- `AtomicStore.cs` 与叶包 `SchemaV1.cs`、`GuardedBatch.cs` 完成操作表、写集、守卫与强读核对。REL03 调用 stage 后、提交时、提交后解码、外层 DO 输出门失败四点中断。核对业务行、操作表、意图、触发器计数和 guard 清空。未知结果不得自动发布或重做业务。
+- `AtomicStore.cs` 用模型完成操作表、写集、守卫与强读核对。叶包 `SqliteJournal.cs`、`SchemaV1.cs`、`GuardedBatch.cs` 同时按 M1 接口准备，待 SQ-TX 后在 M3 实库复跑。REL03 调用 stage 后、提交时、提交后解码、外层 DO 输出门失败四点中断。核对业务行、操作表、意图、触发器计数和 guard 清空。未知结果不得自动发布或重做业务。
 - `OutboxRelay.cs`、`InboxHandler.cs` 使用手动时钟。REL04 第 1..8 次 NotSubmitted 可重试按 1、2、4、8、16、32、64 秒延期后 Dead，永久失败直接 Dead。REL05 两个 Pump 对同一行抢占，恰好一个获得；30 秒到期后新租约落库，旧租约回调必须 0 行更新。REL06 非幂等接收端发送后断线转 NeedsReview，ResolveAsync 错误 fence 和 Unknown 证明均拒绝。以同名键在另一个租户预置 Done。ReadReviewFenceAsync 只向有权限的原租户核对者返回当前版本，未授权零查库，无关租户读 null。两名核对者持同一 fence，依次交换获胜顺序，首笔证明 Accepted 后确认丢失，第二笔 ResolveAsync 报 reliability.stale。重启 LookupAsync 回读首笔回复，ReadReviewFenceAsync 返回 null，kx_resolution 只有一行，外部派送计数不变。撤销写许可后即使持正确版本也禁止提交。
 - REL07 收到 A 成功、B 故障、C 重复 A，期望 Ack、Retry、Ack 且仅一次 A 的业务提交。发送成功后本进程退出，接收方重投时验证 Inbox。未知结果先核对操作表，不依赖进程内去重。
 
@@ -45,7 +46,7 @@ REL10 往返 SQL NULL、空 BLOB、单字节 00、00ff、文本 '00ff' 以及 2^
 ### 回执证据链
 
 - REL12 在 `OutboxRelayTests.cs` 把可复用目标设 t=100、去重 61000ms。第一次 Unknown，1100 再领，第二次明确永久 NotSubmitted，期望 NeedsReview 而非 Dead，人工提交只覆盖第二次的证明无效。改窗口为 31000ms 时下一租约正好抵达 31100，首轮即停止自动重发。取消、超长回复 32769、Accepted 附错误、Leased 到期各单独走一次，检查无证据不会直接变为成功或明确未发。
-- REL13 在 `RelayLookupTests.cs` 验证三种未决码、Done 的 null 与空回复、死亡记录的最终码。把租约截止设 30100，30100 与 30101 的旧持有者回写皆零行。给长期 Inbox 目标传 long.MaxValue，持久截止为 253402300799999。模拟重启后撤销去重能力，历史 Unknown 不再派发。对照 Analyzer 协议元数据与 REL01。
+- REL13 在 `RelayLookupTests.cs` 验证三种未决码、Done 的 null 与空回复、死亡记录的最终码。把租约截止设 30100，30100 与 30101 的旧持有者回写皆零行。另让第一行取得租约后在发出前过期，PumpAsync 返回 1，物理发送 0 次。32 个旧版键预检拒绝后全部仅顺延 30000，下一轮立即领到第 33 行，前 32 行 attempt、fence 与首次有效期均不变。给长期 Inbox 目标传 long.MaxValue，持久截止为 253402300799999。模拟重启后撤销去重能力，历史 Unknown 不再派发。对照 Analyzer 协议元数据与 REL01。
 
 ## M4 发布验收
 
@@ -54,6 +55,12 @@ REL10 往返 SQL NULL、空 BLOB、单字节 00、00ff、文本 '00ff' 以及 2^
 ## 文档校验
 
 在 Plan 仓另用 `python3 eng/ci/outbox.py` 复核五组本地 SQLite 精简对照及大整数负控，原始三端差分仍按 REL08 单独验收。在 Plan 仓运行 `python3 eng/ci/schedule.py --module reliability` 查阅模块依赖与派发状态。产品测试按阶段保留用例 ID、宿主、上游快照、输入、期望、实际、计数与失败原始证据。文档检查不能替代宿主验收。
+
+### REL14–REL16 原子条件和证据来源
+
+- REL14 在 `GuardedBatchTests.cs` 对 Job v8、Slot v6 与组 v1 预置截止 30100，暂停在写事务前。30099 且版本一致写入一次；30100/30101 即使无人接管也拒绝；仅换 Slot 为 v7 同样拒绝。观察原 Operation、业务、事件、意图、guard 均无新增。到期扫描反向检查 [30100,∞)。首次成功后 30101 重发原操作仍是 Duplicate。分页置 33 条同 due 的两位 ID，从 01 到 33，首取 32，第二页仅 33，游标不能重复 32。
+- REL15 在 `InboxHandlerTests.cs` 对相同 ID、Kind、版本与时间，发送 `{"a":1,"b":2}`，换 receipt 和 attempt 重投同一帧，再将字段次序颠倒。两个 DTO 解码相同，结果依次为提交、重复、冲突隔离，确认隔离才 Ack。仅改 CreatedUnixMs 同样隔离。业务写入共 1 次。
+- REL16 在 `RelayLookupTests.cs` 注册 Queue/Frame/External，重复目标拒绝。普通队列首发和重启使用相同 created_ms，帧路由不重复封装，ID 错配变未知。固定 fence=4、attempt=2，人工给 NotSubmitted 而端口仅能证明第 2 次时拒绝；证明全覆盖但核对后 fence=5 报 stale；同版本全覆盖才单次写入 Dead 和 resolution。空回复与 null 不相等。
 
 ## 上游行为与实施映射
 

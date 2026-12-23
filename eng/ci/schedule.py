@@ -21,6 +21,7 @@ def lock_data(directory, revision):
 
     commit = git("rev-parse", "--verify", "--end-of-options", revision + "^{commit}").decode().strip()
     files = git("ls-tree", "-r", "--name-only", commit, "--", str(ROOT)).decode().splitlines()
+    require(all(Path(f).parent == ROOT for f in files), "Nested Design contract")
     return {"repository": "NeuSharp/Design", "commit": commit, "files": {
         Path(f).name: sha256(git("show", f"{commit}:{f}")).hexdigest() for f in files}}
 
@@ -130,9 +131,73 @@ def gate_packet(key, gates, start, finish):
             "path": "eng/ci/tests" if key == "F27" else f"tests/framework/{key}/{spec[key]['driver']}Tests.cs",
             "scenarios": selected_flows(flows(gates), [key])}
 
-def verify():
+def scenario_packets(gates, spec):
+    """Compile obligations per host, keeping build and external probes separate."""
+    owners = {g["id"]: g["owner"] for g in gates}
+    supported = {k: set(v["targets"].split(",")) for k, v in spec.items()}
+    result = {}
+    for row in flows(gates):
+        key, steps = row["id"], row["gates"].split(",")
+        runtime = [s for s in steps if s != "F08"]
+        required = ("D",) if key == "E09" else ("N", "N+", "W")
+        if key in {"E01", "E07"}:
+            require({"F07", "F08"} <= set(steps) and (key != "E07" or "F26" in steps), "Incomplete compiler migration")
+        else:
+            require("F08" not in steps, "F08 belongs to E01 and E07")
+        targets = set.intersection(*(supported[s] for s in runtime))
+        require(set(required) <= targets, key + " has no complete target matrix")
+        additional = [s + "@" + col for s in steps for col in ("R", "M", "B", "C")
+                      if (s == "F08" and col in ("R", "M")) or
+                      (s == "F07" and col == "R") or
+                      (col in {"B", "C"} and col in supported[s])]
+        if key == "E02":
+            additional.extend(["F09@M", "F17@M"])  # Local SQLite, before the Worker comparison.
+        for entry in additional:
+            gate, target = entry.split("@")
+            require(target in supported[gate], key + " missing " + entry)
+        result[key] = {**row, "owner": owners[steps[0]],
+                       "runs": {t: [s + "@" + t for s in runtime] + additional
+                                for t in ("M", "A", "N", "N+", "W", "D") if t in targets}}
+    return result
+
+
+def missing_proofs(packet, target, passed):
+    require(target in packet["runs"], "Unsupported target")
+    expected = packet["runs"][target]
+    require(passed <= set(expected), "Unexpected target or gate")
+    return [k for k in expected if k not in passed]
+
+
+def check_evidence(packet, target, manifest, design_pin):
+    """Check provenance fields and completeness, without certifying the underlying artifacts."""
+    keys(manifest, "scenario target build proofs")
+    require(manifest["scenario"] == packet["id"] and manifest["target"] == target, "Wrong scenario or target")
+    build = manifest["build"]
+    keys(build, "product plan design input toolchains")
+    require(build["design"] == design_pin, "Mismatched Design")
+    require(target != "D" or build["product"] == build["plan"], "Unexpected product for documents")
+    for field, digest in build.items():
+        size = 40 if field in {"product", "plan", "design"} else 64
+        require(isinstance(digest, str) and re.fullmatch("[0-9a-f]{%d}" % size, digest), field)
+    proofs = manifest["proofs"]
+    require(isinstance(proofs, list), "Expected proof rows")
+    names = []
+    for row in proofs:
+        keys(row, "id lane build status evidence")
+        require(row["build"] == build and row["lane"] == target, "Foreign build or lane")
+        require(row["status"] == "passed", "Missing successful evidence")
+        require(isinstance(row["evidence"], str) and re.fullmatch("[0-9a-f]{64}", row["evidence"]),
+                "Evidence digest")
+        names.append(row["id"])
+    missing = missing_proofs(packet, target, distinct(names, "evidence IDs"))
+    require(not missing, f"Missing evidence {missing}")
+
+
+def verify(modules=MODULES):
     validate_lock(load(LOCK))
-    start, finish = schedule(read_catalog(), load(SQ)["nodes"])
+    data = read_catalog()
+    start, finish = schedule(data, load(SQ)["nodes"])
+    scenario_packets(data[2], acceptance(data[2], modules))
     require(len(start) == 5 * len(MODULES) + 27 + 9, "Incomplete schedule")
     print(f"Verified {len(start)} steps including SQ packets and cross-module gates")
     return start, finish
@@ -146,8 +211,16 @@ if __name__ == "__main__":
     parser.add_argument("--waves", action="store_true", help="Simulate earliest acceptance groups")
     parser.add_argument("--module", choices=sorted(MODULES))
     parser.add_argument("--gate", help="Show the assigned consumer, cases, targets and negative control")
+    parser.add_argument("--scenario", help="Show target-specific gates and independent proofs")
+    parser.add_argument("--target", help="Select one scenario target")
+    evidence = parser.add_mutually_exclusive_group()
+    evidence.add_argument("--passed", nargs="*", help="Check a proposed list of passed gate@target identifiers")
+    evidence.add_argument("--evidence", type=Path, help="Check a scenario proof manifest including build identity")
+
     parser.add_argument("--invalidate", nargs="+", help="Trace a failed milestone through all dependent acceptances")
     args = parser.parse_args()
+    if ((args.passed is not None or args.evidence) and not args.target) or (args.target and not args.scenario):
+        parser.error("--passed/--evidence need --target and --target needs --scenario")
     if args.pin:
         if not re.fullmatch("[0-9a-f]{40}", args.pin):
             parser.error("--pin requires a full lowercase commit SHA")
@@ -163,6 +236,20 @@ if __name__ == "__main__":
         print("Verified Design framework", current["commit"])
     if args.gate:
         print(json.dumps(gate_packet(args.gate, read_catalog()[2], start, finish), indent=2, ensure_ascii=False))
+    if args.scenario:
+        gates = read_catalog()[2]
+        packets = scenario_packets(gates, acceptance(gates, MODULES))
+        if args.scenario not in packets:
+            parser.error("Unknown scenario")
+        packet = packets[args.scenario]
+        if args.target:
+            if args.evidence:
+                check_evidence(packet, args.target, load(args.evidence), load(LOCK)["commit"])
+            missing = missing_proofs(packet, args.target, distinct(args.passed or [], "passed proofs"))
+            if args.passed is not None and missing:
+                parser.error("Missing: " + ", ".join(missing))
+            packet = {**packet, "runs": {args.target: packet["runs"][args.target]}}
+        print(json.dumps(packet, indent=2, ensure_ascii=False))
     if args.invalidate:
         print("Reopen:", *invalidated(finish, distinct(args.invalidate, "changed steps")))
     if args.ready is not None:
