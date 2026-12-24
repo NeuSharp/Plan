@@ -1,0 +1,309 @@
+{
+  "schema_version": 1,
+  "fixtures": {
+    "empty": [],
+    "ids": [
+      "CREATE TABLE t(id INTEGER PRIMARY KEY)",
+      "INSERT INTO t VALUES(1)"
+    ],
+    "unique": [
+      "CREATE TABLE t(id INTEGER PRIMARY KEY, n TEXT NOT NULL UNIQUE)",
+      "INSERT INTO t VALUES(1,'one'),(2,'two')"
+    ],
+    "trigger": [
+      "CREATE TABLE t(id INTEGER PRIMARY KEY,n INTEGER)",
+      "CREATE TABLE log(id INTEGER, n INTEGER)",
+      "CREATE TRIGGER plus AFTER INSERT ON t BEGIN INSERT INTO log VALUES(NEW.id,NEW.n); UPDATE t SET n=n+10 WHERE id=NEW.id; END"
+    ],
+    "deferred": [
+      "CREATE TABLE p(id INTEGER PRIMARY KEY)",
+      "CREATE TABLE c(pid INTEGER REFERENCES p(id) DEFERRABLE INITIALLY DEFERRED)"
+    ],
+    "strict": [
+      "CREATE TABLE t(id INTEGER PRIMARY KEY,n INTEGER NOT NULL CHECK(n>0),v ANY) STRICT"
+    ],
+    "ranked": [
+      "CREATE TABLE t(id INTEGER PRIMARY KEY,k INTEGER)",
+      "INSERT INTO t VALUES(1,NULL),(2,10),(3,10),(4,20),(5,NULL)"
+    ]
+  },
+  "cases": [
+    {
+      "id": "E-OR-FAIL", "feature": "conflict", "fixture": "ids",
+      "steps": [
+        {"sql": "BEGIN", "binds": [], "columns": [], "rows": [], "error": null, "inTransaction": true},
+        {"sql": "INSERT INTO t VALUES(90)", "binds": [], "columns": [], "rows": [], "error": null, "inTransaction": true},
+        {"sql": "INSERT OR FAIL INTO t VALUES(2),(1),(3)", "binds": [], "columns": [], "rows": [], "error": 1555, "inTransaction": true},
+        {"sql": "SELECT id FROM t ORDER BY id", "binds": [], "columns": ["id"], "rows": [[1], [2], [90]], "error": null, "inTransaction": true},
+        {"sql": "ROLLBACK", "binds": [], "columns": [], "rows": [], "error": null, "inTransaction": false},
+        {"sql": "SELECT id FROM t ORDER BY id", "binds": [], "columns": ["id"], "rows": [[1]], "error": null, "inTransaction": false}
+      ]
+    },
+    {
+      "id": "E-OR-ABORT", "feature": "conflict", "fixture": "ids",
+      "steps": [
+        {"sql": "BEGIN", "binds": [], "columns": [], "rows": [], "error": null, "inTransaction": true},
+        {"sql": "INSERT INTO t VALUES(90)", "binds": [], "columns": [], "rows": [], "error": null, "inTransaction": true},
+        {"sql": "INSERT OR ABORT INTO t VALUES(2),(1),(3)", "binds": [], "columns": [], "rows": [], "error": 1555, "inTransaction": true},
+        {"sql": "SELECT id FROM t ORDER BY id", "binds": [], "columns": ["id"], "rows": [[1], [90]], "error": null, "inTransaction": true},
+        {"sql": "ROLLBACK", "binds": [], "columns": [], "rows": [], "error": null, "inTransaction": false},
+        {"sql": "SELECT id FROM t ORDER BY id", "binds": [], "columns": ["id"], "rows": [[1]], "error": null, "inTransaction": false}
+      ]
+    },
+    {
+      "id": "E-OR-ROLLBACK", "feature": "conflict", "fixture": "ids",
+      "steps": [
+        {"sql": "BEGIN", "binds": [], "columns": [], "rows": [], "error": null, "inTransaction": true},
+        {"sql": "INSERT INTO t VALUES(90)", "binds": [], "columns": [], "rows": [], "error": null, "inTransaction": true},
+        {"sql": "INSERT OR ROLLBACK INTO t VALUES(2),(1),(3)", "binds": [], "columns": [], "rows": [], "error": 1555, "inTransaction": false},
+        {"sql": "SELECT id FROM t ORDER BY id", "binds": [], "columns": ["id"], "rows": [[1]], "error": null, "inTransaction": false}
+      ]
+    },
+    {
+      "id": "E-OR-IGNORE", "feature": "conflict", "fixture": "ids",
+      "steps": [
+        {"sql": "BEGIN", "binds": [], "columns": [], "rows": [], "error": null, "inTransaction": true},
+        {"sql": "INSERT INTO t VALUES(90)", "binds": [], "columns": [], "rows": [], "error": null, "inTransaction": true},
+        {"sql": "INSERT OR IGNORE INTO t VALUES(2),(1),(3)", "binds": [], "columns": [], "rows": [], "error": null, "inTransaction": true},
+        {"sql": "SELECT id FROM t ORDER BY id", "binds": [], "columns": ["id"], "rows": [[1], [2], [3], [90]], "error": null, "inTransaction": true},
+        {"sql": "ROLLBACK", "binds": [], "columns": [], "rows": [], "error": null, "inTransaction": false},
+        {"sql": "SELECT id FROM t ORDER BY id", "binds": [], "columns": ["id"], "rows": [[1]], "error": null, "inTransaction": false}
+      ]
+    },
+    {
+      "id": "E-REPLACE", "feature": "conflict", "fixture": "unique",
+      "steps": [
+        {"sql": "INSERT OR REPLACE INTO t VALUES(3,'one')", "binds": [], "columns": [], "rows": [], "error": null, "inTransaction": false},
+        {"sql": "SELECT changes() AS n", "binds": [], "columns": ["n"], "rows": [[1]], "error": null, "inTransaction": false},
+        {"sql": "SELECT id,n FROM t ORDER BY id", "binds": [], "columns": ["id", "n"], "rows": [[2, "two"], [3, "one"]], "error": null, "inTransaction": false}
+      ]
+    },
+    {
+      "id": "E-UPSERT-ABORT", "feature": "upsert", "fixture": "unique",
+      "steps": [
+        {"sql": "INSERT OR IGNORE INTO t VALUES(3,'three'),(1,'two') ON CONFLICT(id) DO UPDATE SET n=excluded.n", "binds": [], "columns": [], "rows": [], "error": 2067, "inTransaction": false},
+        {"sql": "SELECT id,n FROM t ORDER BY id", "binds": [], "columns": ["id", "n"], "rows": [[1, "one"], [2, "two"]], "error": null, "inTransaction": false}
+      ]
+    },
+    {
+      "id": "E-AFTER-INSERT", "feature": "returning", "fixture": "trigger",
+      "steps": [
+        {"sql": "INSERT INTO t VALUES(1,2) RETURNING id,n", "binds": [], "columns": ["id", "n"], "rows": [[1, 2]], "error": null, "inTransaction": false},
+        {"sql": "SELECT changes() AS direct,total_changes() AS total", "binds": [], "columns": ["direct", "total"], "rows": [[1, 3]], "error": null, "inTransaction": false},
+        {"sql": "SELECT t.n AS stored,log.n AS original FROM t JOIN log USING(id)", "binds": [], "columns": ["stored", "original"], "rows": [[12, 2]], "error": null, "inTransaction": false}
+      ]
+    },
+    {
+      "id": "E-AFTER-UPDATE", "feature": "returning", "fixture": "trigger",
+      "steps": [
+        {"sql": "INSERT INTO t VALUES(1,2)", "binds": [], "columns": [], "rows": [], "error": null, "inTransaction": false},
+        {"sql": "CREATE TRIGGER twice AFTER UPDATE OF n ON t WHEN NEW.n<20 BEGIN UPDATE t SET n=2*NEW.n WHERE id=NEW.id; END", "binds": [], "columns": [], "rows": [], "error": null, "inTransaction": false},
+        {"sql": "UPDATE t SET n=13 WHERE id=1 RETURNING n", "binds": [], "columns": ["n"], "rows": [[13]], "error": null, "inTransaction": false},
+        {"sql": "SELECT n FROM t", "binds": [], "columns": ["n"], "rows": [[26]], "error": null, "inTransaction": false}
+      ]
+    },
+    {
+      "id": "E-UPSERT-ID", "feature": "duplicate", "fixture": "unique",
+      "steps": [
+        {"sql": "INSERT INTO t VALUES(1,'changed') ON CONFLICT(id) DO UPDATE SET n=excluded.n RETURNING id,n", "binds": [], "columns": ["id", "n"], "rows": [[1, "changed"]], "error": null, "inTransaction": false},
+        {"sql": "SELECT last_insert_rowid() AS previous,changes() AS direct", "binds": [], "columns": ["previous", "direct"], "rows": [[2, 1]], "error": null, "inTransaction": false},
+        {"sql": "SELECT id,n FROM t ORDER BY id", "binds": [], "columns": ["id", "n"], "rows": [[1, "changed"], [2, "two"]], "error": null, "inTransaction": false}
+      ]
+    },
+    {
+      "id": "E-FK-ROLLBACK", "feature": "transaction", "fixture": "deferred",
+      "steps": [
+        {"sql": "BEGIN", "binds": [], "columns": [], "rows": [], "error": null, "inTransaction": true},
+        {"sql": "INSERT INTO c VALUES(7)", "binds": [], "columns": [], "rows": [], "error": null, "inTransaction": true},
+        {"sql": "COMMIT", "binds": [], "columns": [], "rows": [], "error": 787, "inTransaction": true},
+        {"sql": "SELECT pid FROM c", "binds": [], "columns": ["pid"], "rows": [[7]], "error": null, "inTransaction": true},
+        {"sql": "ROLLBACK", "binds": [], "columns": [], "rows": [], "error": null, "inTransaction": false},
+        {"sql": "SELECT count(*) AS n FROM c", "binds": [], "columns": ["n"], "rows": [[0]], "error": null, "inTransaction": false}
+      ]
+    },
+    {
+      "id": "E-FK-REPAIR", "feature": "transaction", "fixture": "deferred",
+      "steps": [
+        {"sql": "BEGIN", "binds": [], "columns": [], "rows": [], "error": null, "inTransaction": true},
+        {"sql": "INSERT INTO c VALUES(7)", "binds": [], "columns": [], "rows": [], "error": null, "inTransaction": true},
+        {"sql": "COMMIT", "binds": [], "columns": [], "rows": [], "error": 787, "inTransaction": true},
+        {"sql": "INSERT INTO p VALUES(7)", "binds": [], "columns": [], "rows": [], "error": null, "inTransaction": true},
+        {"sql": "COMMIT", "binds": [], "columns": [], "rows": [], "error": null, "inTransaction": false},
+        {"sql": "SELECT pid FROM c JOIN p ON c.pid=p.id", "binds": [], "columns": ["pid"], "rows": [[7]], "error": null, "inTransaction": false}
+      ]
+    },
+    {
+      "id": "E-FK-RELEASE", "feature": "savepoint", "fixture": "deferred",
+      "steps": [
+        {"sql": "SAVEPOINT root", "binds": [], "columns": [], "rows": [], "error": null, "inTransaction": true},
+        {"sql": "SAVEPOINT child", "binds": [], "columns": [], "rows": [], "error": null, "inTransaction": true},
+        {"sql": "INSERT INTO c VALUES(7)", "binds": [], "columns": [], "rows": [], "error": null, "inTransaction": true},
+        {"sql": "RELEASE child", "binds": [], "columns": [], "rows": [], "error": null, "inTransaction": true},
+        {"sql": "RELEASE root", "binds": [], "columns": [], "rows": [], "error": 787, "inTransaction": true},
+        {"sql": "SELECT pid FROM c", "binds": [], "columns": ["pid"], "rows": [[7]], "error": null, "inTransaction": true},
+        {"sql": "ROLLBACK TO root", "binds": [], "columns": [], "rows": [], "error": null, "inTransaction": true},
+        {"sql": "RELEASE root", "binds": [], "columns": [], "rows": [], "error": null, "inTransaction": false},
+        {"sql": "SELECT count(*) AS n FROM c", "binds": [], "columns": ["n"], "rows": [[0]], "error": null, "inTransaction": false}
+      ]
+    },
+    {
+      "id": "E-SAVEPOINT-SHADOW", "feature": "savepoint", "fixture": "ids",
+      "steps": [
+        {"sql": "BEGIN", "binds": [], "columns": [], "rows": [], "error": null, "inTransaction": true},
+        {"sql": "SAVEPOINT s", "binds": [], "columns": [], "rows": [], "error": null, "inTransaction": true},
+        {"sql": "INSERT INTO t VALUES(2)", "binds": [], "columns": [], "rows": [], "error": null, "inTransaction": true},
+        {"sql": "SAVEPOINT s", "binds": [], "columns": [], "rows": [], "error": null, "inTransaction": true},
+        {"sql": "INSERT INTO t VALUES(3)", "binds": [], "columns": [], "rows": [], "error": null, "inTransaction": true},
+        {"sql": "ROLLBACK TO s", "binds": [], "columns": [], "rows": [], "error": null, "inTransaction": true},
+        {"sql": "SELECT id FROM t ORDER BY id", "binds": [], "columns": ["id"], "rows": [[1], [2]], "error": null, "inTransaction": true},
+        {"sql": "RELEASE s", "binds": [], "columns": [], "rows": [], "error": null, "inTransaction": true},
+        {"sql": "ROLLBACK TO s", "binds": [], "columns": [], "rows": [], "error": null, "inTransaction": true},
+        {"sql": "RELEASE s", "binds": [], "columns": [], "rows": [], "error": null, "inTransaction": true},
+        {"sql": "COMMIT", "binds": [], "columns": [], "rows": [], "error": null, "inTransaction": false},
+        {"sql": "SELECT id FROM t ORDER BY id", "binds": [], "columns": ["id"], "rows": [[1]], "error": null, "inTransaction": false}
+      ]
+    },
+    {
+      "id": "E-CHILD-COMMIT", "feature": "savepoint", "fixture": "ids",
+      "steps": [
+        {"sql": "SAVEPOINT root", "binds": [], "columns": [], "rows": [], "error": null, "inTransaction": true},
+        {"sql": "SAVEPOINT child", "binds": [], "columns": [], "rows": [], "error": null, "inTransaction": true},
+        {"sql": "INSERT INTO t VALUES(2)", "binds": [], "columns": [], "rows": [], "error": null, "inTransaction": true},
+        {"sql": "RELEASE child", "binds": [], "columns": [], "rows": [], "error": null, "inTransaction": true},
+        {"sql": "SELECT id FROM t ORDER BY id", "binds": [], "columns": ["id"], "rows": [[1], [2]], "error": null, "inTransaction": true},
+        {"sql": "ROLLBACK", "binds": [], "columns": [], "rows": [], "error": null, "inTransaction": false},
+        {"sql": "SELECT id FROM t ORDER BY id", "binds": [], "columns": ["id"], "rows": [[1]], "error": null, "inTransaction": false}
+      ]
+    },
+    {
+      "id": "E-DDL-ROLLBACK", "feature": "schema", "fixture": "ids",
+      "steps": [
+        {"sql": "BEGIN", "binds": [], "columns": [], "rows": [], "error": null, "inTransaction": true},
+        {"sql": "ALTER TABLE t ADD COLUMN n TEXT DEFAULT 'x'", "binds": [], "columns": [], "rows": [], "error": null, "inTransaction": true},
+        {"sql": "SELECT * FROM t", "binds": [], "columns": ["id", "n"], "rows": [[1, "x"]], "error": null, "inTransaction": true},
+        {"sql": "ROLLBACK", "binds": [], "columns": [], "rows": [], "error": null, "inTransaction": false},
+        {"sql": "SELECT * FROM t", "binds": [], "columns": ["id"], "rows": [[1]], "error": null, "inTransaction": false}
+      ]
+    },
+    {
+      "id": "E-TRIGGER-ABORT", "feature": "batch", "fixture": "ids",
+      "steps": [
+        {"sql": "CREATE TRIGGER forbid BEFORE INSERT ON t WHEN NEW.id=3 BEGIN SELECT RAISE(ABORT,'blocked'); END", "binds": [], "columns": [], "rows": [], "error": null, "inTransaction": false},
+        {"sql": "BEGIN", "binds": [], "columns": [], "rows": [], "error": null, "inTransaction": true},
+        {"sql": "INSERT INTO t VALUES(90)", "binds": [], "columns": [], "rows": [], "error": null, "inTransaction": true},
+        {"sql": "INSERT INTO t VALUES(2),(3),(4)", "binds": [], "columns": [], "rows": [], "error": 1811, "inTransaction": true},
+        {"sql": "SELECT id FROM t ORDER BY id", "binds": [], "columns": ["id"], "rows": [[1], [90]], "error": null, "inTransaction": true},
+        {"sql": "COMMIT", "binds": [], "columns": [], "rows": [], "error": null, "inTransaction": false},
+        {"sql": "SELECT id FROM t ORDER BY id", "binds": [], "columns": ["id"], "rows": [[1], [90]], "error": null, "inTransaction": false}
+      ]
+    },
+    {
+      "id": "E-FK-FAIL", "feature": "conflict", "fixture": "ids",
+      "steps": [
+        {"sql": "CREATE TABLE child(pid INTEGER REFERENCES t(id))", "binds": [], "columns": [], "rows": [], "error": null, "inTransaction": false},
+        {"sql": "INSERT OR FAIL INTO child VALUES(1),(2)", "binds": [], "columns": [], "rows": [], "error": 787, "inTransaction": false},
+        {"sql": "SELECT pid FROM child", "binds": [], "columns": ["pid"], "rows": [], "error": null, "inTransaction": false}
+      ]
+    },
+    {
+      "id": "E-NOT-NULL-CHECK", "feature": "insert", "fixture": "strict",
+      "steps": [
+        {"sql": "INSERT INTO t(id,n) VALUES(1,NULL)", "binds": [], "columns": [], "rows": [], "error": 1299, "inTransaction": false},
+        {"sql": "INSERT INTO t(id,n) VALUES(2,0)", "binds": [], "columns": [], "rows": [], "error": 275, "inTransaction": false},
+        {"sql": "SELECT id FROM t", "binds": [], "columns": ["id"], "rows": [], "error": null, "inTransaction": false}
+      ]
+    },
+    {
+      "id": "E-STRICT-LOSS", "feature": "provider", "fixture": "strict",
+      "steps": [
+        {"sql": "INSERT INTO t(id,n) VALUES(1,?)", "binds": [1.25], "columns": [], "rows": [], "error": 3091, "inTransaction": false},
+        {"sql": "SELECT n FROM t", "binds": [], "columns": ["n"], "rows": [], "error": null, "inTransaction": false}
+      ]
+    },
+    {
+      "id": "E-STRICT-ANY", "feature": "provider", "fixture": "strict",
+      "steps": [
+        {"sql": "INSERT INTO t VALUES(1,?,?)", "binds": ["007", "007"], "columns": [], "rows": [], "error": null, "inTransaction": false},
+        {"sql": "SELECT n,v FROM t", "binds": [], "columns": ["n", "v"], "rows": [[7, "007"]], "error": null, "inTransaction": false}
+      ]
+    },
+    {
+      "id": "E-REPEAT-SLOTS", "feature": "bind", "fixture": "empty",
+      "steps": [
+        {"sql": "SELECT ?2 AS b,?1 AS a,?2 AS b,'?' AS literal,?3 AS bytes,?4 AS txt,?5 AS nil,?6 AS blank /* ? */", "binds": [9223372036854775807, 1.25, {"blob": "00ff"}, "吴'?", null, {"blob": ""}], "columns": ["b", "a", "b", "literal", "bytes", "txt", "nil", "blank"], "rows": [[1.25, 9223372036854775807, 1.25, "?", {"blob": "00ff"}, "吴'?", null, {"blob": ""}]], "error": null, "inTransaction": false}
+      ]
+    },
+    {
+      "id": "E-DUPLICATE-ALIASES", "feature": "project", "fixture": "empty",
+      "steps": [
+        {"sql": "SELECT 1 AS id,1.0 AS id,NULL AS id,X'00FF' AS id", "binds": [], "columns": ["id", "id", "id", "id"], "rows": [[1, 1.0, null, {"blob": "00ff"}]], "error": null, "inTransaction": false}
+      ]
+    },
+    {
+      "id": "E-EMPTY-ALIASES", "feature": "fetch", "fixture": "ids",
+      "steps": [
+        {"sql": "SELECT id AS x,id AS x FROM t WHERE id<0", "binds": [], "columns": ["x", "x"], "rows": [], "error": null, "inTransaction": false}
+      ]
+    },
+    {
+      "id": "E-GROUPING-NULL", "feature": "grouping", "fixture": "ranked",
+      "steps": [
+        {"sql": "SELECT k,0 AS rolled,count(*) AS n FROM t GROUP BY k UNION ALL SELECT NULL,1,count(*) FROM t ORDER BY rolled,k", "binds": [], "columns": ["k", "rolled", "n"], "rows": [[null, 0, 2], [10, 0, 2], [20, 0, 1], [null, 1, 5]], "error": null, "inTransaction": false}
+      ]
+    },
+    {
+      "id": "E-SEEK-NULL-LAST", "feature": "seek", "fixture": "ranked",
+      "steps": [
+        {"sql": "SELECT id,k FROM t WHERE k IS NULL OR k>? OR (k=? AND id>?) ORDER BY k NULLS LAST,id LIMIT ?", "binds": [10, 10, 2, 3], "columns": ["id", "k"], "rows": [[3, 10], [4, 20], [1, null]], "error": null, "inTransaction": false}
+      ]
+    },
+    {
+      "id": "E-SEEK-BEFORE", "feature": "seek", "fixture": "ranked",
+      "steps": [
+        {"sql": "SELECT id,k FROM (SELECT id,k FROM t WHERE k IS NOT NULL OR (k IS NULL AND id<?) ORDER BY k DESC NULLS FIRST,id DESC LIMIT ?) ORDER BY k NULLS LAST,id", "binds": [5, 2], "columns": ["id", "k"], "rows": [[4, 20], [1, null]], "error": null, "inTransaction": false}
+      ]
+    },
+    {
+      "id": "E-EMPTY-FILTER", "feature": "aggregate", "fixture": "ranked",
+      "steps": [
+        {"sql": "SELECT count(*) FILTER (WHERE k>100) AS n,sum(k) FILTER (WHERE k>100) AS total,count(k) AS known FROM t", "binds": [], "columns": ["n", "total", "known"], "rows": [[0, null, 3]], "error": null, "inTransaction": false}
+      ]
+    },
+    {
+      "id": "E-TIES-BOUNDARY", "feature": "ties", "fixture": "ranked",
+      "steps": [
+        {"sql": "SELECT id,k FROM (SELECT id,k,rank() OVER(ORDER BY k NULLS LAST) AS r FROM t) WHERE r<=? ORDER BY k,id", "binds": [1], "columns": ["id", "k"], "rows": [[2, 10], [3, 10]], "error": null, "inTransaction": false}
+      ]
+    },
+    {
+      "id": "E-WINDOW-PEERS", "feature": "window", "fixture": "ranked",
+      "steps": [
+        {"sql": "SELECT id,sum(k) OVER(ORDER BY k) AS peers,sum(k) OVER(ORDER BY k,id ROWS UNBOUNDED PRECEDING) AS prefix FROM t ORDER BY id", "binds": [], "columns": ["id", "peers", "prefix"], "rows": [[1, null, null], [2, 20, 10], [3, 20, 20], [4, 40, 40], [5, null, null]], "error": null, "inTransaction": false}
+      ]
+    },
+    {
+      "id": "E-BAG-NULL", "feature": "bag", "fixture": "ranked",
+      "steps": [
+        {"sql": "WITH a AS (SELECT k,row_number() OVER(PARTITION BY k ORDER BY id) AS n FROM t), b(k,n) AS (VALUES(NULL,1),(10,1)) SELECT a.k FROM a LEFT JOIN b ON a.k IS b.k AND a.n=b.n WHERE b.n IS NULL ORDER BY a.k", "binds": [], "columns": ["k"], "rows": [[null], [10], [20]], "error": null, "inTransaction": false}
+      ]
+    },
+    {
+      "id": "E-SKIPPED-RETURNING", "feature": "returning", "fixture": "unique",
+      "steps": [
+        {"sql": "INSERT INTO t VALUES(3,'one') ON CONFLICT(n) DO NOTHING RETURNING id,n", "binds": [], "columns": ["id", "n"], "rows": [], "error": null, "inTransaction": false},
+        {"sql": "SELECT changes() AS n", "binds": [], "columns": ["n"], "rows": [[0]], "error": null, "inTransaction": false},
+        {"sql": "SELECT id,n FROM t ORDER BY id", "binds": [], "columns": ["id", "n"], "rows": [[1, "one"], [2, "two"]], "error": null, "inTransaction": false}
+      ]
+    },
+    {
+      "id": "E-DELETE-CASCADE", "feature": "delete", "fixture": "ids",
+      "steps": [
+        {"sql": "CREATE TABLE c(pid INTEGER REFERENCES t(id) ON DELETE CASCADE)", "binds": [], "columns": [], "rows": [], "error": null, "inTransaction": false},
+        {"sql": "INSERT INTO c VALUES(1),(1)", "binds": [], "columns": [], "rows": [], "error": null, "inTransaction": false},
+        {"sql": "DELETE FROM t WHERE id=1 RETURNING id", "binds": [], "columns": ["id"], "rows": [[1]], "error": null, "inTransaction": false},
+        {"sql": "SELECT changes() AS direct,(SELECT count(*) FROM c) AS remaining", "binds": [], "columns": ["direct", "remaining"], "rows": [[1, 0]], "error": null, "inTransaction": false},
+        {"sql": "SELECT id FROM t ORDER BY id", "binds": [], "columns": ["id"], "rows": [], "error": null, "inTransaction": false}
+      ]
+    }
+  ]
+}

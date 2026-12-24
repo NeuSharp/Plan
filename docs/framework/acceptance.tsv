@@ -1,0 +1,43 @@
+gate	driver	cases	targets	negative_control
+F01	IdentityDeadline	core=C02+C03+C13+C14+C15,security=SEC03	M,A,N	把父截止 105 覆盖成 200，须检出 105 时多一次处理
+F02	GuardedDispatch	aop=A02+A04+A12+A14+A15+A16+A17,core=C08,security=SEC02,validation=VAL05,resilience=RS07+RS14,cache=CA05,diagnostics=DG-02,usage=US-01,boot=BT03	M,A,N	将缓存读取移至授权前或把 3 次重试记为 3 个审计终态，分别检出读取泄漏和重复审计
+F03	RefreshIsolation	configuration=CFG04+CFG08+CFG09+CFG10+CFG11+CFG12,validation=VAL04,security=SEC08,boot=BT03,testing=T10	M,A,N	提前发布 8 或允许旧来源复写 9，旧读者值和最后发布版本分别错位
+F04	FieldProjection	validation=VAL03+VAL07+VAL08+VAL09+VAL10+VAL11,rpc=F04+R-Field,http=H-Bytes,signalr=H01,aop=A02,boot=BT03	M,A,N,B	直接拼接原键导致两个入口的 /a~1b~0c/2 断言失败，另测错误响应上界
+F05	ResumeAuthorization	security=SEC05+SEC08+SEC09+SEC10+SEC11+SEC12,signalr=H07+H15,execution=EX08	M,N,C	让恢复分支跳过一次授权检查，拒绝后新增的任一回调都必须检出
+F06	StaleFill	cache=CA04+CA09+CA10+CA11+CA12+CA13,security=SEC03,configuration=CFG04,aop=A02,boot=BT03	M,A,N,C	让旧世代完成后写回或移除租户键段，分别检出陈旧命中和串读
+F07	FeatureClosure	generators=G07+G08+G09+G10+G11+G12+G13+G14+G15+G16,core=C10+C14,aop=A08+A13+A15+A16,configuration=CFG02,validation=VAL01,security=SEC07,cache=CA01,serialization=J06+J11,http=KXHTTP001,signalr=H01,rpc=F07,messaging=MSG02,integration=IN01,execution=EX01,ai=AI-03,harness=KXHARNESS001,boot=BT03+BT11,repositories=RP01+RP17,reliability=REL17,scheduler=SC01,batch=BA01	R,M,A,N	漏一个 Register 或让两个域抢同名输出，缺失特性和重复 JSON 成员各自阻断
+F08	DiagnosticOwner	analyzers=N08+N09+N10+N11+N12+N13+N14+N15,generators=G08,aop=A07+A16,security=SEC07,serialization=J06,rpc=F07,core=C01+C14,resilience=RS01,reliability=REL01,data=DA06,repositories=RP13+RP17,projection=PJ01+PJ03	R,M	保留用户违规同时加入同名生成树，产生双报或零报均阻断
+F09	GuardedBatch	sqlite=S5+S6+S7+S8+S9,reliability=REL08	M,A,N,C	删除紧邻写入的 changes 守卫，旧版本批次须暴露孤立事件
+F10	InvocationLifetime	cloudflare=CF4+CF9+CF16+CF17+CF-Assets+CF18+CF19+CF20+CF21,sqlite=S3,wasm=W3+W5,usage=US-14+US-15	N,C	将上次句柄交给新 invocation 或捕获事务异常后假称已回滚，检查调用计数与重读
+F11	UploadExit	providers=P4+P5+P7+P9+P10+P-Isolation+P11+P12,cloudflare=CF6+CF9+CF17,streaming=BackpressureTests.cs	M,N,C	提前提交最后一片或忽略循环 token，分别检出可见对象与额外一次列表调用
+F12	CommittedStream	http=H-Bytes+H-Upload+H-Commit+H-Deadline+H-Head+H-Orders+H-Product+H-Isolation,streaming=LifecycleTests.cs+FaultTests.cs+S-Encode,security=SEC05	M,A,N,B	首帧提交后再写 problem，响应开头计数必须从 1 偏离
+F13	DualDispatch	rpc=SnapshotTests.cs+R-Bytes+R-Resource+R-Head+R-Terminal+R-Orders+R-Product+R-Isolation,http=H-Bytes,signalr=H01,validation=VAL03,security=SEC04+SEC08,streaming=ReplayTests.cs	M,A,N,B	让未知 target 进入默认处理器或者给 Void 人为填 null，分别观察多一次调用和报文结构变化
+F14	SocketRebinding	signalr=H09+H10+H11+H12+H13+H14+H15+H16+H17+H18+Hub-Isolation,cloudflare=CF6,streaming=LifecycleTests.cs,security=SEC05	N,B,C	第二事件借用旧写端或接续过期主体，旧输出计数和授权日志必须检出
+F15	OneRead	streaming=BackpressureTests.cs+LifecycleTests.cs+S-Cancel+S-Pressure+S-Orders+S-Product+S-Isolation,core=C03+C09,ai=AI-02	M,A,N	挂起第二次 Move 时提前拉第三次或重复释放 lease，次数必须检出
+F16	IndividualSettlement	messaging=MSG05+MSG12+MSG13+MSG14+MSG15+MSG16+MSG17+MSG18+MSG19+MSG20+MSG21,cloudflare=CF2,reliability=REL07+REL15+REL17	M,N,C	把第 3 个投递项中重复的 A 按新业务处理，Inbox 外部计数应检出第 2 次效果
+F17	RecoverDelivery	reliability=REL03+REL05+REL09+REL12+REL13+REL16+REL17+REL18+REL19+REL20+REL21+REL22+REL23+REL24+REL25,sqlite=S5,messaging=MSG06,data=DA08	M,A,N,C	首次已发送未确认后再返回未发送，禁止把先前不确定性清掉
+F18	SingleRetryOwner	resilience=RS07+RS10+RS13+RS14+RS15+RS16+RS17,core=C03,execution=EX08,reliability=REL06	M,A,N	强制调度器与管道均重试，未登记幂等能力的调用次数超过 1 即检出
+F19	CheckpointFence	execution=EX03+EX06+EX15+EX18+EX19+EX20+EX21+EX22+EX23+EX24+EX25+EX26+EX27+EX28+EX29+EX30+EX31+EX32,reliability=REL05+REL14,messaging=MSG10,cloudflare=CF4	M,N,C	延迟 fence 4 到 fence 5 提交后，允许旧回写将位置 100 改回 90 时必须失败
+F20	GroupTombstone	integration=IN06+IN07+IN13+IN14+IN15+IN16+IN17+IN18+IN19+IN20+IN21+IN22+IN23+IN24+IN25,messaging=MSG06,reliability=REL03,execution=EX04+EX18,resilience=RS02	M,A,N,C	删除墓碑后再送迟到片，重建的组或第二个输出都应检出
+F21	ExportCancellation	diagnostics=DG-04+DG-07+DG-06+DG-08+DG-09+DG-10+DG-11+DG-12+DG-13+DG-14,core=C03,usage=US-01,boot=BT03	M,A,N	令导出器异常替换原取消或把哨兵写入属性，逐字段与异常类型检查均须报警
+F22	PriceBoundary	usage=US-04+US-05+US-08+US-09+US-10+US-11+US-12+US-13+US-14+US-15+US-16+US-17+US-18+US-19+US-20+US-21+US-22,ai=AI-06,diagnostics=DG-02	M,A,N	去重后把 e1 归段时间由 999 改为 1000，分段 (13,5)→(0,18)、成本 30→33、Delta 5→2，总量仍为 18
+F23	BrokenArguments	ai=AI-01+AI-02+AI-09+AI-14+AI-15+AI-16+AI-17+AI-18,streaming=FaultTests.cs,usage=US-06,cloudflare=CF3	M,N,C	完整参数显式执行一次，截断零次。半个 UTF-8 被执行、把未知用量补零、无证据 429 自动重试均失败
+F24	ResumeConfirmed	harness=HA-04+HA-06+HA-07+HA-09+HA-10+HA-11+HA-12+HA-13+HA-14+HA-15+HA-16+HA-17+HA-18,ai=AI-03,execution=EX08+EX19+EX20,reliability=REL06,security=SEC05+SEC08,streaming=ReplayTests.cs	M,A,N,C	以入队成功替代业务成功或在恢复中换新操作键，事件号和实际工具次数必须检出
+F25	CrashBarrier	testing=T03+T05+T07+T08+T04+T09+T10+T11+T12,core=C08,wasm=W1+W5	M,A,N	改用同一进程同一连接模拟重启，进程标识与命名空间对照必须拒绝证据。同宿主仅按 k 缓存或缺 T04 同样失败
+F26	LockedWorker	wasm=W2+W3+W5+W6+W7+W8+W9+W10,sqlite=S6+S3,cloudflare=CF9+CF4,streaming=LifecycleTests.cs	N,C	复用旧 JS 或丢导入，若任一试写发生就判该配置失败
+F27	DocumentDispatch	ci=F27+DX01+DX02+DX03,generators=G01,sqlite=S1,core=C01	D	只在临时文档副本删除阶段或改错 Design 对象，用三份参与文档作输入，不运行产品
+F28	SharedBytes	serialization=J01+J02+J08+J10+J12+J07+J-Orders+J-Product+J-Isolation,generators=G09,rpc=R-Bytes,messaging=MSG01,cache=CA08,http=H-Bytes,signalr=H01+H17,streaming=S-Orders,boot=BT08,testing=T10	M,A,N,B	同值 long 经 double 中转、放行转义重名或误把 59 字节当整帧，各自必须失败
+F29	BootstrapShop	boot=BT03+BT06+BT08+BT09+BT10+BT11+BT12,core=C13,generators=G14+G15,analyzers=N13+N14,aop=A15,testing=T09+T10+T11	R,M,A,N	将显式覆盖改为注册顺序胜出，交换顺序观察时钟改变，生产出现测试符号同样失败
+F30	TenantCommit	data=DA01+DA02+DA03+DA04+DA05+DA06+DA07+DA08+DA09+DA10+DA11+DA12+DA13+DA14,core=C13,sqlite=S7+S8+S9,cloudflare=CF16,reliability=REL14+REL21,cache=CA11	M,A,N,C	去掉旧版本更新后的直接计数断言，第二个事件成为孤立记录，禁止报告成功
+F31	OrderRepository	repositories=RP04+RP07+RP10+RP12+RP13+RP14+RP17,data=DA06+DA08+DA14,sqlite=S7+S9,generators=G14,boot=BT03,reliability=REL21	M,A,N,C	删去租户过滤或稳定次序的主键尾项，分别检测串读和同时间戳遗漏
+F32	RouteIsolation	routing=RT01+RT02+RT03+RT04+RT05+RT06+RT07+RT08,core=C13,data=DA01+DA07	M,A,N	允许空租户回落默认资源，须观察到一次错误绑定
+F33	BucketCutover	sharding=SH01+SH02+SH03+SH04+SH05+SH06+SH07+SH08+SH09+SH10,routing=RT01+RT06,data=DA09+DA14	M,A,N,C	撤掉旧代检查，过期写入计数必须偏离零
+F34	ProjectionReplay	projection=PJ01+PJ02+PJ03+PJ04+PJ05+PJ06+PJ07+PJ08+PJ09+PJ10+PJ11+PJ12,data=DA06+DA14,sqlite=S9,reliability=REL21,messaging=MSG19,cache=CA11	M,A,N,C	只比较相等版本，迟到低版本覆盖和删除后复活必须被检出
+F35	MigrationLedger	migrations=MG01+MG02+MG03+MG04+MG05+MG06,sqlite=S8	M,A	跳过摘要核对，篡改后仍准入即失败
+F36	ScheduleSlot	scheduler=SC01+SC02+SC03+SC04+SC05+SC06,execution=EX22+EX23,reliability=REL05	M,A,N,C	跳过已接收槽判定，重送产生第二次有效提交
+F37	BatchRestart	batch=BA01+BA02+BA03+BA04+BA05+BA06,execution=EX24+EX25+EX26+EX27,reliability=REL14	M,A,N,C	先推进游标再写第二页，重启后必须检出漏项
+F38	RemoteToolGuard	mcp=MC01+MC02+MC03+MC04+MC05,ai=AI-03+AI-05+AI-08,harness=HA-18	M,A	读到第一页即执行，第二页重复项出现之前的调用必须被计数
+F39	ReadOnlyInventory	management=CM01+CM02+CM03+CF5+CF10+CF11+CF12+CF13+CF14+CF15,cloudflare=CF9	M,A	在 Worker 添加管理引用，资产差集必须包含管理项目
+F40	ParallelRecovery	parallel=PL01+PL02+PL03+PL04+PL05+PL06+PL07+PL08+PL09+PL10+PL11+PL12+PL13+PL14+PL15,execution=EX32,reliability=REL24,messaging=MSG21,cloudflare=CF18+CF19+CF20,providers=P9+P10,core=C02	M,A,N,C	删除分片版本条件或先发布再登记，重投时须检出重复计入或旧代覆盖
+F41	TenantCapacity	governance=GV01+GV02+GV03+GV04+GV05+GV06+GV07+GV08+GV09+GV10+GV11+GV12+GV13,resilience=RS17,cloudflare=CF18+CF19,core=C02	M,A,N,C	释放未证实停止的槽，须检出第三个并发运行
+F42	CreditConservation	credits=CR01+CR02+CR03+CR04+CR05+CR06+CR07+CR08+CR09+CR10+CR11+CR12+CR13+CR14+CR15+CR16,core=C02,cloudflare=CF18	M,A,N,C	将检查和预留拆开，须检出 160 超过 100。重启再扣一笔须检出 20 Credits 缺口或重复流水
