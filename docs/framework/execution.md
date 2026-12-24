@@ -17,7 +17,7 @@
 
 - EX30 在 `JobLease.cs`、`JobHeartbeatReader.cs` 写独立观测页。`HeartbeatTests.cs` 用已确认抢占的真实 JobLease，修订 3、Fence=1、截止 30000，5000 首报得 `010d00000000000000030000000000000001010000000000001388`，Job、槽、04、03、截止不变。换读者取得独立报告。测试序号 0、2 起步、重复、重入、5、异租户、超期、仅替换槽、暂停或取消胜出、伪造未来心跳和读中变更。未知提交查回无证据则步骤即使吞错也零回写，租约到期从旧 Prior 恢复，不读取旧报告当进度。用禁用版本和窗口校验的测试分支实际覆盖新持有人的报告，断言必须抓到该覆盖。
 - EX31 在 `JobHistory.cs` 与 `HistoryTests.cs` 固定 A、B、C 提交，按 2 条翻页，第一页后追加事件，上界不动，新轮才交后缀。删 2、重复 3、调换中间两号、换 Job、破坏 Data、撤权均无部分交付。A、B 已 Advance，C 返回 Compensate，undoB 等待支付回执时杀进程。Accepted/null、正确 Signal 重投、反向提交后杀进程、undoA 失败各设断点，依次断言不推进、一次恢复、跳过已补偿 B、NeedsReview。重读所有页后步骤调用、发送和写入均增量 0。负控以最后事件重建执行触发重复发送，测试必须检测到。
-- EX32 在 `JobStartHandler.cs`、`JobRequestCodec.cs` 按公开 MessageTable 做最小消费者。`JobStartTests.cs` 输入同帧、不同 receipt、异 Due、错号、错前缀、截断和缺定义，分别核对初始 09、同一 09、conflict、malformed、malformed、malformed、Retry(5)。handler 只提交启动，Tick 和 Relay 次数均为 0。用四个已占用的槽验证第 5 个不抢占，撤掉普通作业的全部可选叶包仍通过。
+- EX32 在 `JobStartHandler.cs`、`JobRequestCodec.cs` 按公开 MessageTable 做最小消费者。`JobStartTests.cs` 输入同帧、不同 receipt、异 Due、错号、错前缀、截断和缺定义，分别核对初始 09、同一 09、conflict、malformed、malformed、malformed、Retry(5)。在同租户工作分区按 JobWire 原帧核验 execution.start 和 09 初始视图，异 Due 冲突，未知或查空不作停机证据。handler 只提交启动，Tick 和 Relay 次数均为 0。用四个已占用的槽验证第 5 个不抢占，撤掉普通作业的全部可选叶包仍通过。
 
 1. `JobRepository.cs`、`Lease.cs` 实现 CAS 与事件原子写。EX03 在抢占后、步骤完成前、写入检查点时、提交成功但确认前四处崩溃。强读断言只有最后一处能看到新进度，未知结果先查操作记录。F19 固定 fence=4 的执行者超时，5 号持有人提交偏移 100，4 号随后写 90 必须冲突，重启跳过前 100，事件号连续且不重复。
 2. `Tick.cs` 只接 IJobSource。M2 用受控端口验证到期与槽控制，不依赖 Scheduler。后述调度行为由 F36 以真实 UtcSchedule 复验。EX04 输入 `0 0 29 2 *` 从 2025-03-01 起首槽 2028-02-29 00:00 UTC；`0 0 31 2 *`、秒字段和带时区声明均拒绝。每 10 秒槽 10/20/30，时钟=35，Skip 下个 40、Coalesce 创建 30、CatchUp 首先创建 10，活跃任务阻止 20。两个扫描者同时推进只能创建 1 次。

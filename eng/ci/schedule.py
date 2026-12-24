@@ -198,6 +198,11 @@ def scenario_packets(gates, spec):
         for entry in additional:
             gate, target = entry.split("@")
             require(target in supported[gate], key + " missing " + entry)
+        # Application runs exercise the real composition, independently of each gate.
+        if key in {"E23", "E24", "E25", "E26"}:
+            additional.extend((key + "@N", key + "@C"))
+        if key == "E26":
+            additional.extend(("E26.cost@M", "E26.margin@M"))
         result[key] = {**row,
                        "runs": {t: list(dict.fromkeys([s + "@" + t for s in runtime] + additional))
                                 for t in ("M", "A", "N", "D") if t in targets}}
@@ -239,6 +244,10 @@ def check_evidence(packet, target, manifest, design_pin):
     missing = missing_proofs(packet, target, distinct(names, "evidence IDs"))
     require(not missing, f"Missing evidence {missing}")
     indexed = {r["id"]: r["evidence"] for r in proofs}
+    for name, digest in indexed.items():
+        if name.startswith("E"):
+            require(sum(other == digest for other in indexed.values()) == 1,
+                    "Reused application evidence " + name)
     for row in proofs:
         if row["id"].endswith("@C"):
             local = indexed.get(row["id"][:-1] + "N")

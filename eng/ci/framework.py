@@ -257,7 +257,7 @@ REQUIRED_TARGETS = {"F" + k: set(cols.split(",")) for cols, ids in TARGET_GROUPS
 # Removing a still-valid case ID is different from misspelling it.
 REQUIRED_CASES = {}
 CONSUMER_CASES = {
-    "F40": "parallel=PL01+PL02+PL03+PL04+PL05+PL06+PL07+PL08+PL09+PL10+PL11+PL12+PL13+PL14+PL15+PL16,execution=EX32,reliability=REL24,messaging=MSG21,cloudflare=CF18+CF19+CF20,providers=P9+P10,core=C02",
+    "F40": "parallel=PL01+PL02+PL03+PL04+PL05+PL06+PL07+PL08+PL09+PL10+PL11+PL12+PL13+PL14+PL15,execution=EX32,reliability=REL24,messaging=MSG21,cloudflare=CF18+CF19+CF20,providers=P9+P10,core=C02",
     "F41": "governance=GV01+GV02+GV03+GV04+GV05+GV06+GV07+GV08+GV09+GV10+GV11+GV12+GV13,resilience=RS17,cloudflare=CF18+CF19,core=C02",
     "F42": "credits=CR01+CR02+CR03+CR04+CR05+CR06+CR07+CR08+CR09+CR10+CR11+CR12+CR13+CR14+CR15+CR16,core=C02,cloudflare=CF18",
     "F01": "core=C02+C03+C13+C14+C15,security=SEC03",

@@ -70,41 +70,89 @@ CR16 `tests/framework/F42/CreditConservationTests.cs` 以真实 Core 身份和 C
 
 ### E25 两个入口提交同一运行
 
-在 E25 场景宿主增加 `RunAdmissionTests.cs`，直接引用 Core、Credits、Governance、Parallel、Parallel.Execution、Reliability 及使用的 Usage，云端和收件桥仅在对应组合宿主显式安装。独立 F42 无需安装这些叶包。用 CR01 的 A/w 另开干净夹具。按 Design 的 H，`H("op","A","crm-1")` 为 `bd4fa5873f88d67bb7eff42c1669255ac6f2162d36b1acfe5b0dc8426be87d20`，首个控制 Demand.Key 为 `5ea848770edd20bb1f5dc509b2d0a684c7450294dc4f95e5715d07c135e5cdb0`。业务运行号不直接当物理尝试号。
+在 E25 场景宿主增加 `RunAdmissionTests.cs`，直接引用 Core、Credits、Governance、Parallel、Parallel.Execution、Reliability 及使用的 Usage，云端和收件桥仅在对应组合宿主显式安装。独立 F42 无需安装这些叶包。用 CR01 的 A/w 另开干净夹具，账期 [1000,601000)，许可截止 601000，控制票按每次新尝试独立设定，始终不超过 60000 毫秒。按 Design 的 H，`H("op","A","crm-1")` 为 `bd4fa5873f88d67bb7eff42c1669255ac6f2162d36b1acfe5b0dc8426be87d20`，首个控制 Demand.Key 为 `5ea848770edd20bb1f5dc509b2d0a684c7450294dc4f95e5715d07c135e5cdb0`。业务运行号不直接当物理尝试号。
 
-1. 手工和计划入口在同一租户控制分区同时用 IAtomicStore.CommitAsync 注册。Scope=`billing.bind`、Key=Operation、Request 含完整授权分区和冻结原文。一次提交写两条互指记录及初始阶段。相同请求只能一份 Committed，Duplicate 只看原状态。换钱包、快照、主体或报价，任一方向冲突均拒绝。后续每次转移按 `billing.run` 旧版本更新，记录控制 Demand、票据、待调用动作、原回执、运行版本和核销证明。未知用原 Operation 与 LookupAsync 核实，不跨服务持锁。
-2. 在唯一已登记的流程中先预扣，再申请**运行控制**票。Waiting 持久延期，不能持票阻塞。获 Granted 后先存票，再调 ICapacity.StartAsync。仅首次 Running 且无 Error 才继续。以下为首次付费启动的成功分支，演示使用已持久登记的控制票和阶段版本，不在该方法内开始分片。调用前核对票据和阶段归属。intent 的稳定 Request 含冻结业务原文与控制尝试号，不把期限或 Fence 算入业务请求。dispatch 是含本次控制 Key、Fence 与不可变请求引用的持久启动意图。失败路径由外层流程保存和核对，不能凭异常重新执行此段。
+1. 手工和计划入口在同一租户控制分区同时用 IAtomicStore.CommitAsync 注册。Scope=`billing.bind`、Key=Operation、Request 含完整授权分区和冻结原文。一次提交写两条互指记录及初始阶段，billing.run 的 due 为可信当前毫秒。相同请求只能一份 Committed，Duplicate 只看原状态。换钱包、快照、主体或报价，任一方向冲突均拒绝。后续每次转移按 `billing.run` 旧版本更新，记录控制 Demand、票据、待调用动作、原回执、运行版本和核销证明。未知用原 Operation 与 LookupAsync 核实，不跨服务持锁。
+2. 在唯一已登记的流程中先预扣，再申请**运行控制**票。Waiting 持久延期，不能持票阻塞。获 Granted 后先将票据、GateStarting 阶段与下一次核对时间同事务保存。下列方法用于正常正额首发，或已证明旧代未发、以新票取得首次发送权的路径。调用前从控制行核对代、票、原授权、预扣和阶段版本。若 attempt>1，previousKey 必须来自紧邻前代，强读并核实相应 unsent 全链证明。claim 与 intent 是不同的 Reliability Operation，分别登记 CreditStarting 和 Dispatch，按 Design 计算键。两份阶段字节包含各自动作、控制 Key、Fence 和冻结原文引用。调用失败由外层流程恢复，不能凭异常重跑。
 
 ```csharp
-static async Task<ParallelView> AdmitPaidAsync(ICapacity pool, Permit ticket,
-    CreditLedger ledger, CreditWallet wallet, string operation, IAtomicStore store,
-    Operation intent, long expected, byte[] dispatch, IParallelRuns runs,
-    ParallelRequest request, KxContext scheduler, KxContext owner, IClock clock)
+static long NextCheck(IClock clock)
 {
+    long due = checked(clock.UtcNowUnixMs + 1000);
+    return due is >= 1000 and <= 253402300799999
+        ? due : throw new InvalidOperationException();
+}
+
+static async Task<ParallelView> AdmitPaidAsync(ICapacity pool, Permit ticket,
+    CreditLedger ledger, CreditWallet wallet, ReserveCredit reservation,
+    IAtomicStore store, long attempt, string? previousKey, long expected,
+    Operation claim, byte[] claiming, Operation intent, byte[] dispatch,
+    IParallelRuns runs, ParallelRequest request, KxContext scheduler,
+    KxContext owner, IClock clock)
+{
+    if (attempt < 1 || (attempt == 1) != (previousKey is null))
+        throw new InvalidOperationException();
     var gate = await pool.StartAsync(ticket, scheduler);
     if (gate is not { State: GateState.Running, Error: null } || gate.Permit != ticket)
         throw new InvalidOperationException();
     var control = scheduler.Child(default, ticket.UntilUnixMs);
     var payer = owner.Child(default, ticket.UntilUnixMs);
+    var held = await ledger.ApplyAsync(wallet,
+        new ReadCredit(reservation.Period, reservation.Operation), payer);
+    if (held is not { Status: CreditStatus.Found, Hold.State: CreditState.Held }
+        || held.Hold.Reservation != reservation) throw new InvalidOperationException();
+    var row = new RecordKey("billing.run", request.RunId);
+    var checkClaim = NextCheck(clock);
+    var claimed = await store.CommitAsync(claim, writer => {
+        writer.RequireWindow(null, ticket.UntilUnixMs);
+        if (previousKey is not null)
+            writer.RequireVersion(new RecordKey("billing.unsent", previousKey), 1);
+        writer.Put(row, expected, claiming, checkClaim);
+    }, [1], control);
+    if (claimed.Outcome != Outcome.Committed) throw new InvalidOperationException();
     control.ThrowIfStopped(clock);
-    var started = await ledger.ApplyAsync(wallet, new StartCredit(operation), payer);
+    var started = await ledger.ApplyAsync(wallet, new StartCredit(reservation.Operation), payer);
     if (started is not { Status: CreditStatus.Applied, Replay: false,
         Hold.State: CreditState.Started }) throw new InvalidOperationException();
+    var checkDispatch = NextCheck(clock);
     var won = await store.CommitAsync(intent, writer => {
         writer.RequireWindow(null, ticket.UntilUnixMs);
-        writer.Put(new RecordKey("billing.run", request.RunId), expected, dispatch, null);
+        writer.Put(row, checked(expected + 1), dispatch, checkDispatch);
     }, [1], control);
     if (won.Outcome != Outcome.Committed) throw new InvalidOperationException();
     control.ThrowIfStopped(clock);
     return await runs.StartAsync(request, control);
 }
+
+static async Task<DueCursor?> SweepPageAsync(IAtomicStore store, long through,
+    DueCursor? after, Func<Cell, KxContext, Task> reconcile, KxContext recovery)
+{
+    var page = after is null
+        ? await store.DueAsync("billing.run", through, 32, recovery)
+        : await store.DueAfterAsync("billing.run", through, after, 32, recovery);
+    foreach (var item in page) {
+        var live = await store.ReadAsync(item.Key, recovery);
+        if (live is null) throw new InvalidOperationException();
+        if (live.Version == item.Version && live.DueUnixMs is long due && due <= through)
+            await reconcile(live, recovery);
+    }
+    if (page.Count < 32) return null;
+    var last = page[^1];
+    return new DueCursor(last.DueUnixMs!.Value, last.Key.Id);
+}
 ```
+
+reconcile 是宿主对单条已授权记录的核对入口，必须按 live.Version 条件写入阶段和下次 due，已核清的终态才写 null。扫描不发放执行权。示例每次预算足够处理一整页。调用方在独立周期事件和冷启动中按租户保存 through 和返回游标，重复页按原动作键查重。页内超预算沿用 Design 的部分页规则。真实入口还要核对控制上下文仍有效，并在所有已知及未知结局分别登记停机和核销进度。
 
 3. 控制调用在目标已确认停止、旧票已封闭时用独立有界同身份上下文 FinishAsync，不占票等待数据作业。控制票核销获证后才放行分片。未启动的 Waiting 或 Granted 按原 Demand 用 CancelAsync。未知保留，按原票复查。物理分片每次抢占独立走 IParallelPolicy，治理键取 AttemptId。一个分片失租重试后，商业 Start 仍一次，治理票和成本按实际尝试分别登记。移除运行控制改为只在首片调用 StartCredit，零 Job 反例必须发现缺控制登记，已冻结订单仍为 Held。
 4. 以 PL01 的 101 行、单源、每片 50 行固定三份原叶，独立演示费率每份 20 Credits，与 L1..L4 无关。整批的合同天花板 80 Credits，Published 时 Total=Completed=3、Reused=0，实扣 60，余额 40。只改第 51 行，冻结前序与两片复用证明，Maximum=20、Reused=2，实扣 20，余额 20。金额入账时乘 1_000_000。按相同输入新 RunId 全复用，另用 0 行快照，两者均运行控制一次、零数据 Job、Free、零账本请求，余额不变。独立轮次先按已接受的正上限预扣并启动，封口才确认 Reused=Total，断言恰一笔 Started→Settled、Actual=0、Held=0，不得因零 Job 留下冻结。普通 SaaS 即使有 CPU 观测仍无自动扣款。
-5. 分别丢失 ICapacity.StartAsync、StartCredit、启动意图提交、IParallelRuns.StartAsync 以及 Published 后 SettleCredit 的回执。冷启后先核对相应原操作、治理状态、Hold 和运行视图。旧尝试尚可能生效保持未决。已证实 Started 而尚未提交派发意图，只允许隔离旧执行者后获新控制票，用原阶段版本条件接管。启动已受理时 GetAsync 读原运行，核对发布版本和结果根后原键结算。结算已提交时重放只返回 Replay，始终一个运行、一笔实扣，不能回到预扣或重跑分片。把 Replay 视为新启动权，或在首个分片就结算，均须被双入口或末片失败反例检出。
+5. 丢掉首次 ICapacity.StartAsync 成功回复，CheckAsync 读 Running/replay，钱包仍 Held。让旧入口迟到的 CreditStarting 与恢复者的 Closing 同时以同一个 GateStarting 版本提交。Closing 先胜时，迟到入口零发送。独立验证旧票已封闭、所有接收已停、Finish 已核销，且无商业启动发送、在途或运行意图。在一笔提交登记旧票 unsent 和 RetiredHeld（保留 due）。两恢复者竞争新序号，只发一个新 Demand。新票首次 Running/null 后按 AdmitPaidAsync 取得首次商业启动权，最终共两张治理票、一次预扣、一次 StartCredit、一次运行、一次实扣。若旧入口先胜但回复不明，仅见 Held 不得换票重发。分别删掉 unsent、保留旧调用、伪造前代 Key、用 Running/replay 冒充首次许可，要求零次新的商业启动；移除控制行版本条件应检出旧代与新代同时获得发送权。
+6. 分别丢失 StartCredit、启动意图提交、IParallelRuns.StartAsync 以及 Published 后 SettleCredit 的回执。冷启后先核对相应原操作、治理状态、Hold 和运行视图。旧尝试尚可能生效保持未决。已证实 Started 而尚未提交派发意图，只允许隔离旧执行者后获新控制票，用原阶段版本条件接管。启动已受理时 GetAsync 读原运行，核对发布版本和结果根后原键结算。结算已提交时重放只返回 Replay，始终一个运行、一笔实扣，不能回到预扣或重跑分片。把 Replay 视为新启动权，或在首个分片就结算，均须被双入口或末片失败反例检出。
+7. `ColdSweepTests.cs` 将时钟定在 1500，Dispatch 已提交且 due=2500，调用 IParallelRuns.StartAsync 前立即终止进程。此时没有运行、Job、待送消息或业务重投。只靠独立宿主扫，2499 时零命中，2500 时必须发现。先隔离旧发送者并核销，按 Parallel 的原启动凭据及在途记录证明未受理，不能把 GetAsync 查空当证明。确认后新控制尝试按原操作恢复同一派发意图，最终结算一次。另测 65 个相同 due 的运行，按 32、32、1 页读取，首条长期不明，第二页处理后保存游标前中断。冷启动重复页只推进尚未完成项，最后一条仍可处理。再插入较早到期项，下一轮从头发现。将 Dispatch 改成 due=null，或仅靠新 Job 触发扫描，均须复现已预扣却永久漏扫。
 
-**签名复验。** 2026-12-24 使用 SDK 11.0.101 Roslyn、net11.0 引用集和 C# 14、15，从 Design 取公开声明并以抛异常方法体补齐，Core 为最小身份、时钟声明，CF18 为真实接口文本。分别编译主包、桥包和上方消费片段，再单独编译构造桥的宿主，均通过。移除 Runtime 编译引用，两次宿主均报 CS0012。再取 Governance 的 ICapacity、Parallel 的请求、Parallel.Execution 的运行视图及 IParallelRuns、Reliability 的 IAtomicStore 等公开签名，分程序集编译上方 AdmitPaidAsync。两版均成功，删除治理 StartAsync 的上下文均报 CS7036。Python 独立复算两个 H 向量。SQLite 内存夹具为五场运行各插入两次相同绑定、再换钱包，按初始阶段条件更新派发权，按 RunId 和 Operation 分别查重发布与结算。整批、增量、全复用、空快照、迟确认全命中的实扣分别为 60、20、0、0、0 Credits，共三笔结算。用首片作启动条件的末例保留在 Held。仅证明签名与简化状态预期，未验证 net10.0 资产、真实实现或运行时。
+**本地断点实验。** 2026-12-24，Python 3 与 SQLite 3.55.0 文件库，子进程在写入带旧版本、阶段和 due 的记录提交后直接退出。重开后用相同旧版本分别先写 Closing、先写 CreditStarting，再写相反动作，两轮影响行数均为 1、0。移除后一个版本条件得 1、1。单独保存旧票未发证据，条件更新竞争新代和首次发送权均为 1、0，缺证明为 0。写入 Dispatch 后关闭并重开，仅用 `due<=?` 查询，2499 与 2500 命中数为 0、1，删 due 后 2500 为 0。另用 65 行按 `(due,id)>(?,?)` 分页，得到 32、32、1。第二页重开重读，重复版本更新全为零。较早插入和长期未决两行均在下一轮被发现。只验证存储条件和发现顺序，未模拟真实治理停机或远端提交。
+
+**签名复验。** 2026-12-24 使用 SDK 11.0.101 Roslyn、net11.0 引用集和 C# 14、15，从 Design 取公开声明并以抛异常方法体补齐，Core 为最小身份、时钟声明，CF18 为真实接口文本。分别编译主包、桥包和上方消费片段，再单独编译构造桥的宿主，均通过。移除 Runtime 编译引用，两次宿主均报 CS0012。再取 Governance 的 ICapacity、Parallel 的请求、Parallel.Execution 的运行视图及 IParallelRuns、Reliability 的 IAtomicStore 等公开签名，分程序集编译上方 AdmitPaidAsync、NextCheck、SweepPageAsync，包括 RequireVersion 和 DueAfterAsync。两版均成功，删除治理 StartAsync 的上下文均报 CS7036。Python 独立复算两个 H 向量。SQLite 内存夹具为五场运行各插入两次相同绑定、再换钱包，按初始阶段条件更新派发权，按 RunId 和 Operation 分别查重发布与结算。整批、增量、全复用、空快照、迟确认全命中的实扣分别为 60、20、0、0、0 Credits，共三笔结算。用首片作启动条件的末例保留在 Held。仅证明签名与简化状态预期，未验证 net10.0 资产、真实实现或运行时。
 
 ### 上游复验与权利边界
 

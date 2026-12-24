@@ -54,6 +54,25 @@ class Product(unittest.TestCase):
         self.assertEqual(self.check()[:2], (42, 26))
         self.assertEqual(self.records["PRD25"]["case"], "T11")
 
+    def test_missing_cloud_composition_despite_passing_gates(self):
+        proofs = self.records["E26"]["proofs"]
+        self.assertTrue({"E26@N", "E26@C", "E26.cost@M", "E26.margin@M"} <= {p["id"] for p in proofs})
+        proofs.remove(next(p for p in proofs if p["id"] == "E26@C"))
+        with self.assertRaisesRegex(ValueError, "Missing evidence"):
+            self.check()
+
+    def test_gate_cannot_stand_in_for_an_application(self):
+        proofs = {p["id"]: p for p in self.records["E23"]["proofs"]}
+        proofs["E23@C"]["evidence"] = proofs["F40@C"]["evidence"]
+        with self.assertRaisesRegex(ValueError, "Reused application evidence"):
+            self.check()
+
+    def test_cost_cannot_replace_margin_review(self):
+        proofs = {p["id"]: p for p in self.records["E26"]["proofs"]}
+        proofs["E26.margin@M"]["evidence"] = proofs["E26.cost@M"]["evidence"]
+        with self.assertRaisesRegex(ValueError, "Reused application evidence"):
+            self.check()
+
     def test_missing_supporting_scenario(self):
         del self.records["E03"]
         with self.assertRaisesRegex(ValueError, "Missing or extra"):

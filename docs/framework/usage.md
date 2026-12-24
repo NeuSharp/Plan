@@ -16,7 +16,7 @@
 
 1. M1 分别建立两个同名项目、独立测试程序集和消费者。`Kx.Usage` 保留 US-01、US-02 的原始时间和窗口、US-07 的 observation 字节。`Kx.Usage.Pricing` 接管 US-02 的价段、US-03 至 US-05、US-07 的另外三类字节、US-08 至 US-11 的审阅与快照。US-06 和 US-10 中涉及模型的投影留给 AI.Usage，组合测试核对两端，计价生产代码不引用 AI。
 2. M2 用 `UsageWire.cs` 和 `PricingWire.cs` 分别实现，沿用同一批旧版字节。仅引 Usage 时调用 PricingWire 和 UsageClient 均须编译失败。新旧语料通过同一 Reader 读取，按完整 Meter 和时间逐项相等。在计价层暂停首次读取，替换第二段原列表第一个 Tier 并清空原外层表。恢复后仍报旧值 30，避免仅浅拷贝。将第二段单价 3 按同一版本改成 9，拒绝重新发布。
-3. M3 本地先禁用整套计价包，分别写入 e1、e2 和重投 e1，得到 Inserted、Inserted、Duplicate。恢复计价后用同一批观测核对 30、35、5。再使快照打开失败，确认收件及去重仍正常，报价不伪造为零。仅写入、只加 AI.Usage 和完整核对三份 M4 发布清单逐项检查，前两份不得含 Kx.Usage.Pricing 或 Diagnostics。
+3. M3 本地先禁用整套计价包，分别写入 e1、e2 和重投 e1，得到 Inserted、Inserted、Duplicate。恢复计价后用同一批观测核对 30、35、5。再使快照打开失败，确认收件及去重仍正常，报价不伪造为零。M4 三份清单分别为仅 Usage、加 Pricing、加 Usage.Cloudflare。仅写入不得含 Pricing 或 Diagnostics。只加 AI.Usage 的组合归 F22，由 AI 交回实包后检查同一排除条件，Usage.M4 不等 AI。
 
 **2026-12-24 本地签名隔离。** 从 Design 的基础记录、接口代码块按所属程序集拆开，Core 使用上下文桩。以 SDK 11.0.101 的 Roslyn 和 net11.0 引用程序集依次编译，Usage、Usage.Pricing 均通过。只引 Usage 访问 Kx.Usage.Tariff 得 CS0234。此实验仅覆盖这组公开声明，报价与持久化按下文独立验收。
 

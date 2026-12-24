@@ -38,6 +38,6 @@ F36	ScheduleSlot	scheduler=SC01+SC02+SC03+SC04+SC05+SC06,execution=EX22+EX23,rel
 F37	BatchRestart	batch=BA01+BA02+BA03+BA04+BA05+BA06,execution=EX24+EX25+EX26+EX27,reliability=REL14	M,A,N,C	先推进游标再写第二页，重启后必须检出漏项
 F38	RemoteToolGuard	mcp=MC01+MC02+MC03+MC04+MC05,ai=AI-03+AI-05+AI-08,harness=HA-18	M,A	读到第一页即执行，第二页重复项出现之前的调用必须被计数
 F39	ReadOnlyInventory	management=CM01+CM02+CM03+CF5+CF10+CF11+CF12+CF13+CF14+CF15,cloudflare=CF9	M,A	在 Worker 添加管理引用，资产差集必须包含管理项目
-F40	ParallelRecovery	parallel=PL01+PL02+PL03+PL04+PL05+PL06+PL07+PL08+PL09+PL10+PL11+PL12+PL13+PL14+PL15+PL16,execution=EX32,reliability=REL24,messaging=MSG21,cloudflare=CF18+CF19+CF20,providers=P9+P10,core=C02	M,A,N,C	删除分片版本条件或先发布再登记，重投时须检出重复计入或旧代覆盖
+F40	ParallelRecovery	parallel=PL01+PL02+PL03+PL04+PL05+PL06+PL07+PL08+PL09+PL10+PL11+PL12+PL13+PL14+PL15,execution=EX32,reliability=REL24,messaging=MSG21,cloudflare=CF18+CF19+CF20,providers=P9+P10,core=C02	M,A,N,C	删除分片版本条件或先发布再登记，重投时须检出重复计入或旧代覆盖
 F41	TenantCapacity	governance=GV01+GV02+GV03+GV04+GV05+GV06+GV07+GV08+GV09+GV10+GV11+GV12+GV13,resilience=RS17,cloudflare=CF18+CF19,core=C02	M,A,N,C	释放未证实停止的槽，须检出第三个并发运行
 F42	CreditConservation	credits=CR01+CR02+CR03+CR04+CR05+CR06+CR07+CR08+CR09+CR10+CR11+CR12+CR13+CR14+CR15+CR16,core=C02,cloudflare=CF18	M,A,N,C	将检查和预留拆开，须检出 160 超过 100。重启再扣一笔须检出 20 Credits 缺口或重复流水

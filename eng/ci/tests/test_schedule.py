@@ -49,6 +49,7 @@ class Schedule(unittest.TestCase):
         self.assertFalse({"F39@N", "F39@C"} & proofs)
         self.assertLessEqual({"F39@M", "F39@A", "F40@C", "F41@C", "F42@C", "F22@N"}, proofs)
         for key in ("E23", "E24", "E25", "E26"):
+            self.assertTrue({key + "@N", key + "@C"} <= set(packets[key]["runs"]["N"]))
             for proof in packets[key]["runs"]["N"]:
                 if proof.endswith("@C"):
                     self.assertIn(proof[:-1] + "N", packets[key]["runs"]["N"])

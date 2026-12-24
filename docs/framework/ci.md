@@ -85,6 +85,8 @@ vectors = python3 eng/ci/vectors.py
 
 以 `python3 eng/ci/schedule.py --scenario E07 --target N --evidence evidence.json` 核对候选清单。JSON 根只含 scenario、target、build、proofs。build 固定 product、plan、design 三个 40 位小写提交号与 input、toolchains 两个 64 位小写摘要。D 不涉及产品，product 固定使用 Plan 提交。proofs 为数组，每项共有 id（例如 F08@R）、lane（所服务的运行列 N）、完整同值 build、status（仅 passed）、evidence（本项原始证据 64 位摘要）。必须与 runs.N 一一对应，禁止重复键。仅以 @C 结尾的行还必须有 sourceLane 和 sourceEvidence。sourceLane 固定为 N，sourceEvidence 等于同一场景、同一门 @N 记录的 evidence，且与云端证据不同。即使场景比较列 lane 为 M 或 A 也须附相应的 N 记录。负控交换不同门的摘要、重复本地证据、删任一字段均拒绝。受审原件还须有一致的 Worker 构建摘要，文件间语义由实物复核。Design 须与锁一致。更换单行工具链、替换列、删项、重复、blocked 或错摘要格式均失败。检查只核对清单一致性，实际验收需同时核对制品、原始报告和提交来源。
 
+E23 至 E26 各自另交组合入口的 `E编号@N` 和 `E编号@C`（如 E23@N、E23@C）。N 记录组合构建、绑定、输入和本地恢复，C 以 sourceLane=N 和 sourceEvidence 指向该 N，保留同候选真实部署的独立记录。F 门的结果不能充当整场实测。E26 还须单独归档 `E26.cost@M` 的账期用量、完整发票和差额复核，以及 `E26.margin@M` 的净收入、成本、风险准备、批准目标、测算与开关裁决。两项均由管理宿主取证，lane 仍为服务的主列。审阅真实完成且正确拒绝不达标价格可以通过拒绝用例，不能开放定价。缺环境、证据或审批时保持 blocked，不生成 passed 替代件。各组合证据在同场内须有唯一摘要。
+
 ### DX02 从产品需求到实物证据
 
 1. 两仓的 `framework.py` 分别读取 [需求表](requirements.tsv)。对 PRD01 修改优先级、负责人、场景或 case，删整行或用任务文本填充结果，分别失败。移除 T11 但保留 T10、把 CF17 从 F11 移出、让 E15 遗漏 F29@M，同样失败。工作单元的验收程序可以用 `schedule.py --requirement testing` 查看。
@@ -131,7 +133,7 @@ Usage.Pricing -> Usage.Cloudflare
 
 ### DX03 的商业应用对照
 
-`python3 -B eng/ci/commercial.py` 打印 E26 的 Decimal 参考值，`python3 -B -m unittest discover -s eng/ci/tests -p test_commercial.py` 离线检查 E23 至 E26。手工输入独立于产品实现。覆盖排列和缺片、重复及过早归还、双胜者次序和重扣、缺测非零价、消息跨块以及独子上提。该文件与测试按工具变更路由。单改业务页保持差量。真实验收把候选的区间、票据时序、钱包回执与原生资源数量归一到同一字段后再比，不能把参考输出填入产品证据。
+`python3 -B eng/ci/commercial.py` 打印 E26 的 Decimal 参考值，`python3 -B -m unittest discover -s eng/ci/tests -p test_commercial.py` 离线检查 E23 至 E26。手工输入独立于产品实现。覆盖排列和缺片、重复及过早归还、双胜者次序和重扣、缺测非零价、消息跨块以及独子上提。CI 与 Usage 领取目录都带有按 Plan 提交锁定的这两份脚本及 checks.py，计入文件摘要。其余模块不收到脚本。用两个目录分别离线复算并比较原始输出。该文件与测试按工具变更路由。单改业务页保持差量。真实验收把候选的区间、票据时序、钱包回执与原生资源数量归一到同一字段后再比，不能把参考输出填入产品证据。
 
 ### DX04 · 从空目录复原交接
 

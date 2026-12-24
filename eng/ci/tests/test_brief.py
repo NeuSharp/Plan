@@ -133,6 +133,11 @@ class Brief(unittest.TestCase):
             self.assertFalse({m + ".md" for m in b.MODULES} & set(received))
             self.assertEqual({Path(k).stem for k in files if k.startswith("joint/")}, local)
             self.assertIn("contracts/assignments.tsv", files)
+            controls = {"eng/ci/checks.py", "eng/ci/commercial.py", "eng/ci/tests/test_commercial.py"}
+            self.assertEqual({k for k in files if k.startswith("eng/")},
+                             controls if name in {"usage", "ci"} else set())
+            for key in controls & files.keys():
+                self.assertEqual(files[key], Path(key).read_bytes())
             if name == "ci":
                 self.assertIn("contracts/policy.txt", files)
                 for table in b.TABLES:

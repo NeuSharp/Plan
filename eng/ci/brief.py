@@ -17,7 +17,7 @@ from schedule import LOCK, SQ, STAGES, invalidated, lock_data, primary_target, r
 # Headers, not line numbers. A renamed or missing section must stop export.
 PUBLIC = {
     "parallel": ("公开契约", "在 jobs 中使用规则", "确定性计划、数据与边界",
-                 "规范字节和增量水位", "物理尝试、背压与成本", "Cloudflare 部署与回退"),
+                 "规范字节和增量水位", "应用可核验的启动与停止", "物理尝试、背压与成本", "Cloudflare 部署与回退"),
     "credits": ("公开契约",),
     "governance": ("公开契约",),
     "security": ("公开契约", "凭据归属与标准入口", "入口声明与静态检查", "执行状态与失败语义", "策略更新与决策生效点", "SEC10 从方法声明到一次受控调用", "SEC11 从入口获知拒绝结果"),
@@ -79,7 +79,7 @@ def providers(name, data, finish):
 FIXTURES = {
     "parallel": {"boot", "testing", "usage", "governance", "resilience"},
     "credits": {"boot", "diagnostics", "testing", "usage"},
-    "governance": {"boot", "testing", "usage", "messaging"},
+    "governance": {"boot", "testing", "usage", "messaging", "reliability"},
     "aop": {"boot", "rpc", "http", "streaming"},
     "configuration": {"boot", "testing"}, "validation": {"boot", "serialization", "aop"},
     "cache": {"boot", "aop", "serialization"}, "security": {"boot", "aop", "http", "rpc"},
@@ -291,6 +291,10 @@ def scenario_instructions(key, plan):
 def supplement(name, data, spec, start, finish, files, plan, design):
     projects, _, gates = data
     files["contracts/assignments.tsv"] = assignments(name, gates, spec).encode()
+    # Only the E26 driver and its offline CI owner consume these executable controls.
+    if name in {"usage", "ci"}:
+        for path in ("eng/ci/checks.py", "eng/ci/commercial.py", "eng/ci/tests/test_commercial.py"):
+            files[path] = plan(path).encode()
     if name == "ci":
         for table in TABLES:
             path = table + ".tsv"
@@ -327,6 +331,9 @@ def supplement(name, data, spec, start, finish, files, plan, design):
         instructions += "\n## 本模块负责的联合场景\n\n"
         instructions += "按 `contracts/scenarios.json` 的 gates 顺序收集 `contracts/drivers.json` 中的联合驱动结果。"
         instructions += "primary 为完整交付运行列，runs 逐列列出同一候选的全部必交证明。每个 @C 绑定同门 @N 的原始证据摘要。\n\n"
+        if set(owned) & {"E23", "E24", "E25", "E26"}:
+            instructions += ("组合编号的 @N 与 @C 是整场独立证据，C 的 sourceLane=N，sourceEvidence 指向"
+                             "同候选组合 N 的原始记录。不得复用门或其他组合证据，缺真实部署保留 blocked。\n\n")
         instructions += edge_sheet(start, finish, owned)
         for key in sorted(owned):
             instructions += "\n" + scenario_instructions(key, plan) + "\n"
