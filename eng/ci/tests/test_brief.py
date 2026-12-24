@@ -35,7 +35,7 @@ class Brief(unittest.TestCase):
         self.assertEqual(inputs["sharding"], ["core", "data", "routing"])
         self.assertEqual(inputs["migrations"], [])
         self.assertEqual(inputs["mcp"], ["ai", "core"])
-        self.assertEqual(len(inputs), 39)
+        self.assertEqual(len(inputs), 42)
         for consumer, names in inputs.items():
             self.assertNotIn(consumer, names)
 
@@ -140,7 +140,7 @@ class Brief(unittest.TestCase):
             else:
                 self.assertNotIn("contracts/acceptance.tsv", files)
             if name in {"ci", "boot"}:
-                self.assertEqual(len(files["contracts/packages.tsv"].splitlines()), 77)
+                self.assertEqual(len(files["contracts/packages.tsv"].splitlines()), 85)
             if "contracts/scenarios.json" in files:
                 cases = b.json.loads(files["contracts/scenarios.json"])
                 self.assertFalse(owners.intersection(cases))
@@ -148,7 +148,7 @@ class Brief(unittest.TestCase):
                     self.assertEqual(row["owner"], name)
                     self.assertIn(row["primary"], row["runs"])
                 owners.update(cases)
-        self.assertEqual(owners, {f"E{i:02}" for i in range(1, 23)})
+        self.assertEqual(owners, {f"E{i:02}" for i in range(1, 27)})
 
     def test_projection_sql_belongs_only_to_the_data_adapter(self):
         source = {"docs/framework/sqlite.md": "## 独立包与执行器\nPorts\n\n"
@@ -212,7 +212,7 @@ class Brief(unittest.TestCase):
 
     def test_frozen_dispatch_oracle(self):
         self.assertEqual(self.finish["SQ-ORACLE"], {"sqlite.M1", "SQ-CI", "SQ-SURFACE"})
-        expected = "3e9489853367a2996b03c9de3b75dddfc1573668f02e0aa5aab540f1afb651b2"
+        expected = "fc8e8b996fb33f3dac297ab75425378c0ced0f24425ed5d527dd8d31ce23cae7"
         sheet = b.ci_oracle(self.start, self.finish)
         self.assertEqual(sha256(sheet.encode()).hexdigest(), expected)
         packages, refs, gates = self.data

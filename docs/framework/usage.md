@@ -4,6 +4,8 @@
 
 ## M1 · 契约与失败条件
 
+**US-13 至 US-22 声明。** 在主包 Contracts.cs、`src/Kx.Usage.Cloudflare/Contracts.cs` 分别锁定 ResourceAttempt、AttemptUsage 和 CpuLink、CpuEvidence、CfUsage。后者只引用 Core、Usage、Cloudflare.Runtime。M1 仅用三者声明桩和手排输入，不等 SDK。独立消费者 `tests/consumers/Kx.Usage.Cloudflare.cs` 锁定 ReadNonce、ReadCpu、Cpu、Submitted 的调用，明确先登记再派发。
+
 **US-09 / US-10 账户读写入口** 计价包先冻结 UsageClient、Review、IUsageSnapshots、IUsageSnapshot 及其 EnsureAuthorizedAsync。UsageClient 与 MemoryUsageStore 构造显式收 IClock，消费者只传 orders 别名。写入和管理员读取使用不同权限，快照桩分别记录打开、读取、释放与取消。
 
 * 按 Design 的分配在 `src/Kx.Usage/Contracts.cs` 和 `src/Kx.Usage.Pricing/Contracts.cs` 固定两份公开面，后者只引 Usage、Core。`tests/Kx.Usage.Tests/Fixtures/` 放原始观测，`tests/Kx.Usage.Pricing.Tests/Fixtures/` 写带金额十进制字符串的跨宿主样本，`tests/consumers/Kx.Usage.cs` 只消费主包。每个向量同时保存输入、排序后键、预期逐段结果、结算差异、异常代码。测试中用桌面 BigInteger 有理数整除作独立对照，不把该依赖放入运行时。
@@ -19,6 +21,8 @@
 **2026-12-24 本地签名隔离。** 从 Design 的基础记录、接口代码块按所属程序集拆开，Core 使用上下文桩。以 SDK 11.0.101 的 Roslyn 和 net11.0 引用程序集依次编译，Usage、Usage.Pricing 均通过。只引 Usage 访问 Kx.Usage.Tariff 得 CS0234。此实验仅覆盖这组公开声明，报价与持久化按下文独立验收。
 
 ## M2 · 独立实现与数学对照
+
+**US-13 AttemptUsageTests.cs。** `src/Kx.Usage/AttemptUsage.cs` 对接真实 Core。按同一操作 op 生成 w1、w2（父键 w1），时间 999、1000，调用 `AttemptUsage.Point(attempt,meter,1,Source.Measured)` 再用 US-01 原存储重放，各一条 Inserted 和 Duplicate。原键改时间报 usage.conflict。主包验证空键、保留前缀、129 字符、自指、负量和非法单位。宿主目录桩另验父不存在、跨租户复用、错账户、重父与反向环，零次写入。以 US-16 至 US-18 的每个新维度各跑一条 US-07 原格式往返、错误单位与缺测，确认原四行黄金字节不变。
 
 在 UsageClient.cs 实现 US-09。以同一假钟构造 `new MemoryUsageStore(32, clock)` 和 `new UsageClient(aliases, store, new Pricing(clock), snapshots, clock, verified)`。按 US-04 价表用 RecordAsync 发送 13 次和 5 次，每次 1，全部重放一次得 18 个 Duplicate。ReviewAsync 阈值 30 取得 Reached、30、35、5。同一普通写入身份不得读管理员报价，未知别名零存储访问。开票读取抛错与取消均只释放一次租约，不返回部分 Review。发票 EOF 后撤权，末次单项授权必须报 usage.denied，授权两次、释放一次。令读端在首项前、估算后、末次授权期间分别把时钟从 1000 推到截止 1001，令牌不取消，均报 core.deadline_exceeded 且无报告。内存写等待进入临界区期间到期，新增键为零。
 
@@ -37,6 +41,33 @@ M3 先用手写投影与快照桩，不装 AI 或诊断。以下 US-10、US-06 �
 * F22 另在测试 Reader 对已去重的 e1 注入错误归段时间 1000。整期仍 18，逐段变为 (0,18)，扣除免费量后成本 5×3+3×6=33，Delta=2。独立对照必须同时检出分段与差额偏离。移除变体重跑仍得 30、5。组合时另跑 AI-06 的逐维度重放，切换 DG-02 的采样、导出状态不得改变原键、原时刻或计价结果。
 * US-06 AI 用量总输入 10，已知缓存 4、输出 3，验证 ai.input=6、ai.cached=4、ai.output=3。缓存未知则只出 ai.input_total 和已知输出，差价报价为 null。无 Token 数、CPU 缺测、账期中途未知数量都产生 Unknown，禁止推算为零费用。Diagnostics 全量采样和关闭、导出失败三种情况下数量与版本一致。连接只在测试夹具完成，产品 assembly 不引 AI、Diagnostics。
 * 用 64 个价段 × 32 阶和 100,000 条流式事件检查峰值，Reader 每次只能有一个 MoveNext 未完成。注入第 50,000 条取消，禁止发布部分报价，释放 Reader，重跑和独立对照结果一致。
+
+### US-14 至 US-22 · Cloudflare 证据桥和恢复
+
+M3 只引主包、真实 Core 和 Runtime，新建 `src/Kx.Usage.Cloudflare/CfUsage.cs`、`CpuReader.cs`，采用静态 Utf8JsonReader。用 `tests/Kx.Usage.Cloudflare.Tests/` 的手工来源、回放目录和 IUsageSink 替身驱动，不依赖部署、管理 SDK、SQL、计价或诊断。持久性对照用测试进程自有的原子文件替换，按下列各阶段重开，记录每个原键的写入和外部派发次数。
+
+**US-14 TraceEventTests.cs。** 账户 a、脚本 shop、事件 fetch，已核对环境和版本，时刻 999，键 w1。首次收取时刻 3001。用原始 UTF-8 单行和下面两条独立的 UsageWire 预期，均无尾 LF。保留原始事件时间与接收延迟 2002。A 缺 CPU 字段，B 恢复该字段，输出依次 93 和 91 字节。
+
+```text
+{"ScriptName":"shop","EventType":"fetch","EventTimestampMs":999,"CPUTimeMs":3,"WallTimeMs":40,"Logs":[{"Message":["kx.cpu.v1.ffffffffffffffffffffffffffffffff"]}]}
+[1,"observation",["cloudflare","a","worker","global","cpu","ms"],"w1","999",null,"Estimated"]
+[1,"observation",["cloudflare","a","worker","global","cpu","ms"],"w1","999","3","Measured"]
+```
+
+逐项变异，CPU=0 得 Measured 和字符串 0。仅改 WallTimeMs 不改变结果，写入 40 的变体必须被检出。去掉 Logs、去掉时间、改为截断消息各得 null。重复标记、换 nonce、改脚本、转义重名、负数、指数、Int64 最大值加一依次为 usage.conflict、usage.conflict、usage.denied、usage.format、usage.format、usage.format、usage.overflow。超长一字节、深度 33、129 个键或 4097 个日志均拒绝。只换成未经批准的通道或另一个账户，进入正式分区次数为零。
+
+* **US-15 CoverageTests.cs** 在相同毫秒登记 w1、w2，两者 Ray ID 相同，w2=0、墙钟 80。两个独立标记反序到达，w1 重复送达 3 次，本次实测总计 3，墙钟 120，物理行 2。一个标记对应两个尝试、两个部署混流、作业临时停用、缺少覆盖起点、采样 0.1 均不得产生全量证明。后者即使命中 w1 也不能外推为 30。批内 A、B 两个租户共享一次 CPU=3，仅批表有 3，分户均未知。让供应商时刻 999 与本地登记 1000 跨价界则待核。
+* **US-16 DatabaseTests.cs** 语句读行 8、0，写行 0、2，结果 6 行，变化 1。读写合计应为 8、2。去掉第二条 rows_read 只使读总量未知。重复整批汇总必须拒绝。两个请求在同一 DO 活跃区间内重叠，仅凭各自 1000 ms 等待不产生持续量。给独立来源 0.128 GB-s 得 128 gb_ms，0.0001 GB-s 不得截断入账。缺失真实元数据时 SQL 桥保持原行为。
+* **US-17 DispatchTests.cs** 未发 NotSubmitted、无单位得空返回。已发 NotSubmitted、SubmittedUnknown、Accepted 三者各验 null、0、1，分别为缺测、实测零、实测一。未发却给 0、非法枚举、负量、把 cpu 传入 Submitted 均失败。一次 Put 的三个本地片、一次 List、两次 Get 以已核实的单位各一得 A=2、B=2。另用每 64000 字节一块的合成队列规则，含内部元数据的计费长度分别为 64000、64001，写一次、第二条多读一次、各删一次，三阶段值 3、5、3，计价视图合计 11，共免 4 后付费 7。逐阶段重置免费量的变体仅付 1，必须检出。
+* **US-18 ModelAttemptTests.cs** 手写两份回执，同次调用另提供 17 Neurons 的独立实测，若价目选 model.compute 则不再按 token 收费。模型总输入 10、缓存 4、输出 3 的三行分别与唯一尝试绑定，另一个 API 明确收费两次取两个 api.call/count 各 1。相同供应商回执误经两个来源转发拒绝发布。未知重试成本不得复用首次 token，另有未闭合尝试时阻止宣称来源齐备。M3 只验数据，真实模型投影在 F22。
+* **US-19 ParallelAttemptTests.cs** 同操作两个分片，第二个失败后重做，三个真实调用 CPU=2、3、5，累计 10，结果采用两片。另有协调器 CPU=1，合计 11，改为只记胜者得 8，按任务总数均摊也应失败。一个调用覆盖多个分片时仅计该调用，片级无实测。用手写投影喂给桥，不在模块测试引入 Parallel。
+* **US-20 RecoveryTests.cs** 在意图落地、已派发未取结论、第一维写入未确认、最后一维已确认未切换、切换后未返回各重开。逐项核对原字节，第一维重复只得 Duplicate。已发未决保持待核，不重发源调用。按 US-15 的两键，将 w1=null、w2=0 放入 A，缺测时显式求和为 null。B 收到 3，写入影子第一行即中断仍读 A，全部就绪切换后只见 B=3，重放切换影响 0 行。w1 改发 4 隔离，旧分区逐字节不变。SQL 直接 SUM 忽略 null 得 0 的错误变体必须检出。
+* **US-21 AccountEvidenceTests.cs** 基于同一来源清单用独立的计价消费工程验证 A、B，单价 2、Basis 1、免 0，已出账 7。A 估算、差额均未知，B 估算 6、差额 1。另给当天账户量 3，只对照，不产生第 3 条调用。账户量改 4、漏来源、撤权、缺时区或无采样证明均不自动入账。切回 A 后显式读 B 仍得 6。仅账单更正时也新建快照。
+* **US-22 FulfilmentTests.cs** 手写终局回执为一次业务 60。w1、w2 属同一逻辑操作，失联重放后物理 2 条、终局 1 条，迟到 B 不增加扣款。缺少调用证据时，按计算段用量收费路径零派发，固定套餐只验自己的合同和履约确认。撤销合同、伪造终局或把 CPU=3 当作算法独占证据时均不可扣费。
+
+**2026-12-24 上游实测。** 在下表各提交检出目录执行。Go 1.27.4 在 OpenCost 的 core 运行 `go test ./pkg/opencost -run TestCloudCost -count=1 -v`，LoadCloudCost、PropertiesIntersection、Properties_hashKey 三组通过。workerd 源码树下用发布版 1.20261216.1 执行 `TZ=UTC workerd test --compat-date 2026-12-01 --experimental src/workerd/api/tests/queue-test.wd-test`，替换末段为 r2-test.wd-test、self-logger-test.wd-test，再加 `-d TEST_TMPDIR=<新空目录>` 运行 `src/cloudflare/internal/test/d1/d1-api-test.wd-test`。Queue 3、R2 4、Tail 1、D1 5 项通过。R2 在 Asia/Shanghai 的日期断言 946656000000 与 946684800000 相差 8 小时，切 UTC 通过。Queue 有二进制正文按文本读取告警，D1 与 R2 的 tail 用例有退出时丢弃跨上下文动作告警，不推断投递保证。二进制与所读源码分开锁定。
+
+用自写 workerd test 配置令本地 Worker 经自身服务发送三个 fetch，各输出 0、1、2 次相同合成标记并 `await scheduler.wait(20)`，由 tails 记录每个 fetch 的字段。仅第二次满足单标记，三次 cpuTime、wallTime 均为 0，scriptName=null，全部不具备生产资格。另用 Python 3.15.3 的 SQLite 3.55.0 在新临时库按 US-20 建 (snapshot,attempt) 主键，未提交关闭再开，按 `CASE WHEN count(cpu)=count(*) THEN sum(cpu) END` 核对，A=null、B=3，墙钟相加误得 120，原键冲突检出，终局一行 60。以上均未验证 Kx 实包或云端用量。
 
 ### US-07 · 持久化和迁移语料
 
@@ -74,6 +105,10 @@ M3 先用手写投影与快照桩，不装 AI 或诊断。以下 US-10、US-06 �
 
 ## M4 · 发布与证据
 
+US-13 至 US-22 三套独立消费者分别还原主包、加 Pricing、加 Usage.Cloudflare。逐工程禁传递编译引用，显式安装直接边，删 Runtime 后桥消费者对 Submission 的调用必须失败。M/A/N 各留包清单、裁剪后大小、分配、吞吐、最大行和中断恢复数据。禁装桥验证普通写入和定价仍成功。撤权即停收，回退到旧解码器时锁住不支持的新分区，保留原始证据和去重记录。
+
+**独立阶段后。** F22 在 `tests/framework/F22/AttemptEvidenceTests.cs` 用实包复跑 US-13 至 US-22，包括 AI.Usage、Diagnostics 关闭与满采样、价格重算。F22 只验本地目标。F10 在 N 验 US-14、US-15 的真实桥和受控证据，在 C 验实际调用与异步关联，管理端留在独立宿主。E21 独立验管理读取。E25 由商业账模块负责，应用核对 US-22、CR15、CR16。E26 由 Usage 负责，在独立组合宿主显式安装实际所需的桥、并行、商业和计价包，用 CM02、CM03 的受控导出核对 US-21。先确认真实 Worker 资格，再按 US-19、US-22 从业务回执逐次追到资源、账户日量、价目版本、已出具账单与实际合同净收入。按同期间和币种分别列明估算、实付、退款、共享成本及未分摊余额，任一成本或收入缺证则对应净收益未知，禁止混加调用和汇总。C 另用隔离付费资格、获批最小日志作业和独立收取宿主，分别记录单请求、失败、服务调用、批与冷启动，保留脱敏的调用匹配数、时延分布、采样配置、账户日量与出账差异。无实测时不得宣称可按计算段收费。
+
 交付 US-09、US-10 的别名、版本、事件和释放计数。手装纯 Usage 与应用接 AI.Usage 分开验证，缺可信来源禁止生成零成本报告。
 
 以下命令在 Plan 中查阅文档依赖与门禁，实际产品测试结果另行归档。
@@ -86,7 +121,7 @@ python3 eng/ci/schedule.py --module usage
 
 ## 上游行为与实施映射
 
-唯一主参照为 [OpenCost v1.122.0](https://github.com/opencost/opencost/tree/96c67b0ce4223049ec94b44659123aa7b0f8c1b8)。先读 [CloudCostSetRange.LoadCloudCost](https://github.com/opencost/opencost/blob/96c67b0ce4223049ec94b44659123aa7b0f8c1b8/core/pkg/opencost/cloudcost.go#L640) 和 [TestCloudCost_LoadCloudCost](https://github.com/opencost/opencost/blob/96c67b0ce4223049ec94b44659123aa7b0f8c1b8/core/pkg/opencost/cloudcost_test.go#L25)，再分开审阅价格、存储和序列化。保留分区、窗口和独立成本维度。Kx 的固定精度、免费量、差额核对与写后确认采用本模块规则，上游的浮点成本分摊没有这些保证。FOCUS 仅用来核对开票字段含义。
+计价主参照为 [OpenCost v1.122.0](https://github.com/opencost/opencost/tree/96c67b0ce4223049ec94b44659123aa7b0f8c1b8)。Cloudflare 证据另读 workerd 的调用与回执行为。两者仓库根许可均为 Apache-2.0，保留各自 NOTICE 和子目录例外，不复制代码、测试或发行包，不引入运行依赖。先读 [CloudCostSetRange.LoadCloudCost](https://github.com/opencost/opencost/blob/96c67b0ce4223049ec94b44659123aa7b0f8c1b8/core/pkg/opencost/cloudcost.go#L640) 和 [TestCloudCost_LoadCloudCost](https://github.com/opencost/opencost/blob/96c67b0ce4223049ec94b44659123aa7b0f8c1b8/core/pkg/opencost/cloudcost_test.go#L25)，再分开审阅价格、存储和序列化。保留分区、窗口和独立成本维度。Kx 的固定精度、免费量、差额核对与写后确认采用本模块规则，上游的浮点成本分摊没有这些保证。FOCUS 仅用来核对开票字段含义。
 
 | 顺序 | 上游源码 | 上游测试 | Kx 落点与差异 | 验收 |
 |---|---|---|---|---|
@@ -102,5 +137,10 @@ python3 eng/ci/schedule.py --module usage
 | 10 | [MemoryRepository](https://github.com/opencost/opencost/blob/96c67b0ce4223049ec94b44659123aa7b0f8c1b8/pkg/cloudcost/memoryrepository.go#L38) | [MemoryRepositoryTests](https://github.com/opencost/opencost/blob/96c67b0ce4223049ec94b44659123aa7b0f8c1b8/pkg/cloudcost/memoryrepository_test.go#L13) | IUsageSnapshot 固定来源窗口和价表。 | US-10 指针变化不影响旧租约。 |
 | 11 | [CloudCostSetRange.AccumulateAll](https://github.com/opencost/opencost/blob/96c67b0ce4223049ec94b44659123aa7b0f8c1b8/core/pkg/opencost/cloudcost.go#L444) | [TestCloudCost_LoadCloudCost](https://github.com/opencost/opencost/blob/96c67b0ce4223049ec94b44659123aa7b0f8c1b8/core/pkg/opencost/cloudcost_test.go#L267) | 参考按集合汇总及分窗数据装载测试。额外校验独立计价范围、不可变同一版本和精确整数金额。 | US-11 混入另一快照时差额相同也拒绝。 |
 | 12 | [PricingSet.Clone](https://github.com/opencost/opencost/blob/96c67b0ce4223049ec94b44659123aa7b0f8c1b8/core/pkg/pricing/pricingset.go#L84-L100) | [TestCloneIndependence](https://github.com/opencost/opencost/blob/96c67b0ce4223049ec94b44659123aa7b0f8c1b8/core/pkg/pricing/pricingset_test.go#L165-L198) | Pricing 只在报价侧冻结层级表，读取期间修改输入不得改变结果。 | US-12 计量包可单装，旧报价仍为 30。 |
+| 13 | [Outcome.copyTo](https://github.com/cloudflare/workerd/blob/bf3ac21df07d7a89ea79b6578fd05258e7dde7f5/src/workerd/io/trace.c++#L1973-L1990) | [Outcome往返](https://github.com/cloudflare/workerd/blob/bf3ac21df07d7a89ea79b6578fd05258e7dde7f5/src/workerd/io/trace-test.c++#L920-L937) | CPU 和墙钟按两个字段存放。桥只认获准的 Logpush CPUTimeMs。 | US-14 改墙钟不改 3。 |
+| 14 | [getTraceLogs](https://github.com/cloudflare/workerd/blob/bf3ac21df07d7a89ea79b6578fd05258e7dde7f5/src/workerd/api/trace.c++#L74-L80) | [SelfLogger](https://github.com/cloudflare/workerd/blob/bf3ac21df07d7a89ea79b6578fd05258e7dde7f5/src/workerd/api/tests/self-logger-test.js#L19-L43) | 核对标记嵌套，不传播日志正文。 | US-15 双标记拒绝。 |
+| 15 | [aggregateD1Meta](https://github.com/cloudflare/workerd/blob/bf3ac21df07d7a89ea79b6578fd05258e7dde7f5/src/cloudflare/internal/d1-api.ts#L984-L1007) | [D1交叉查询](https://github.com/cloudflare/workerd/blob/bf3ac21df07d7a89ea79b6578fd05258e7dde7f5/src/cloudflare/internal/test/d1/d1-api-test-common.js#L422-L442) | 上游 span 对缺字段补 0，计量必须保留未知。 | US-16 结果 6 行与读取 8 行分开。 |
+| 16 | [sendBatch](https://github.com/cloudflare/workerd/blob/bf3ac21df07d7a89ea79b6578fd05258e7dde7f5/src/workerd/api/queue.c++#L379-L415) | [批发与重投](https://github.com/cloudflare/workerd/blob/bf3ac21df07d7a89ea79b6578fd05258e7dde7f5/src/workerd/api/tests/queue-test.js#L109-L140) | 大小、消息数量、提交次数各自独立。 | US-17 逐阶段得 3、5、3。 |
+| 17 | [R2条件预检](https://github.com/cloudflare/workerd/blob/bf3ac21df07d7a89ea79b6578fd05258e7dde7f5/src/workerd/api/r2-bucket.c++#L1538-L1556) | [非法ETag](https://github.com/cloudflare/workerd/blob/bf3ac21df07d7a89ea79b6578fd05258e7dde7f5/src/workerd/api/tests/r2-test.js#L1097-L1113) | 区分发前拒绝和发后确认未写，另查收费证据。 | US-17 仅未派发省略资源点。 |
 
 第 1 项冻结后并行推进 2–3 的存储、4–6 的计价与 7 的结算，8 先用固定样本单测，合并后以 F22 重放价格边界和丢失确认。回退仅切回核验通过的读取指针及对应价表。新版本产生的追加记录先按同键无损复制并复核，不能回退的分区暂停切换，保留全部原始行与更正链。

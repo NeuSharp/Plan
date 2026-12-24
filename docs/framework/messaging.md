@@ -4,6 +4,8 @@ Kx 的模块目录为 `src/Kx.Messaging/`、`src/Kx.Messaging.Cloudflare/`，测
 
 ## M1 合同与负例
 
+- MSG21 在 `SequenceCodec.cs` 手写 SequencedBody、SequenceCodec 消费声明和 x.2 完整帧，冻结 Number 的 1..9007199254740991 与大端布局。只装 Messaging 的消费者无需持久端口或生成器。
+
 - MSG20 独立消费者只装 Messaging，先禁用生成器，按 Design 的 Counted 发送，输出一份长度为 1 的正文 07，提交 1 次，IIdSource 1 次，核对 Kind、Version、目标、UTC 和回执。M1 手录输出，M2 再开生成器对比同一固定输入的逐字节帧。用会在构造时抛错的隔离器、接收者与持久端口做负控，三者均不触达。缺目标和错误版本零提交。接单确认丢失只回原 Id 的 SubmittedUnknown。M2 在 `MessageSender.cs` 实现，不从云叶包取工厂。M3 只装本地事件且无 transport 仍可通知，反向只装 sender 无 IQuarantine 仍可提交。M4 对比发布依赖与 AOT 引用，禁止传递引入可靠、集成、SQL 和作业模块。
 - 本地取固定提交 6774ccd8e29d35898ef2fa47073e86ade0fc0501 的 MessageSendingTemplateTests 和 TestMessagePostProcessor，以 spring-messaging 7.1.1 运行 JUnit。最初 10/11，失败项缺 tools.jackson.core.JacksonException。补齐测试类路径的 Jackson core/databind 3.1.3、annotations 2.21 后 11/11。这里只验证 Spring 参照，不能据此为 Kx 引入 JSON 依赖。
 
@@ -14,6 +16,8 @@ Kx 的模块目录为 `src/Kx.Messaging/`、`src/Kx.Messaging.Cloudflare/`，测
 
 ## M2 主实现
 
+- MSG21 `SequenceCodecTests.cs` 使用时刻 0、k/v1、x.2、Data=ff，整帧必须为 `4b584d0103782e32016b00010000000000000000000000000010010178000000000000000200000001ff`。测试零长数据、最大合法编号、点分逻辑名与不同正文快照。逐字节截断、尾随 00、序号 0、超安全整数、空流、超长流、非法 ASCII、长度 ffffffff 均走坏帧隔离，零业务调用。相同封套交两次 MessageBus 得同一字节，新的 receipt 不修改原帧。无持久端口时按 2、1、3 交付仍依到达次序调用。
+
 - `MessageBus.cs` 先整批预编码再提交。MSG03 两条 body 为切片与空数组，SendBatchAsync 返回未完成任务后修改原数组，provider 仍收到原值。空批次 0 次提交，重复 ID、101 条、最后一条超限均 0 次；恰好 120000 字节两帧 1 次，返回顺序与输入一致。
 - `ManualDispatch.cs` 分版本派发，`QueueConsumer.cs` 与 `QueueBus.cs` 放适配包。MSG04 配置 503 有/无错误头、提交后断线、已确认后取消，分别保存可证明的提交状态。无证据均 SubmittedUnknown，无自动重投。MSG05 模拟 A 成功 B 异常 C 未知版本且隔离成功 D 请求 17 秒，按 A/Ack、B/Retry(5)、C/Ack、D/Retry(17) 逐条断言，无重复决定。取消 B 时阻止 C/D 进入处理器，批次失败，A 保留 Ack。
 
@@ -21,6 +25,8 @@ Kx 的模块目录为 `src/Kx.Messaging/`、`src/Kx.Messaging.Cloudflare/`，测
 - MSG16 在 `EventListenerTests.cs` 让顺序值为 20、10、10 的 C、B、A 监听同类型。锁住 A 的 Task，B、C 和发布返回均须等待，放行后记录 A/B/C。同序按签名。令 B 条件为 false 时 A/C，令 B 抛错时 A/B，调用者收到原异常。无订阅正常完成。连续两次发布的域分离，域内共享，异常路径也释放。
 
 ## M3 集成故障
+
+- MSG21 `tests/Kx.Messaging.Cloudflare.Tests/ReplayTests.cs` 模拟 QueueConsumer 收 2、1、3，2 持久接管，1 短暂失败，3 持久接管，断言 Ack/Retry(5)/Ack。再用原始 1 的字节和维护回执走 DispatchAsync，确认处理器只收到原业务 Id。拒绝伪造源、跨租户和旧读者丢失。隔离器确认时即使 Ack，业务恢复单仍未完成。负控把 Ack 当作业务确认并关闭恢复单，必须检测到账本缺 1。M3 由脚本接收端给出决定，真实有序收件留 F16。
 
 - MSG06 给隔离端口注入保存失败和回执丢失，两次都 Retry，随后同一来源及回执重入只存一份并 Ack。换来源同回执应独立。覆盖伪造租户正文、跨调用作用域残留和注册缺失。
 - MSG07 以 workerd 真实队列绑定运行 MSG01/04/05。分别记录绑定能直接注入的故障和测试桥模拟故障。以同一消息 ID、不同 ReceiptId 倒序投递，断言两次处理；组合 Reliability 时额外断言持久写一次。人为使 Ack 抛错，批次失败且不再调用 Retry 同一条。
@@ -46,6 +52,9 @@ MSG09 在 M1 冻结 ByteArrayCodec 无参签名，M2 仅用主包按 Input/Outpu
 
 ## M4 发布验收
 
+- MSG21 在主包独立发布后复读固定帧，云桥另发消费者验证逐项结果。F16 合装已发布的 REL25 和实库，使用真实队列重放每次投递及死信记录。缺 1 时不出现 2 的业务写，补回原帧后仅见 1/2/3，按原 receipt 再送也无重复提交。保留旧版本输入，撤掉维护权限后禁止补投。E17 由消息所有者提供原封套及各自 Ack 证据，业务确认取收件账本。F40 的 execution.start 沿用原 01 正文，只复用本例的原帧重投与业务查证，不加 SequencedBody。没有真实来源、死信和重启记录时不标记云端已验。
+- 本机在下表锁定的 Temporal Server 用 Go 1.27.4 跑 `go test -count=1 ./service/worker/dlq -run 'TestModule/merge_add_tasks_non-retryable_error$'`，单次 AddTasks 失败且不可重试的断言通过。Python 3.15.3 使用 `struct.pack(">BBcqIB",1,1,b"x",2,1,255)` 拼正文，再接上述固定头与 u32 长度 16 得到 42 字节；仅改变末字节比较不等。此为编码和上游错误分类对照，不能替 Kx 队列发布验收。
+
 独立恢复两份包，纯 Messaging 消费者不得引用 Cloudflare、数据库或生成器程序集。手写与生成分发重放同一帧。当前 NetWasm（N）独立发布，比较 1/10/100 条每条 256 字节的手写直连对照、编码分配峰值、每批提交次数、每秒消息数和失败批 p99。门槛为每批 1 次提交，最多 1 个在处理条目，结束无挂起作用域，未使用的 codec 不进入最小 Worker。
 
 - MSG18 由 E13 用 `dotnet kx test-slice worker` 编译 `tests/worker/Slice.csproj`，只替换外层宿主、时钟和 ID。通过 App.StartAsync、host.OpenScope、App.Counts(scope) 完成一次收发。生产 explain 仅对照绑定来源和依赖。输入键从冻结后的测试登记轨迹核对，过滤和隔离计数从本次测试执行核对，三处均不得包含消息原文。另用 Stock 在接收时发布本地事件，无显式导出 Stock 也能编译，接收域和订阅域各构造一次，两个域均完成释放。单独裁剪本地事件例，产物没有云和数据库程序集。
@@ -62,6 +71,8 @@ MSG09 在 M1 冻结 ByteArrayCodec 无参签名，M2 仅用主包按 Input/Outpu
 
 ## 上游行为与实施映射
 
+Temporal Server 固定在 `3d5633b060526deb3c357ed5158a7518b1004c45`，[MIT 许可](https://github.com/temporalio/temporal/blob/3d5633b060526deb3c357ed5158a7518b1004c45/LICENSE#L1-L23) 列明 Temporal 和 Uber 的版权及副本声明要求。仅对照行为与测试，不引入服务端、SDK 或 Go 依赖。
+
 唯一主参照为 Spring Framework 的 Spring Messaging，稳定版 7.1.1，研究锁定 main `6774ccd8e29d35898ef2fa47073e86ade0fc0501` 的 [MessageBuilder.java · build](https://github.com/spring-projects/spring-framework/blob/6774ccd8e29d35898ef2fa47073e86ade0fc0501/spring-messaging/src/main/java/org/springframework/messaging/support/MessageBuilder.java#L141) 和 [MessageBuilderTests.java · createIdRegenerated](https://github.com/spring-projects/spring-framework/blob/6774ccd8e29d35898ef2fa47073e86ade0fc0501/spring-messaging/src/test/java/org/springframework/messaging/support/MessageBuilderTests.java#L114)。采用消息头不可覆盖和显式目标转换，重投时保留原始逻辑 ID。workerd 的代码与测试仅用于核对宿主提交、交付和确认边界，不决定可移植层的 API。
 
 | 顺序 | 上游源码 | 上游测试 | Kx 落点与差异 | 验收 |
@@ -76,5 +87,7 @@ MSG09 在 M1 冻结 ByteArrayCodec 无参签名，M2 仅用主包按 Input/Outpu
 | 8 | [ApplicationListenerMethodAdapter.java · processEvent](https://github.com/spring-projects/spring-framework/blob/6774ccd8e29d35898ef2fa47073e86ade0fc0501/spring-context/src/main/java/org/springframework/context/event/ApplicationListenerMethodAdapter.java#L256) | [AnnotationDrivenEventListenerTests.java · conditionDoesNotMatch](https://github.com/spring-projects/spring-framework/blob/6774ccd8e29d35898ef2fa47073e86ade0fc0501/spring-context/src/test/java/org/springframework/context/event/AnnotationDrivenEventListenerTests.java#L588) | MessageDispatch 用静态谓词控制单个调用，队列过滤项显式确认。 | MSG17 未命中 0 次业务调用，已确认 1 次。 |
 | 9 | [ApplicationListenerMethodAdapter.java · resolveOrder](https://github.com/spring-projects/spring-framework/blob/6774ccd8e29d35898ef2fa47073e86ade0fc0501/spring-context/src/main/java/org/springframework/context/event/ApplicationListenerMethodAdapter.java#L142) | [AnnotationDrivenEventListenerTests.java · orderedListeners](https://github.com/spring-projects/spring-framework/blob/6774ccd8e29d35898ef2fa47073e86ade0fc0501/spring-context/src/test/java/org/springframework/context/event/AnnotationDrivenEventListenerTests.java#L613) | LocalEvents 在作用域内依序等待，显式比较同序签名。 | MSG16 A 完成前 B 调用次数为 0。 |
 | 10 | [JmsListenerEndpointRegistry.getListenerContainerIds](https://github.com/spring-projects/spring-framework/blob/6774ccd8e29d35898ef2fa47073e86ade0fc0501/spring-jms/src/main/java/org/springframework/jms/config/JmsListenerEndpointRegistry.java#L87-L105) | [createWithDuplicateEndpointId](https://github.com/spring-projects/spring-framework/blob/6774ccd8e29d35898ef2fa47073e86ade0fc0501/spring-jms/src/test/java/org/springframework/jms/config/JmsListenerEndpointRegistryTests.java#L41-L47) | 沿用 Spring JMS 的唯一登记和可枚举端点，Kx 按静态线路和版本审查升级。 | MSG19 旧读者拒绝新发送版本，双读才放行。 |
+| 11 | [mergeTasks](https://github.com/temporalio/temporal/blob/3d5633b060526deb3c357ed5158a7518b1004c45/service/worker/dlq/workflow.go#L308-L338) | [merge_add_tasks_non-retryable_error](https://github.com/temporalio/temporal/blob/3d5633b060526deb3c357ed5158a7518b1004c45/service/worker/dlq/workflow_test.go#L268-L310) | 保留原始死信，重入队失败后不能默认结案或更换键。 | MSG21 重投失败保留原件。 |
+| 12 | [priTaskReader 连续推进](https://github.com/temporalio/temporal/blob/3d5633b060526deb3c357ed5158a7518b1004c45/service/matching/pri_task_reader.go#L483-L511) | [TestCompleteTask_OutOfOrder](https://github.com/temporalio/temporal/blob/3d5633b060526deb3c357ed5158a7518b1004c45/service/matching/backlog_manager_test.go#L706-L735) | 消息层保留原号到达顺序，连续前缀的持久推进归收件端。 | MSG21 重放原 1 后重核业务进度。 |
 
 第 1 步先冻结帧，2/3 并行，4 接 3，5 接 2，6 与 7 再用同一真实绑定复核。回退时若宿主结果不匹配，停用该绑定，不降级为自动确认；恢复双读消费者后才切回既有发布版本，保留隔离库与 Inbox 的原始键。

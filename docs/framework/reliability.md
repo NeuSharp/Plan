@@ -4,6 +4,8 @@
 
 ## M1 合同与负例
 
+- REL24 先冻结 8 次上限、原有效期、失联和 canClaim 观测表，不引入新的发送接口。REL25 在 `OrderedInbox.cs` 手列 InboxPosition 和 OrderedInbox 的公开签名、MSG21 帧与 13 字节游标。明确 consumer 与 consumer.apply 不能被其他收件器占用。只用 Core、Messaging 声明，不依赖执行、存储或宿主实现。
+
 - REL23 用 `CapabilityTests.cs` 单独编译只写 Cell、只收消息、业务写加意图、仅中继四个消费者。M2 在 `EffectTargets.cs` 允许空表，拒绝未知目标。空表写一条 Cell 后 Enqueue 非法目标，业务行、操作行和意图均不能出现。只写 Cell 可成功，入站同帧重复只应用一次，两例构造 Relay、Worker、Scheduler 和 Integration 的次数为零。
 - M3 把生产者与中继分在两个独立事件，写后中断、持久接单但业务未回复、重启再 Pump，按原键和版本核对。撤掉可恢复唤醒时依赖发布的入口拒绝就绪，只写 Cell 或仅入站仍可运行。停止新投后保留旧目标，旧意图未核销前删绑定必须被拒绝。M4 用同一真实库复验无跨库原子承诺，独立安装 Sqlite 叶包不引入 Execution、Scheduler、Batch、Integration 或 Resilience。
 
@@ -15,6 +17,9 @@
 
 ## M2 主实现
 
+- REL24 `OrphanTests.cs` 让同一行在租约有效期内拒绝第二个领取者，等于截止前后各断一次。旧未知、attempt=1、新租期 30000，剩余 30001 才能按原键重新发送，剩余 30000、能力撤回、attempt=8 均入 NeedsReview。目标可用但过载时 canClaim=false 只改 due，计数、fence、created_ms 和 prior_unknown 不变，恢复时重算窗口。再令后一次明确未发，禁止覆盖前一次未知为 Dead。已 Done、回复 null 的队列丢失事件只能由上层查账，不得把该行改回 Ready。
+- REL25 `OrderedInboxTests.cs` 以显式 `stock.x` 消费者接收 x.2、x.2、x.1、x.3。首帧落 `01000000000000000000000002`，重投无新行，号 1 前 DrainAsync(8) 返回 0。收到 1 与 3 后按两次 DrainAsync(2) 得 2、1，业务只见 1/2/3，原帧换一个字节同号隔离。空游标先送 32 应得 0x80000000，33 仅 Retry(5)，测无符号移位。补测缺页、错流、极值溢出、派发后取消、双 Drain 竞争、apply 抛错及去掉框架两项后恰 14 个与 15 个变更。两名调用者可各进回调，仅一次原子业务提交。未选顺序输入，普通 Inbox 不读序列页。
+
 - `AtomicStore.cs` 用模型完成操作表、写集、守卫与强读核对。叶包 `SqliteJournal.cs`、`SchemaV1.cs`、`GuardedBatch.cs` 同时按 M1 接口准备，待 SQ-TX 后在 M3 实库复跑。REL03 调用 stage 后、提交时、提交后解码、外层 DO 输出门失败四点中断。核对业务行、操作表、意图、触发器计数和 guard 清空。未知结果不得自动发布或重做业务。
 - `OutboxRelay.cs`、`InboxHandler.cs` 使用手动时钟。REL04 第 1..8 次 NotSubmitted 可重试按 1、2、4、8、16、32、64 秒延期后 Dead，永久失败直接 Dead。REL05 两个 Pump 对同一行抢占，恰好一个获得；30 秒到期后新租约落库，旧租约回调必须 0 行更新。REL06 非幂等接收端发送后断线转 NeedsReview，ResolveAsync 错误 fence 和 Unknown 证明均拒绝。以同名键在另一个租户预置 Done。ReadReviewFenceAsync 只向有权限的原租户核对者返回当前版本，未授权零查库，无关租户读 null。两名核对者持同一 fence，依次交换获胜顺序，首笔证明 Accepted 后确认丢失，第二笔 ResolveAsync 报 reliability.stale。重启 LookupAsync 回读首笔回复，ReadReviewFenceAsync 返回 null，kx_resolution 只有一行，外部派送计数不变。撤销写许可后即使持正确版本也禁止提交。
 - REL07 收到 A 成功、B 故障、C 重复 A，期望 Ack、Retry、Ack 且仅一次 A 的业务提交。发送成功后本进程退出，接收方重投时验证 Inbox。未知结果先核对操作表，不依赖进程内去重。
@@ -22,6 +27,8 @@
 - REL18 在 `CommittedEventsTests.cs` 用手工 ICommittedEvents，F16 再以同一驱动生成的 CreateCommitted 和 CreateSink0/1 对照，目标依次为 events.catalog、events.ledger，按 bin.7 生成两个不同键，核实 `3_evt5_bin.713_events.ledger` 的完整帧 Id。操作查重后推进时钟，再次 Open(7) 返回原响应，库存 1、意图 2。变更请求字节返回 Conflict，新增意图 0。把第二个订阅写入做成超限，库存、意图和操作全为 0。只通过普通 PublishAsync 的对照意图数为 0。
 
 ## M3 集成故障与已做的存储差分
+
+- REL24 在 `SqliteJournal.cs` 按持久列重开库，逐个切断领取后、外调后、落回执后、上层转发前。已接收未记账的目标记录完整业务键及原字节，持有者 A 迟到与 B 按有效期重新领取交错，不应增加有效业务提交数。负控丢弃 prior_unknown 并把后次拒绝写 Dead，必须检出错误终态。REL25 在 `tests/Kx.Reliability.Sqlite.Tests/OrderedRecoveryTests.cs` 用两个真实会话，收 2 后重启、1 先提交游标再丢确认。再开库补 3，核对原 Operation 和连续前缀。负控强行取最大号跳过缺口，2/1/3 必须漏掉 1。分两次提交游标与业务的负控必须观察到错位。M3 不需要真实队列。
 
 2026-12-23 在 Python 3.15.3 自带 SQLite 3.55.0（文件库双连接）、Node 24.23.0、Wrangler 4.176.0、Miniflare 5.20261216.0、workerd 1.20261216.1（compatibility_date=2026-12-01，本地 D1 batch 与 DO transactionSync）分别做了以下按序探针。无 Kx 运行时代码、真实网络或云账单验证。REL08 在实际适配器中保持同一组对照，每次重新读库。另以两个独立请求验证 DO 跨调用可见性。
 
@@ -118,6 +125,9 @@ for guard in (1,0):
 
 ## M4 发布验收
 
+- 主包发布消费者去掉 Sqlite 与所有云包，单独测试空目标表、普通收件和顺序收件。Sqlite 叶消费者重启并按原键读回上述两类记录。回退前保留旧线路、原账本、所有未决页、操作键、可核实目标与历史错误码。撤权后 Pump、补投、Drain 均不得进入受保护业务。F17 在真实主库按 REL24 / REL25 重跑，F16 加真实队列与 MSG21，E17 另验接单与业务完成之间退出。没有 C 的队列、数据库时钟和外层提交证据，不可签云端通过。
+- 在下表锁定的 Temporal Server 源树用 Go 1.27.4 跑 `go test -count=1 ./common/retrypolicy`、`go test -count=1 ./service/matching -run 'TestBacklogManager_Pri_Suite/TestCompleteTask_OutOfOrder$'` 均通过。SQLite 3.55.0 对 `SELECT coalesce(?+30000<? AND ?<8,0)` 绑定 now=0、(截止,attempt)=(30001,1)/(30000,1)/(90000,8)/(NULL,1) 得 1/0/0/0。Python 3.15.3 用 itertools.permutations(range(1,6)) 遍历 120 种次序，每组追加首号。SQLite 按号唯一插入，首插同事务做 `mask=mask | (1 << (n-last-1))`，循环在低位为 1 时同事务写 last+1 对应业务、last 加 1 和 mask 右移。120 组均为 (5,0) 且有 5 条业务行。把游标直接改成 max(last,n)，输入 2/1/3 只写 2 和 3。该有限模型未覆盖主包、宿主权限、工作线程与真实队列故障。
+
 独立安装两个包，最小可靠包不引入 SQL。NativeAOT 与当前 NetWasm（N） 分轨重放主包模型与对应已验证宿主。以 1/8/16 个变更及 1%/50% 重复率对比直接手写事务，记录每次 batch 数、持有的缓冲字节、失败回收、每秒有效提交和 p99。每次 Commit 写入最多一批，零误投与零过期写入为硬门槛。
 
 - 将 REL17 的队列入口纳入 `dotnet kx test-slice worker`，REL18–REL21 的持久行为纳入 `dotnet kx test-slice jobs`。REL21 的精简模型单列，产品测试须在真实 Journal 上复放相同三个中断点。交付各目标状态、核对次数、操作及业务行计数，禁止仅以全批 Done 判定。
@@ -135,6 +145,8 @@ for guard in (1,0):
 
 ## 上游行为与实施映射
 
+Temporal Server 固定在 `3d5633b060526deb3c357ed5158a7518b1004c45`，[MIT 许可](https://github.com/temporalio/temporal/blob/3d5633b060526deb3c357ed5158a7518b1004c45/LICENSE#L1-L23) 列明 Temporal 和 Uber 的版权及副本声明要求。仅对照行为与测试，不引入服务端、SDK 或 Go 依赖。
+
 唯一主参照为 Spring Modulith 的事件发布登记机制。读取稳定版 2.2.0 与 main 提交 `9115f1d89ff292f97c2d5db7f771d3611af9834b` 的 [DefaultEventPublicationRegistry.java · store](https://github.com/spring-projects/spring-modulith/blob/9115f1d89ff292f97c2d5db7f771d3611af9834b/spring-modulith-events/spring-modulith-events-core/src/main/java/org/springframework/modulith/events/core/DefaultEventPublicationRegistry.java#L102) 和 [DefaultEventPublicationRegistryUnitTests.java · releasesInProgressPublicationsIfPublishingTransactionDoesNotCommit](https://github.com/spring-projects/spring-modulith/blob/9115f1d89ff292f97c2d5db7f771d3611af9834b/spring-modulith-events/spring-modulith-events-core/src/test/java/org/springframework/modulith/events/core/DefaultEventPublicationRegistryUnitTests.java#L266)。采用 main 新增的提交失败清理语义，Kx 将注册记录和写集放入同库原子边界，避免依赖 JVM 事务同步器。下表去重键、租约、字节格式与宿主中断均为 Kx 增补测试。
 
 | 顺序 | 上游源码 | 上游测试 | Kx 落点与差异 | 验收 |
@@ -148,5 +160,7 @@ for guard in (1,0):
 | 7 | [JdbcEventPublicationRepositoryV2.java · findIncompletePublications](https://github.com/spring-projects/spring-modulith/blob/9115f1d89ff292f97c2d5db7f771d3611af9834b/spring-modulith-events/spring-modulith-events-jdbc/src/main/java/org/springframework/modulith/events/jdbc/JdbcEventPublicationRepositoryV2.java#L474) | [JdbcEventPublicationRepositoryV2IntegrationTests.java · shouldSilentlyIgnoreNotSerializableEvents](https://github.com/spring-projects/spring-modulith/blob/9115f1d89ff292f97c2d5db7f771d3611af9834b/spring-modulith-events/spring-modulith-events-jdbc/src/test/java/org/springframework/modulith/events/jdbc/JdbcEventPublicationRepositoryV2IntegrationTests.java#L233) | `SchemaV1.cs` 保留原始 BLOB，明确拒绝损坏状态，不沿用跳过无法反序列化对象的行为。 | REL10 空 BLOB 与 NULL 可区分，REL11 升级中断后未决行零自动重发。 |
 | 8 | [DefaultEventPublicationRegistry.java · store](https://github.com/spring-projects/spring-modulith/blob/9115f1d89ff292f97c2d5db7f771d3611af9834b/spring-modulith-events/spring-modulith-events-core/src/main/java/org/springframework/modulith/events/core/DefaultEventPublicationRegistry.java#L102) | [DefaultEventPublicationRegistryUnitTests.java · usesCustomClockIfConfigured](https://github.com/spring-projects/spring-modulith/blob/9115f1d89ff292f97c2d5db7f771d3611af9834b/spring-modulith-events/spring-modulith-events-core/src/test/java/org/springframework/modulith/events/core/DefaultEventPublicationRegistryUnitTests.java#L56) | Prepare 一次读取时钟，每个目标独立编码和持久化。 | REL18 两个意图同一时刻、不同键，重投时不改时间。 |
 | 9 | [JdbcEventPublicationRepositoryV2.findIncompletePublications](https://github.com/spring-projects/spring-modulith/blob/9115f1d89ff292f97c2d5db7f771d3611af9834b/spring-modulith-events/spring-modulith-events-jdbc/src/main/java/org/springframework/modulith/events/jdbc/JdbcEventPublicationRepositoryV2.java#L473-L479) | [shouldPersistAndUpdateEventPublication](https://github.com/spring-projects/spring-modulith/blob/9115f1d89ff292f97c2d5db7f771d3611af9834b/spring-modulith-events/spring-modulith-events-jdbc/src/test/java/org/springframework/modulith/events/jdbc/JdbcEventPublicationRepositoryV2IntegrationTests.java#L108-L135) | 沿用 Spring Modulith 先查未完结发布再核实状态的做法，只分页返回待核摘要。 | REL22 分租户翻页，越权零查询，已处理项零重发。 |
+| 10 | [IsRetryableFailure](https://github.com/temporalio/temporal/blob/3d5633b060526deb3c357ed5158a7518b1004c45/common/retrypolicy/retry_policy.go#L27-L62) | [TestIsRetryableFailure](https://github.com/temporalio/temporal/blob/3d5633b060526deb3c357ed5158a7518b1004c45/common/retrypolicy/retry_policy_test.go#L15-L63) | 先按终止、取消和超时分类。已外调的未知结果须另核去重能力和有效期。 | REL24 单次未发不能抹掉先前未知。 |
+| 11 | [priTaskReader 连续推进](https://github.com/temporalio/temporal/blob/3d5633b060526deb3c357ed5158a7518b1004c45/service/matching/pri_task_reader.go#L483-L511) | [TestCompleteTask_OutOfOrder](https://github.com/temporalio/temporal/blob/3d5633b060526deb3c357ed5158a7518b1004c45/service/matching/backlog_manager_test.go#L706-L735) | 按连续前缀推进，业务写与前缀一起提交。 | REL25 先收 2 不应用，补 1 再按序提交。 |
 
 并行顺序为 1 先行，2 和 4 可凭同一记录模型并行，3 接 2，5 接 4，6 和 7 在两条路径汇合后独立验证。回退时停止新租约与迁移，强读操作表、意图表和 schema 版本；仅切回能完整读取现有行的构建。无法证明外部结果时保留待核对状态。

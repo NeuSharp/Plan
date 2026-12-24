@@ -53,9 +53,19 @@ RS13 在 `AdmissionTests.cs` 单测在线替换。旧实例 Concurrency=PerTenan
 - M1 在 `ReadFallbackTests.cs` 预置报价 100、参考价 90，固定同一 Pricing 身份。M2 在主包 ReadFallback.cs 实现手工入口。M3 以独立实例设置 Minimum=1、Window=1、MaxAttempts=1、OpenMs=30000。先以一次可重试的上游失败打开熔断器。新请求在 t=29999 读到 90，Original 保留 open，读委托 0 次、local 1 次、样本数不变，Active=Waiting=0。t=30000 唯一探针返回 100，local 累计仍为 1。busy 和 queue_timeout 各在独立实例重放。再给 RS13 的旧实例装 ReadFallback，A 持槽 B 排队，满载时 C 返回 busy/true，随后停收摘除 B，D 晚到。C、B、D 使用同一有效父上下文，均未进入 read，local 次数依次 1、0、0。把 stopped 合回 busy 应误调两次。
 - M4 单独测试 Unknown 超时、已确认的业务拒绝、未分类异常和停收，local 均为 0。local 内取消父令牌必须传播原取消，不得交付 90。用失败改写为 Confirmed 的变体检出原错误丢失，关闭显式兜底后重放 RS14。全程不经过缓存写端、网络替补或第二层重试。
 
+### RS17 · 共享容量内只做一次调用
+
+在 `tests/Kx.Resilience.Tests/SharedCapacityTests.cs` 使用 `Options(MaxAttempts:1,TotalMs:100,AttemptMs:20,Concurrency:1,PerTenant:1,QueueSize:0,QueueWaitMs:0)`、Never、无键。M1 冻结已有 RunAsync 与 Attempt 的调用形式，无新增公开类型。M2 只消费实际 Core 和 Resilience，不引入跨进程包。在两个独立实例中分别暂停一次调用，均可获得各自唯一的本地槽，总数为 2。在同一实例加第三个请求得 busy、NotSubmitted，回调零次。两实例的计数之和不得充当全局许可。首个回调在 t=20 收到取消，t=50 才退出，此前本地槽不能复用。重建另一个实例不得改变首个实例的 Active。
+
+M3 用三次独立脚本分别返回明确未受理且 RetryAfterMs=300、仅知响应丢失、计时器响后才确认。对每项检查回调 1、等待 0，分别保留 NotSubmitted 和 300、Unknown、Confirmed。预先开路、停收与父取消三种场景都无传输。把明确未受理的脚本改成 Retryable=true 且 RetryAfterMs=1、故意配置 MaxAttempts=2、jitter 固定为 0，必须观测到第二次调用并让单次断言失败。M4 净空安装检查运行包仍只直接引用 Core。
+
+在 F41 的 TenantCapacity 驱动复跑 [GV01](governance.md)。等待的 B1 在 RunAsync 外，两个本地实例 Waiting 都为零。B1 获准后让本地上游已 Open，则上游调用 0，核对后释放 B1 一次。另一轮 A2 调用结束却没有远端停机证据，本地 Active=0、共享占用仍为 1，重开后仍禁止补启动。E24 再用真实延期所有者核对传输尝试次数与实际等待。分开保存本地调用、容量归还、持久延期、余额核对证据。
+
+本地反例在 2026-12-24 用 SDK 11.0.101、Microsoft.AspNetCore.App 11.0.1 共享框架中的 System.Threading.RateLimiting 完成。新建独立 net11.0 控制台，仅研究工程加该框架引用。以 `dotnet run -c Release` 在两个 ConcurrencyLimiter 各设置 PermitLimit=1、QueueLimit=2、OldestFirst，各 AttemptAcquire(1) 都成功。在第一个实例 AcquireAsync 两项，第三项被拒绝。取消队首得原令牌。原持有人连续两次 Dispose，只有第二个等待者获准，此时剩余 0，最后归还后剩余 1。源码及测试按下表 .NET runtime 的 MIT 许可提交核对，运行的发行程序集版本为 `11.0.1+d203efbcc95e6e682202de9bfe890a1bfd20a3f9`。两份证据各自记录。该实验不验证分布式容量，产品不引入研究框架依赖。
+
 ## M4 发布验收
 
-归档 RS01–16 的时序、计数和错误证据。从实际 NuGet 分别消费单次、全策略两个程序，对比直调完成值、同步抛错、异步完成、退避取消与 8 个并发请求，NativeAOT、当前 NetWasm（N） 分轨记录 p50/p99、每次所分配对象与 CPU、排队峰值、压缩尺寸。10000 次拒绝后无遗留等待者、没有后台任务、无超预算新尝试，运行时依赖中不允许 Polly、ASP.NET Core 或宿主 SDK。
+归档 RS01–17 的时序、计数和错误证据。从实际 NuGet 分别消费单次、全策略两个程序，对比直调完成值、同步抛错、异步完成、退避取消与 8 个并发请求，NativeAOT、当前 NetWasm（N） 分轨记录 p50/p99、每次所分配对象与 CPU、排队峰值、压缩尺寸。10000 次拒绝后无遗留等待者、没有后台任务、无超预算新尝试，运行时依赖中不允许 Polly、ASP.NET Core 或宿主 SDK。
 
 ## 文档校验
 
@@ -78,5 +88,6 @@ RS13 在 `AdmissionTests.cs` 单测在线替换。旧实例 Concurrency=PerTenan
 | 7 | [CircuitStateController.cs · Dispose](https://github.com/App-vNext/Polly/blob/2f2627dd1dc7e28d3112aef375ad55f4152c45fb/src/Polly.Core/CircuitBreaker/Controller/CircuitStateController.cs#L253) | [CircuitStateControllerTests.cs · Disposed_EnsureThrows](https://github.com/App-vNext/Polly/blob/2f2627dd1dc7e28d3112aef375ad55f4152c45fb/test/Polly.Core.Tests/CircuitBreaker/Controller/CircuitStateControllerTests.cs#L164) | `ResiliencePipeline.StopAccepting` 摘除等待项，Inspect 只暴露进程内快照，重启时清空实例态，外部写入仍需独立核对。 | RS08 另一实例不变，RS09 新实例计数全零，RS13 / F18 在线切换保留在途，未知非幂等调用不重发。 |
 | 8 | [RetryAspect.retryAroundAdvice](https://github.com/resilience4j/resilience4j/blob/f1c3be8e79d09c70d457b2f89c3f89d03f1b5720/resilience4j-spring6/src/main/java/io/github/resilience4j/spring6/retry/configure/RetryAspect.java#L104-L119) | [RetryConfigurationSpringTest.testAllCircuitBreakerConfigurationBeansOverridden](https://github.com/resilience4j/resilience4j/blob/f1c3be8e79d09c70d457b2f89c3f89d03f1b5720/resilience4j-spring6/src/test/java/io/github/resilience4j/spring6/retry/configure/RetryConfigurationSpringTest.java#L52-L88) | 具名策略取自闭合装配图，方法只接一个重试所有者，用户 Options 覆盖默认。 | RS14 默认最多三次，显式两次，开路后零次。 |
 | 9 | [Resilience4j Spring FallbackExecutor.execute](https://github.com/resilience4j/resilience4j/blob/f1c3be8e79d09c70d457b2f89c3f89d03f1b5720/resilience4j-spring6/src/main/java/io/github/resilience4j/spring6/fallback/FallbackExecutor.java#L24-L40) | [testPrimaryMethodExecutionWithFallback](https://github.com/resilience4j/resilience4j/blob/f1c3be8e79d09c70d457b2f89c3f89d03f1b5720/resilience4j-spring6/src/test/java/io/github/resilience4j/spring6/fallback/FallbackExecutorTest.java#L26-L42) | 保留显式选用兜底的体验，静态泛型委托取代按名反射，保留原管道回执。 | RS15 开路零上游调用，未知结果零兜底。 |
+| 10 | [.NET ConcurrencyLimiter.Release](https://github.com/dotnet/runtime/blob/9ab2f025191d4acbd4be4b390ee2054933a535a0/src/libraries/System.Threading.RateLimiting/src/System/Threading/RateLimiting/ConcurrencyLimiter.cs#L246-L278) | [CanCancelAcquireAsyncAfterQueuing](https://github.com/dotnet/runtime/blob/9ab2f025191d4acbd4be4b390ee2054933a535a0/src/libraries/System.Threading.RateLimiting/tests/ConcurrencyLimiterTests.cs#L565-L586) | 对照单实例队列取消和退还。持久分片在调用前等待，单次管道关闭本地等待。 | RS17 两实例可各取一槽，未确认停止时跨实例占用保留。 |
 
 第 1 步冻结计数口径，第 2/4/5/6 步并行。第 3 步在 2 与 4 完成后联合验证，再汇合至 7。回退先停止新请求进入旧实例，等在途回调真正结束后释放资源；恢复旧配置也必须保持已知不安全写入只调用一次，旧等待队列不恢复。

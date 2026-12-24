@@ -4,7 +4,9 @@
 
 ## M1 · 独立冻结
 
-固定 Design 的 `cloudflare.md` 公开声明，向依赖方交付完整的可移植签名、能力键和失败通道。CF6 先冻结预期，M2 只引用 Runtime，分别编译全部对象端口替身和独立调用者，检查八个 Supports 键及未知键 false。删除 ICfR2Create 或引入 Providers 的反向边必须失败。分 `src/Kx.Cloudflare.Runtime/`、`src/Kx.Cloudflare.Runtime.SharpFlare/` 与各自 `tests/<包名>.Tests/`。Runtime 下按 Bodies、Environment、Kv、Queue、Trigger、Workflow、Sockets、Ai、Service、R2 分文件。按本模块公开签名先写两种独立夹具，一种完整回放调用序列，一种严格执行租约和读取状态。缺少任一能力、对象已过期或传入错误类型时，要求零次宿主调用。不得等待具体 SDK 才冻结规范。
+固定 Design 的 `cloudflare.md` 公开声明，向依赖方交付完整的可移植签名、能力键和失败通道。CF6 先冻结预期，M2 只引用 Runtime，分别编译全部对象端口替身和独立调用者，检查九个 Supports 键及未知键 false。删除 ICfR2Create 或引入 Providers 的反向边必须失败。分 `src/Kx.Cloudflare.Runtime/`、`src/Kx.Cloudflare.Runtime.SharpFlare/` 与各自 `tests/<包名>.Tests/`。Runtime 下按 Bodies、Environment、Kv、Queue、Trigger、Workflow、Sockets、Ai、Service、R2 分文件。按本模块公开签名先写两种独立夹具，一种完整回放调用序列，一种严格执行租约和读取状态。缺少任一能力、对象已过期或传入错误类型时，要求零次宿主调用。不得等待具体 SDK 才冻结规范。
+
+CF18–CF21 另冻结 AtomicObject.cs、ObjectRoute.cs、R2Multipart.cs 及已有 Queue.cs 的声明。在本模块准备调用代、操作表、命令和原始帧的独立正反预期。明确 do.route 与 do.atomic 两种对象只能在各自入口登记。记录错误码与 Observation 的组合，禁止等待业务包或引入数据库。
 
 ## M2 · 两条并行工作
 
@@ -18,6 +20,8 @@
 * CF3 / F23 在 AiTests.cs 经 ICfAi 分别注入同次 429 且明确未受理、同次 429 但受理不明、仅异常文本含 429 的已发断线。前两项报 cloudflare.rate_limited，观察依次为 NotSubmitted、SubmittedUnknown，末项 cloudflare.transport / SubmittedUnknown。各只派发一次，无备用路由。组合消费对照 [AI-01](ai.md)，仅首项可标 Retryable。宿主缺乏可信状态时记录未验证。
 
 * CF1/9 以仍在运行的同租户 A、B 验证事件归属。A 暂停且未关，B 调 A 的 Head 报 expired、派发 0，恢复 A 后同一端口 Head 成功。交换恢复顺序再测。把当前代替换为端口自身代号必须检出。CF3 只登记 Orders，orders 工厂 denied，create=0。仅撤回 Orders 的 start 保留 status，旧句柄只能查。恢复后新绑定才可启动。CF17 单独撤下同槽 body.read，预检拒绝，运行时旧槽新增 Get=0、Head=1，其他槽授予正文不能补足。撤权前已开的正文下次读拒绝，底层关闭一次。M3 再以真实宿主重放，未能证明续体身份时不开放并发共享。
+
+CF18–CF21 在 `tests/Kx.Cloudflare.Runtime.Tests/CommandTests.cs` 只引 Runtime，手写委托、route、事务和桶的严格替身。0 与 262144 字节命令及回执正常，262145 拒绝。键 256/257、值 65536/65537、128/129 次及 16/17 次最大值写入各测边界和回滚。手排事务时刻 999、999、998，同一委托重复读取不变。CF19 对空字符串与 null 分开断言，CF20 帧 120000/120001、批 100/101、总字节 240000/240001，CF21 片号 0、1、10000、10001。移除任一扩展接口，调用者必须无法编译。替身只验证接口和预期，M3 才判宿主可用。
 
 ## M3 · 真实绑定与故障
 
@@ -34,9 +38,28 @@ CF6 / E06 在 `tests/Kx.Cloudflare.Runtime.SharpFlare.Tests/R2UploadTests.cs` �
 
 1. CF1/2/3/9 在 `tests/Kx.Cloudflare.Runtime.SharpFlare.Tests/CapabilityTests.cs` 输入同槽同版本但不同签名的两项，必须在注册前失败。六参数 RuntimeBindings 默认无资格。七参数使用可记录的 IRuntimePolicy，断言收到槽、操作与版本 1。依次让检查器拒绝、返回未知枚举值、抛错，预期 denied、unsupported、unsupported，均零派发。授予一次后在本次调用已派发时撤回，旧调用结算一次，下一调用零派发。仅为槽 K 开放 kv.get，读取成功，PUT 报 cloudflare.unsupported 且 Observation=NotSubmitted。换未授权别名报 cloudflare.denied。只给 queue.send 时调用 send_batch，单发和批发计数均为 0。移除 retry 后禁止注册消费入口，平台留存原消息。只给 r2.put 不给 create_only 时不触发条件创建。把非 runtime 行混入清单时预检失败。每次检查 CF8 计数未增加。
 
+### CF18–CF21 每个宿主能力单独取证
+
+**CF18 / F10。** 在 `src/Kx.Cloudflare.Runtime.SharpFlare/AtomicObject.cs`、ObjectRoute.cs 和同包的 `runtime/atomic.mjs` 实现。私有导入挂在 sharpflare.host，符号均带 `kx_cf_runtime_v1_`，原 SDK 及 SQL companion 不变。sync(JSObject storage,int token) 返回 int，get(JSObject storage,string key) 返回 byte[]?，put(JSObject storage,string key,byte[] bytes) 和 delete(JSObject storage,string key) 返回 void。同步导出 apply(int token,long nowUnixMs) 返回 int。ABI 以 W6/W10 实际 import/export 签名为准，时间按实测的 JS BigInt 对接 i64，不可把毫秒传成截断的 i32。token 按调用代登记正整数，在实例内分配，不复用，耗尽时拒绝新事务。每次回调核对当前实例、token、调用代、状态和唯一委托。回执字节或原错留在本轮登记项。apply 正常返回 1，故障返回 0。JS 在 transactionSync 内遇到 0 抛本轮私有哨兵，其他非 1 或 Promise 一律抛协议错误。仅 transactionSync 外捕获同一哨兵才回报已回滚。缺少对应回调、未知宿主异常、释放保存点失败按未决处理，finally 清空临时登记。禁止捕获错误后从宿主事务内正常返回。
+
+1. `tests/Kx.Cloudflare.Runtime.SharpFlare.Tests/AtomicObjectTests.cs` 与真实入口都让首次写 v=07 80 ff、op=01 后抛错，独立读应全缺失。改为只在托管侧吞掉错误、让 JS 正常返回作为负控，必须检出可见写。用空值验证 Get 非 null，删除两次再读 null。Get 返回数组改成 09 不影响下次读。委托捕获第 129 次读取的失败也必须回滚。分别注入迟到 token、重入、故障后无回调、重复回调、读到非二进制及回执溢出。
+2. 新对象 a 同一命令竞争两次，从强读检查回执再写 v、op。仅一次新增，另一次复用；独立 b 保持空。注入事务完成后响应丢失、部分响应、500、正文多一字节，均 SubmittedUnknown，零补投。停掉进程，同状态重启后只读确认。取旧对象包装再用时零访问。F40、F41、F42 各取同一个路由驱动，分别绑定其私有协议，不复用已验证的身份或存储。验证明确拒绝与未决结果在调用方分开处理。
+3. `ObjectRouteTests.cs` 校验唯一 POST、固定地址、媒体类型、原始字节与释放计数，传入用户 URL、额外头、未经授权的转发请求应在业务入口前失败。停用同槽 body.read，路由派发为 0。拦截件只留操作、观察和字节数。CF19 对同名 a 分别从受审部署送 enam、weur，捕获两次传入选项及实际分区读回；验证无提示走 SDK、缺桥或错误提示时无 stub、无新对象、无回退。本地不判物理位置。云端按部署限制逐项核实，若只有机房头、提示或其他槽授权，一律不能为硬驻留需求签收。
+
+**CF20 / F10。** QueueBytes.cs 只补一次二进制 sendBatch 和原始入站形状检查。发送两帧 00 ff 80、01 ff 80，接收先记录字节与尝试数，首条 Ack，次条仅首次 Retry(0)。等待重新投递，三项观测应为 (0,1)、(1,1)、(1,2)，按首字节和次数比对多重集。另用同一值的 JSON 数组、裸 ArrayBuffer 发送，均不得计成功。入站 text、伪造 attempts、批内 ID 重复、后项非二进制均在任何 Ack 前拒绝。注入第二项决定失败，前一项不重做。保留 CF8 派发和未知计数。再将 AlwaysFail 消息送隔离夹具，核对第 4 次尝试之后进入独立死信队列且未回源。真实队列逐项核对，不以本地版本的模拟保留时长计算生产丢失率。
+
+**CF21 / F10。** R2Multipart.cs 绑定同一 R2 工厂，分别记录 create、part、complete、abort 次数和大小。Create 后用新事件恢复，发送 5242880 个 07 与尾 00 ff 80，Complete 一次应回全长 5242883。交给独立读取者检查偏移 5242879 长度 4 及 [7,0,255,128]。在另一会话中止后 resume 仍可能成功，后续写拒绝，不能写恢复完成。测试只给 r2.put 或缺任一分片位，普通 put 的资格不变。完整覆盖取消、回执丢失和独占键交给 F11 复核，F10 无需加载 Providers。
+
+**原生对照复验，2026-12-24。** Node 24.23.0、Wrangler 4.176.0、workerd 1.20261216.1，compatibility_date=2026-12-01。新建独立目录，以入口 probe.mjs 声明 D 为 SQLite DO 类 Cell，R 为测试 R2，Q 的 producer 和 consumer 同为 edge-q，max_batch_size=2、max_batch_timeout=1、max_retries=3、dead_letter_queue=edge-failed。执行 `wrangler dev --local --no-latest --ip 127.0.0.1 --port 39134 --persist-to ./state`。按下面的请求顺序执行，每个变更请求仅一次。
+
+* /tx 的 a 对象先在 storage.transactionSync 中对 storage.kv 写 v=[1]、bad=[0] 后抛错，外面读两者都缺失。再用 Promise.all 两个独立 stub 同时提交，回调有 receipt 则直接返回 duplicate，无则递增 v 并将新值写 receipt。实际 applied 和 duplicate 各一次。换提示读 a 仍为 1，换名 b 为 0。重启同状态，a 仍为 1，未见 bad。
+* /send 使用 `Q.sendBatch([0,1].map(i => ({body:Uint8Array.of(i,255,128),contentType:"bytes"})))`，queue 入口按上述决定，把各项写为 R 的 q/正文十进制串/attempts。四秒后读到 q/0-255-128/1、q/1-255-128/1、q/1-255-128/2。/negative 只将 Uint8Array 改成其 .buffer 实测被拒，未留下记录。R2 部分按 [P12](providers.md) 的两次进程复验。JS 结果只证明该本地平台行为，C# 直调与最小事务探针见 [W10](wasm.md)，不能合并成产品资格。
+
+**F10 / E26 的 CPU 归属。** 独立阶段后，`tests/framework/F10/InvocationEvidenceTests.cs` 的组合宿主显式引用 Core、Usage、Usage.Cloudflare、Cloudflare.Runtime 和实际所需宿主适配器，单独的日志接收端不引用 SharpFlare。按 [US-14、US-15](usage.md) 先登记每次 invocation，再提交调用并核对一个保留标记。N 在真实 Worker 事件中验证登记和标记，平台 CPU 缺失必须记 null。另跑 US-14 的受控日志正反例，明确标回放。C 用同一 N 原件及获准的独立日志接收端，核对真实 CPUTimeMs、脚本、事件、部署、时间、覆盖率和唯一标记。w1=3、w2=0 同毫秒乱序且 w1 重放三次的夹具只得两项、总计 3；缺 w1 不可算成 0，批次 CPU 禁止重复分给每条。另交单次失败、冷启动、队列重投与 DO 子调用各自可证或缺测的记录。E26 只收脱敏匹配数、缺测、实际尝试与校正证据，不能把 BridgeStats 或等待时长当 CPU。无远端权限保留 C 缺测并关闭精确归因。
+
 ## M4 · 独立消费与证据
 
-用仅 KV、仅回执、仅消息、数据库加 Runtime 四个消费者验证依赖闭包和可达的 JS 导出。按 [WASM](wasm.md) 分列记录每种能力的 BCL、workerd、真实宿主、资源和许可结果。对照手写绑定，记录同样数据的跨桥次数、复制字节、峰值、冷启动、p95 和终止后未释放句柄数。最后一项必须为零。归档 `artifacts/framework/<sha>/cloudflare/M4/` 下的 CF1–CF4、CF6–CF9、CF16、CF17、CF-Assets、F10、SQ 交接摘要和各入口的独立结论。能力掉级时禁用对应入口并回退先前合格的适配版本，不影响纯管理调用或可移植端口。
+用仅 KV、仅回执、仅消息、数据库加 Runtime 四个消费者验证依赖闭包和可达的 JS 导出。按 [WASM](wasm.md) 分列记录每种能力的 BCL、workerd、真实宿主、资源和许可结果。对照手写绑定，记录同样数据的跨桥次数、复制字节、峰值、冷启动、p95 和终止后未释放句柄数。最后一项必须为零。归档 `artifacts/framework/<sha>/cloudflare/M4/` 下的 CF1–CF4、CF6–CF9、CF16–CF21、CF-Assets、F10、SQ 交接摘要和各入口的独立结论。能力掉级时禁用对应入口并回退先前合格的适配版本，不影响纯管理调用或可移植端口。
 
 ### CF16 · 新建 Shop 后的首个 Worker 事件
 
@@ -64,6 +87,8 @@ W7 逐文件比较两个 Compile 集合与内容，删掉 Worker 链接且仅引
 3. M3 在 `tests/Kx.Cloudflare.Runtime.SharpFlare.Tests/Assets/` 由隔离项目比较最小 fetch、KV、回执、队列、仅数据库和回执加数据库。最后两项留到 F10 在 SQ-BRIDGE 通过后联测，分别断言 SQL 独占、两套绑定并存。与 [W8](wasm.md) 用同一构建锁和基线比包、事件、ABI、绑定及实际调用。逐项删除 queue、DO 和 D1 后干净重建及复用输出目录重建，结果一致。KV 只保留 fetch 与 kv.get，queue、scheduled、tail 和 DO 入口为零，KV 读取一次，其他操作派发零次。
 4. M4 对 F10 归档实际还原图、选取表、SDK 基线差异和每个入口的正反运行结果。单包合同实验中用 SDK 11.0.101 和隔离 NuGet 源构造同图空壳，Runtime 只还原自身，R2 适配还原 Core、Providers、Providers.Cloudflare、Cloudflare.Runtime，强行在两者中编译管理端类型均报 CS0246。该实验仅覆盖依赖传播，Worker 与真实绑定必须单独执行。
 
+CF18–CF21 逐包归档 F10 所需的正反向量，另存真实门结果。分别安装只用路由、只用同步事务、单条队列、二进制批与分片的隔离消费者。只用路由时不得出现 SQL 或事务回调；只用事务时不得出现数据库或其他业务依赖。资格撤回先阻断相应新调用，等待已发结算并封存未决记录，旧版本不能解码时维持停写。workers-rs 0.9.0 对照提交的根 LICENSE 与 worker/Cargo.toml 均为 Apache-2.0，workerd 为 Apache-2.0，SharpFlare 0.2.1 为 MIT。只取行为与测试边界，不复制代码、工具或测试，不引入 Rust 依赖。
+
 ## 上游行为与实施映射
 
 唯一主参照为 SharpFlare 0.2.1 的 [CfEnv](https://github.com/sebastienros/SharpFlare/blob/88b9809fc8d9d5eebc8f53dede2d2a9756c38941/src/SharpFlare/CfEnv.cs) 和 [DesktopTestingFakesTests](https://github.com/sebastienros/SharpFlare/blob/88b9809fc8d9d5eebc8f53dede2d2a9756c38941/tests/SharpFlare.Tests/DesktopTestingFakesTests.cs)。保留公开绑定与入口约定，单独施加租约、精确字节及权限检查。仅对 SDK 缺口使用 workerd 的协议用例做补充对照。
@@ -82,5 +107,10 @@ W7 逐文件比较两个 Compile 集合与内容，删掉 Worker 链接且仅引
 | 10 | [CfEnv.GetBucket 与 GetRequiredBinding](https://github.com/sebastienros/SharpFlare/blob/88b9809fc8d9d5eebc8f53dede2d2a9756c38941/src/SharpFlare/CfEnv.cs#L136-L154) | [DesktopTestingFakesTests.FakeCfR2Bucket](https://github.com/sebastienros/SharpFlare/blob/88b9809fc8d9d5eebc8f53dede2d2a9756c38941/tests/SharpFlare.Tests/DesktopTestingFakesTests.cs#L73-L105) | 模板把固定槽的同一 Bucket 引用交给 RuntimeBindings，再按当前租户取得对象客户端，禁止在根缓存 | CF16 取消 A 不影响 B，旧包装新增调用 0 次 |
 | 11 | [r2-bucket.c++ 的 preconditionFailed](https://github.com/cloudflare/workerd/blob/d5599301371e2e0bc7232da1371eacdffb5c7d5f/src/workerd/api/r2-bucket.c%2B%2B#L791-L827) | [r2-test.js 的 rpc-conditional-metadata](https://github.com/cloudflare/workerd/blob/d5599301371e2e0bc7232da1371eacdffb5c7d5f/src/workerd/api/tests/r2-test.js#L831-L851) | 只为已知大小、精确标签、合法起点授予条件分段读取，通用范围仍需结构化越界证据。 | CF17 读旧标签不交付新内容，错误文本不决定区间。 |
 | 12 | [按导出决定入口](https://github.com/sebastienros/SharpFlare/blob/88b9809fc8d9d5eebc8f53dede2d2a9756c38941/src/SharpFlare.Sdk/Tasks/GenerateSharpFlareWorkerTask.cs#L116-L132) | [Execute_FetchOnly_OmitsUnusedHandlersAndDurableObjects](https://github.com/sebastienros/SharpFlare/blob/88b9809fc8d9d5eebc8f53dede2d2a9756c38941/tests/SharpFlare.Tests/GenerateSharpFlareWorkerTaskTests.cs#L160-L180) | 宿主按入口导出并核对薄桥、绑定与包清单，额外检查增量构建残留。 | CF-Assets 仅 KV 时查不到队列、数据库、管理入口或桥。 |
+| 13 | [transactionSync](https://github.com/cloudflare/workerd/blob/d5599301371e2e0bc7232da1371eacdffb5c7d5f/src/workerd/api/actor-state.c%2B%2B#L746-L790) | [回滚与嵌套](https://github.com/cloudflare/workerd/blob/d5599301371e2e0bc7232da1371eacdffb5c7d5f/src/workerd/api/tests/sql-test.js#L792-L871) | AtomicObject.cs 只开放单级同步子租约，要求失败越过回调。 | CF18 两行同回滚，重启后只见已确认值。 |
+| 14 | [get_by_name_with_location_hint](https://github.com/cloudflare/workers-rs/blob/c578afc352a49dc518fb482ffa77b687855777ee/worker/src/durable.rs#L157-L180) | [命名对象提示](https://github.com/cloudflare/workers-rs/blob/c578afc352a49dc518fb482ffa77b687855777ee/test/tests/durable.spec.ts#L111-L124) | ObjectRoute.cs 复用已有无提示调用，额外选项逐槽审核。 | CF19 提示不改逻辑归属。 |
+| 15 | [send_raw_batch](https://github.com/cloudflare/workers-rs/blob/c578afc352a49dc518fb482ffa77b687855777ee/worker/src/queue.rs#L681-L717) | [发送两项](https://github.com/cloudflare/workers-rs/blob/c578afc352a49dc518fb482ffa77b687855777ee/test/tests/queue.spec.ts#L31-L56) | QueueBytes.cs 保留一批一次，改用二进制视图。 | CF20 两帧不转文本。 |
+| 16 | [retry_with_options](https://github.com/cloudflare/workers-rs/blob/c578afc352a49dc518fb482ffa77b687855777ee/worker/src/queue.rs#L224-L245) | [失败后第二次投递](https://github.com/cloudflare/workers-rs/blob/c578afc352a49dc518fb482ffa77b687855777ee/test/tests/queue.spec.ts#L93-L133) | 逐条结算，不依赖上游样例的静态内存。 | CF20 只重试第二条。 |
+| 17 | [resumeMultipartUpload](https://github.com/cloudflare/workerd/blob/d5599301371e2e0bc7232da1371eacdffb5c7d5f/src/workerd/api/r2-bucket.c%2B%2B#L1221-L1226) | [失效上传](https://github.com/cloudflare/workerd/blob/d5599301371e2e0bc7232da1371eacdffb5c7d5f/src/workerd/api/tests/r2-test.js#L1768-L1791) | R2Multipart.cs 每次重新取得临时包装。 | CF21 恢复包装不证明上传存在。 |
 
 先做 1。2、3、4、7、9、12 可按独立契约并行。5 等 SQ-BRIDGE，6 等 9，8 等 2。10 和 11 先各验模板与对象端口，再接真实宿主。薄桥失败只关闭相应 operation 并保留旧资格列。已知版本的读取证明不能扩大到任意范围。

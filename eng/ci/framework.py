@@ -18,7 +18,7 @@ MODULES = set("""
 core aop generators analyzers configuration validation security cache sqlite cloudflare
 providers http rpc signalr streaming messaging resilience reliability execution integration
 diagnostics usage ai harness testing wasm ci serialization boot data repositories
-routing sharding projection migrations scheduler batch mcp management
+routing sharding projection migrations scheduler batch mcp management parallel governance credits
 """.split())
 ROLES = {"portable", "compiler", "bridge", "host", "tool", "testing", "service"}
 
@@ -37,7 +37,7 @@ def catalog(packages, gates):
     require({p["module"] for p in packages} == MODULES - {"ci", "wasm"}, "Module coverage")
     by_name = {p["package"]: p for p in packages}
     roles = {name: p["role"] for name, p in by_name.items()}
-    require(len(names) == 76 and set(roles.values()) == ROLES, "Package coverage or roles")
+    require(len(names) == 84 and set(roles.values()) == ROLES, "Package coverage or roles")
     refs = {}
     for name, p in by_name.items():
         require(re.fullmatch(r"[A-Z][A-Za-z0-9]*(?:\.[A-Z][A-Za-z0-9]*)*", name), name)
@@ -106,12 +106,12 @@ def impact(changed, data):
 
 def flows(gates):
     rows = table("flows.tsv", "id owner gates name fixture cut assertion recovery")
-    require(distinct([r["id"] for r in rows], "flows") == {f"E{i:02}" for i in range(1, 23)},
+    require(distinct([r["id"] for r in rows], "flows") == {f"E{i:02}" for i in range(1, 27)},
             "Scenario roster")
     covered = set()
     owners = {g["id"]: g["owner"] for g in gates}
     leads = ("aop reliability rpc integration harness providers wasm execution ci boot repositories "
-             "data boot data boot http reliability sharding scheduler mcp management migrations").split()
+             "data boot data boot http reliability sharding scheduler mcp management migrations parallel governance credits usage").split()
     for row in rows:
         cases = distinct(row["gates"].split(","), row["id"])
         require(row["owner"] == leads[int(row["id"][1:])-1] and
@@ -145,6 +145,10 @@ def flows(gates):
         "E20": "38 21",
         "E21": "39 22",
         "E22": "35",
+        "E23": "40 01 10 11 15 16 17 19 26 36 37",
+        "E24": "41 40 10 16 18 19 21 26",
+        "E25": "42 41 40 05 10 16 17 19 22 26",
+        "E26": "22 10 11 16 17 19 21 23 26 30 39 40 41 42",
     }.items():
         require(["F" + step for step in required.split()] ==
                 next(r["gates"].split(",") for r in rows if r["id"] == flow), "Missing application path " + flow)
@@ -171,6 +175,7 @@ PRODUCT = (
     boot/BT11/E15/P0 data/DA14/E14/P1 repositories/RP17/E14/P1 routing/RT01/E18/P0
     sharding/SH01/E18/P1 projection/PJ01/E14/P1 migrations/MG01/E22/P0 scheduler/SC01/E19/P1
     batch/BA01/E19/P1 mcp/MC01/E20/P1 management/CM01/E21/P1
+    parallel/PL01/E23/P1 governance/GV01/E24/P0 credits/CR01/E25/P0
     """
 ).split()
 
@@ -237,7 +242,7 @@ def references(content, path):
 TARGET_GROUPS = {
     "M,A,N": "01 02 03 15 18 21 22 25 32",
     "M,A,N,B": "04 12 13 28",
-    "M,A,N,C": "06 09 17 20 24 30 31 33 34 36 37",
+    "M,A,N,C": "06 09 17 20 24 30 31 33 34 36 37 40 41 42",
     "M,N,C": "05 11 16 19 23",
     "N,B,C": "14",
     "N,C": "10 26",
@@ -252,6 +257,9 @@ REQUIRED_TARGETS = {"F" + k: set(cols.split(",")) for cols, ids in TARGET_GROUPS
 # Removing a still-valid case ID is different from misspelling it.
 REQUIRED_CASES = {}
 CONSUMER_CASES = {
+    "F40": "parallel=PL01+PL02+PL03+PL04+PL05+PL06+PL07+PL08+PL09+PL10+PL11+PL12+PL13+PL14+PL15+PL16,execution=EX32,reliability=REL24,messaging=MSG21,cloudflare=CF18+CF19+CF20,providers=P9+P10,core=C02",
+    "F41": "governance=GV01+GV02+GV03+GV04+GV05+GV06+GV07+GV08+GV09+GV10+GV11+GV12+GV13,resilience=RS17,cloudflare=CF18+CF19,core=C02",
+    "F42": "credits=CR01+CR02+CR03+CR04+CR05+CR06+CR07+CR08+CR09+CR10+CR11+CR12+CR13+CR14+CR15+CR16,core=C02,cloudflare=CF18",
     "F01": "core=C02+C03+C13+C14+C15,security=SEC03",
     "F02": "aop=A02+A04+A12+A14+A15+A16+A17,core=C08,security=SEC02,validation=VAL05,resilience=RS07+RS14,cache=CA05,diagnostics=DG-02,usage=US-01,boot=BT03",
     "F03": "configuration=CFG04+CFG08+CFG09+CFG10+CFG11+CFG12,validation=VAL04,security=SEC08,boot=BT03,testing=T10",
@@ -261,23 +269,23 @@ CONSUMER_CASES = {
     "F07": "generators=G07+G08+G09+G10+G11+G12+G13+G14+G15+G16,core=C10+C14,aop=A08+A13+A15+A16,configuration=CFG02,validation=VAL01,security=SEC07,cache=CA01,serialization=J06+J11,http=KXHTTP001,signalr=H01,rpc=F07,messaging=MSG02,integration=IN01,execution=EX01,ai=AI-03,harness=KXHARNESS001,boot=BT03+BT11,repositories=RP01+RP17,reliability=REL17,scheduler=SC01,batch=BA01",
     "F08": "analyzers=N08+N09+N10+N11+N12+N13+N14+N15,generators=G08,aop=A07+A16,security=SEC07,serialization=J06,rpc=F07,core=C01+C14,resilience=RS01,reliability=REL01,data=DA06,repositories=RP13+RP17,projection=PJ01+PJ03",
     "F09": "sqlite=S5+S6+S7+S8+S9,reliability=REL08",
-    "F10": "cloudflare=CF4+CF9+CF16+CF17+CF-Assets,sqlite=S3,wasm=W3+W5",
-    "F11": "providers=P4+P5+P7+P9+P10+P-Isolation,cloudflare=CF6+CF9+CF17,streaming=BackpressureTests.cs",
+    "F10": "cloudflare=CF4+CF9+CF16+CF17+CF-Assets+CF18+CF19+CF20+CF21,sqlite=S3,wasm=W3+W5,usage=US-14+US-15",
+    "F11": "providers=P4+P5+P7+P9+P10+P-Isolation+P11+P12,cloudflare=CF6+CF9+CF17,streaming=BackpressureTests.cs",
     "F12": "http=H-Bytes+H-Upload+H-Commit+H-Deadline+H-Head+H-Orders+H-Product+H-Isolation,streaming=LifecycleTests.cs+FaultTests.cs+S-Encode,security=SEC05",
     "F13": "rpc=SnapshotTests.cs+R-Bytes+R-Resource+R-Head+R-Terminal+R-Orders+R-Product+R-Isolation,http=H-Bytes,signalr=H01,validation=VAL03,security=SEC04+SEC08,streaming=ReplayTests.cs",
     "F14": "signalr=H09+H10+H11+H12+H13+H14+H15+H16+H17+H18+Hub-Isolation,cloudflare=CF6,streaming=LifecycleTests.cs,security=SEC05",
     "F15": "streaming=BackpressureTests.cs+LifecycleTests.cs+S-Cancel+S-Pressure+S-Orders+S-Product+S-Isolation,core=C03+C09,ai=AI-02",
-    "F16": "messaging=MSG05+MSG12+MSG13+MSG14+MSG15+MSG16+MSG17+MSG18+MSG19+MSG20,cloudflare=CF2,reliability=REL07+REL15+REL17",
-    "F17": "reliability=REL03+REL05+REL09+REL12+REL13+REL16+REL17+REL18+REL19+REL20+REL21+REL22+REL23,sqlite=S5,messaging=MSG06,data=DA08",
-    "F18": "resilience=RS07+RS10+RS13+RS14+RS15+RS16,core=C03,execution=EX08,reliability=REL06",
-    "F19": "execution=EX03+EX06+EX15+EX18+EX19+EX20+EX21+EX22+EX23+EX24+EX25+EX26+EX27+EX28+EX29,reliability=REL05+REL14,messaging=MSG10,cloudflare=CF4",
+    "F16": "messaging=MSG05+MSG12+MSG13+MSG14+MSG15+MSG16+MSG17+MSG18+MSG19+MSG20+MSG21,cloudflare=CF2,reliability=REL07+REL15+REL17",
+    "F17": "reliability=REL03+REL05+REL09+REL12+REL13+REL16+REL17+REL18+REL19+REL20+REL21+REL22+REL23+REL24+REL25,sqlite=S5,messaging=MSG06,data=DA08",
+    "F18": "resilience=RS07+RS10+RS13+RS14+RS15+RS16+RS17,core=C03,execution=EX08,reliability=REL06",
+    "F19": "execution=EX03+EX06+EX15+EX18+EX19+EX20+EX21+EX22+EX23+EX24+EX25+EX26+EX27+EX28+EX29+EX30+EX31+EX32,reliability=REL05+REL14,messaging=MSG10,cloudflare=CF4",
     "F20": "integration=IN06+IN07+IN13+IN14+IN15+IN16+IN17+IN18+IN19+IN20+IN21+IN22+IN23+IN24+IN25,messaging=MSG06,reliability=REL03,execution=EX04+EX18,resilience=RS02",
-    "F21": "diagnostics=DG-04+DG-07+DG-06+DG-08+DG-09+DG-10+DG-11,core=C03,usage=US-01,boot=BT03",
-    "F22": "usage=US-04+US-05+US-08+US-09+US-10+US-11+US-12,ai=AI-06,diagnostics=DG-02",
+    "F21": "diagnostics=DG-04+DG-07+DG-06+DG-08+DG-09+DG-10+DG-11+DG-12+DG-13+DG-14,core=C03,usage=US-01,boot=BT03",
+    "F22": "usage=US-04+US-05+US-08+US-09+US-10+US-11+US-12+US-13+US-14+US-15+US-16+US-17+US-18+US-19+US-20+US-21+US-22,ai=AI-06,diagnostics=DG-02",
     "F23": "ai=AI-01+AI-02+AI-09+AI-14+AI-15+AI-16+AI-17+AI-18,streaming=FaultTests.cs,usage=US-06,cloudflare=CF3",
     "F24": "harness=HA-04+HA-06+HA-07+HA-09+HA-10+HA-11+HA-12+HA-13+HA-14+HA-15+HA-16+HA-17+HA-18,ai=AI-03,execution=EX08+EX19+EX20,reliability=REL06,security=SEC05+SEC08,streaming=ReplayTests.cs",
     "F25": "testing=T03+T05+T07+T08+T04+T09+T10+T11+T12,core=C08,wasm=W1+W5",
-    "F26": "wasm=W2+W3+W5+W6+W7+W8+W9,sqlite=S6+S3,cloudflare=CF9+CF4,streaming=LifecycleTests.cs",
+    "F26": "wasm=W2+W3+W5+W6+W7+W8+W9+W10,sqlite=S6+S3,cloudflare=CF9+CF4,streaming=LifecycleTests.cs",
     "F27": "ci=F27+DX01+DX02+DX03,generators=G01,sqlite=S1,core=C01",
     "F28": "serialization=J01+J02+J08+J10+J12+J07+J-Orders+J-Product+J-Isolation,generators=G09,rpc=R-Bytes,messaging=MSG01,cache=CA08,http=H-Bytes,signalr=H01+H17,streaming=S-Orders,boot=BT08,testing=T10",
     "F29": "boot=BT03+BT06+BT08+BT09+BT10+BT11+BT12,core=C13,generators=G14+G15,analyzers=N13+N14,aop=A15,testing=T09+T10+T11",
@@ -287,10 +295,10 @@ CONSUMER_CASES = {
     "F33": "sharding=SH01+SH02+SH03+SH04+SH05+SH06+SH07+SH08+SH09+SH10,routing=RT01+RT06,data=DA09+DA14",
     "F34": "projection=PJ01+PJ02+PJ03+PJ04+PJ05+PJ06+PJ07+PJ08+PJ09+PJ10+PJ11+PJ12,data=DA06+DA14,sqlite=S9,reliability=REL21,messaging=MSG19,cache=CA11",
     "F35": "migrations=MG01+MG02+MG03+MG04+MG05+MG06,sqlite=S8",
-    "F36": "scheduler=SC01+SC02+SC03+SC04+SC05,execution=EX22+EX23,reliability=REL05",
-    "F37": "batch=BA01+BA02+BA03+BA04+BA05,execution=EX24+EX25+EX26+EX27,reliability=REL14",
+    "F36": "scheduler=SC01+SC02+SC03+SC04+SC05+SC06,execution=EX22+EX23,reliability=REL05",
+    "F37": "batch=BA01+BA02+BA03+BA04+BA05+BA06,execution=EX24+EX25+EX26+EX27,reliability=REL14",
     "F38": "mcp=MC01+MC02+MC03+MC04+MC05,ai=AI-03+AI-05+AI-08,harness=HA-18",
-    "F39": "management=CM01+CF5+CF10+CF11+CF12+CF13+CF14+CF15,cloudflare=CF9",
+    "F39": "management=CM01+CM02+CM03+CF5+CF10+CF11+CF12+CF13+CF14+CF15,cloudflare=CF9",
 }
 for i, contract in enumerate(PRODUCT, 1):
     actor, case, _, _ = contract.split("/")
@@ -305,11 +313,11 @@ def experience(gates, spec):
     rows = table("experience.tsv", "module starter slice case entry override assertion")
     require([r["module"] for r in rows] == [g["owner"] for g in gates], "Experience roster")
     starters = {
-        "minimal": "core aop configuration validation security cache generators analyzers resilience diagnostics usage ci boot management",
+        "minimal": "core aop configuration validation security cache generators analyzers resilience diagnostics usage ci boot management credits",
         "web": "http rpc signalr streaming serialization",
         "data": "sqlite data repositories routing sharding projection migrations",
-        "worker": "cloudflare providers messaging reliability integration wasm",
-        "jobs": "execution scheduler batch",
+        "worker": "cloudflare providers messaging reliability integration wasm governance",
+        "jobs": "execution scheduler batch parallel",
         "ai": "ai harness testing mcp",
     }
     for row, gate in zip(rows, gates):

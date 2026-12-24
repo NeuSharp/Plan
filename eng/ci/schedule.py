@@ -89,6 +89,9 @@ def schedule(data, packets):
         add(module + ".M2", {module + ".M1"} | {d + ".M1" for d in direct}, implementation)
         integration = {module + ".M2"} | {d + ".M2" for d in direct | bridges}
         integration.update("PK." + name for name in own)
+        if module == "parallel":
+            # The actual delivery adapter is in Messaging.Cloudflare.
+            integration.update({"messaging.M3", "providers.M3"})
         if module == "integration":
             integration.add("scheduler.M3")
         if module == "harness":
@@ -170,8 +173,9 @@ def scenario_packets(gates, spec):
     result = {}
     for row in flows(gates):
         key, steps = row["id"], row["gates"].split(",")
-        tool_proof = key in {"E12", "E18"}
-        runtime = [s for s in steps if s != "F08" and not (tool_proof and s == "F35")]
+        tools = {"F35"} if key in {"E12", "E18"} else {"F39"} if key == "E26" else set()
+        require(tools <= set(steps), "Missing offline input for " + key)
+        runtime = [step for step in steps if step != "F08" and step not in tools]
         required = (primary_target(key),)
         if key in {"E01", "E07", "E15"}:
             require({"F07", "F08"} <= set(steps) and (key != "E07" or "F26" in steps), "Incomplete compiler migration")
@@ -186,8 +190,7 @@ def scenario_packets(gates, spec):
                       (col in {"B", "C"} and col in supported[s])]
         # Cloud records always point at an actual local Worker proof, even in a managed comparison.
         additional.extend(s + "@N" for s in steps if "C" in supported[s])
-        if tool_proof:
-            additional.extend(["F35@M", "F35@A"])
+        additional.extend(step + "@" + col for step in steps if step in tools for col in ("M", "A"))
         if primary_target(key) == "M":
             additional.extend(s + "@" + col for s in steps for col in ("M", "A"))
         if key in {"E02", "E11", "E12", "E14", "E18"}:

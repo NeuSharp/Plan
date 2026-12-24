@@ -8,6 +8,8 @@ python3 eng/ci/schedule.py --module diagnostics
 
 ## M1 · 公开面和传播语料
 
+DG-12、DG-13、DG-14 在现有主包 Contracts.cs 锁定 LatencyRow、Latency.Summarize 和现有父子传播面，测试目录增加 BranchTests.cs、LatencyTests.cs、ExportPolicyTests.cs。M1 仅用声明桩与手排 Entry，不等待平台、权限、并行、限流、Usage 或商业包。
+
 **DG-08 / DG-09 宿主入口** 主包固定 Observe.RunAsync，探针包固定 Availability、Probes、IReadinessCheck 和 Health。只依赖 Core。用应用夹具映射 Boot 状态、私有 HTTP 入口及授权，测试导出器不向网络发送。
 
 在 `src/Kx.Diagnostics/Contracts.cs` 锁定接口，在 `tests/Kx.Diagnostics.Tests/Fixtures/` 放合成时钟、静态清单、假导出器和以下原始向量。建立 `tests/consumers/Kx.Diagnostics.cs` 只引主包。桥用独立 `src/Kx.Diagnostics.OpenTelemetry/`、同名 .Tests 测试目录及单包消费者。消费者借用同一 IClock 装配 Observation 和 `TelemetryExporter(meter,new OtlpEndpoint(transport),clock)`。冻结 IOtlpEndpoint、IOtlpTransport、OtlpReply、IOtlpBody，测试传输只回放原始状态、媒体类型和可分片正文。
@@ -24,6 +26,10 @@ python3 eng/ci/schedule.py --module diagnostics
 **2026-12-24 本地签名隔离。** 从 Design 抽取探针、观测与 OTLP 传输三个声明块，仅给方法签名补抛错体，Core 使用最小类型桩。SDK 11.0.101 的 Roslyn 和 net11.0 引用程序集按直接边分别编译通过。单装探针访问 IObservation、单装观测访问 Probes 均报 CS0234。实验只覆盖上述签名，无产品运行结论。
 
 ## M2 · 并行实现
+
+* DG-12 用两个租户交错开启会话，父 [0,8]，子 [1,7]、[2,7]，断言相同 TraceId、独立子 SpanId、同一父 SpanId，实际墙钟分别 8、6、5。倒序释放不丢项，父耗时不能误报 11。换成未采样可信父仅保留六项指标，公共伪造父在宿主重建，混租户合批另起根。分别翻查入口、传输体和异常，业务键、工具参数与标记 canary 命中 0 次。
+* DG-13 在 `src/Kx.Diagnostics/Latency.cs` 用整数上界逐项分桶。0、1、2、10、100、101、1000、1001 得 (2,2,1,2,1)、Samples=8、TotalMs=2215。分为两批再相加结果不变。单标签 Int64.MaxValue 和 1 得 null、(1,0,0,0,1)。空批零行，33 条、负值、伪 overflow 各自拒绝。只有 Count 的批不得生成耗时。以同一未知字符串作为两个名称都只回 other，变更原列表不能污染已返回行。
+* DG-14 手写出口屏障，64 条分两批，第一批成功，第二批进入 exporter 前由宿主撤权，在 exporter 内复核并抛静态拒绝。外发一次，报告 Failed、Sent=32、Unknown=32，业务只运行一次。两批接收时刻 59999 和 60000 分窗。首次会话封存后不重试，下一会话选禁用。
 
 DG-08 在本地消费项目用等价手写工厂，直接传空配置、仅 span、仅 exporter、二者齐备四组参数。前两种返回 DisabledObservation.Instance，NewId 和导出次数均为 0。仅有 exporter 时即使另有无键 IIdSource 也在 App.Telemetry(scope) 报 diagnostics.missing_ids，业务和导出次数为 0。齐备时验证指定源与导出器各被调用。M2 只用声明夹具，生成诊断和实际应用绑定在下文独立消费者验。
 
@@ -91,6 +97,10 @@ internal sealed class RecordingSink(IClock clock) : IUsageSink {
 * DG-04 / F21 在独立夹具中全采样一个根，业务开始时让 US-01 的新存储写一次 `new Kx.Usage.Observation(new Kx.Usage.Meter("p","a","s","global","request","count"),"e1",1000,1,Kx.Usage.Source.Measured)`，用 `await sink.RecordAsync(value, business)` 得 Inserted。收尾后另用有效独立上下文 `await foreach (var row in sink.Store.ReadAsync(value.Meter,new Kx.Usage.Period(0,2000),audit))` 查回与 value 相等的唯一行，另验 Attempts=1。双写变体即使第二次 Duplicate 仍以 Attempts=2 判失败。写入后取消业务令牌并抛出预先保存的 `new OperationCanceledException(canary, businessToken)`，在 catch 内显式 End(Cancelled, 未登记码)。把不同 canary 放入业务异常消息、动态 URL、租户、工具参数、未登记码与导出器异常。主例不调用 Log，队列为 Span、Count、Duration 三项。另起会话用 canary 作未知日志名，验证增加一次 Dropped。
 * F21 首次 Flush 用同 TraceId、同已核验身份和独立清理令牌另建 KxContext，时钟 1002、清理截止 1004。屏障确认 exporter 已接到三项后才取消清理令牌，放行使其抛带 canary 的异常。等待 Flush 得 (Cancelled,0,0,3)，导出尝试一次，随后原样重抛业务取消。分别检查异常对象引用未变和 CancellationToken 等于 businessToken，所有导出字段和二次诊断无 canary，递归日志数 0。新会话改用已取消业务上下文 Flush，导出 0 次、(Cancelled,0,3,0)。该对照不能代替在途故障。采样 0、禁用观察、恢复全采样各用独立存储重跑，采样 0 的屏障改等两项指标，禁用时不等屏障且无导出，Usage 始终只发同一键一次。产品包不互相引用。
 
+**DG-12 至 DG-14 组合。** M3 用真实 OTLP 桥和 BCL MeterListener，在一次清理中以 0、1000 两档采样重放相同业务。捕获的正常 Duration 分布相等，Span 数不同。将第二批 OTLP 置为部分拒绝，不得重复通知第一批或把异常详情写入 Meter。独立 M4 分别只装 Diagnostics、Health、OpenTelemetry 及各自直接引用，后两者不能替代主包声明。F21 实际装配，F22 再验证 US-15 的 CPU 归属在采样切换后不变。E25 核对商业终局，E26 用真实业务宿主核对拒绝、重投、恢复的跨度、物理行与终局，仅在具备导出授权时联验，撤权后切回禁用并按保留期限清理索引。
+
+**2026-12-24 本地。** SDK 11.0.101 创建独立 net11.0 控制台，清空 NuGet 源，仅用 Compile Include 链入下表第 13 行同提交 HistogramExplicitBounds.cs，`dotnet run -c Release`。用 BCL 的 `Histogram<long>`、MeterListener 把上述 8 值经 operation 与 outcome 两标签送入 FindBucketIndex，实得 8、2215、2/2/1/2/1。对 0..9999 与独立整数上界逐个比较全等。把 1 的上界改成不含等号从桶 0 误入 1。只测该源码和本地监听器，未跑上游完整测试程序集、产品或跨网传输。对照的 OpenTelemetry .NET 仓库许可 Apache-2.0，仅借鉴行为，实验文件不进入分发。
+
 ## M4 · 证据与发布
 
 DG-08 的生成应用独立于三个 PK 消费者。沿用 [Boot](boot.md) minimal 的 net11.0 控制台项目、锁定版本与隐式 using，显式引用 Kx.Core、Kx.Boot、Kx.Diagnostics、PrivateAssets=all 的 Kx.Generators 和 Kx.Analyzers。替换 Program.cs 如下。另将 Design 的第一个 C# 块原样放入 Telemetry.cs，前置 `using Kx.Core;`、`using Kx.Diagnostics;`、`namespace Kx.Generated;`。KxLife 和装配特性由单个生成器驱动提供。
@@ -157,5 +167,7 @@ DG-08 导出启用与禁用各跑一次。DG-09 同时保留宿主状态轨迹�
 | 9 | [SimpleObservation](https://github.com/micrometer-metrics/micrometer/blob/7febb8c35d04f729f22a222a84af172e6aa3bf0d/micrometer-observation/src/main/java/io/micrometer/observation/SimpleObservation.java#L149) | [ObservationTests](https://github.com/micrometer-metrics/micrometer/blob/7febb8c35d04f729f22a222a84af172e6aa3bf0d/micrometer-observation/src/test/java/io/micrometer/observation/ObservationTests.java#L54) | Observe.RunAsync 显式传父句柄。 | DG-08 禁用无 ID，未采样有指标。 |
 | 10 | [AvailabilityProbesHealthEndpointGroups](https://github.com/spring-projects/spring-boot/blob/7d86639408f0a37eeb3fddb484b2dc393626a5c9/module/spring-boot-health/src/main/java/org/springframework/boot/health/autoconfigure/actuate/endpoint/AvailabilityProbesHealthEndpointGroups.java#L59) | [AvailabilityProbesHealthEndpointGroupsTests](https://github.com/spring-projects/spring-boot/blob/7d86639408f0a37eeb3fddb484b2dc393626a5c9/module/spring-boot-health/src/test/java/org/springframework/boot/health/autoconfigure/actuate/endpoint/AvailabilityProbesHealthEndpointGroupsTests.java#L76) | Probes.cs 分离本地存活与有界就绪。 | DG-09 排空时只拒绝就绪。 |
 | 11 | [HealthEndpointSupport](https://github.com/spring-projects/spring-boot/blob/7d86639408f0a37eeb3fddb484b2dc393626a5c9/module/spring-boot-health/src/main/java/org/springframework/boot/health/actuate/endpoint/HealthEndpointSupport.java#L97) | [HealthEndpointSupportTests](https://github.com/spring-projects/spring-boot/blob/7d86639408f0a37eeb3fddb484b2dc393626a5c9/module/spring-boot-health/src/test/java/org/springframework/boot/health/actuate/endpoint/HealthEndpointSupportTests.java#L143) | 就绪检查只执行一次，内部报告保留有序组件，公共响应只含状态。 | DG-10 确认短路后未执行的检查没有被判为健康。 |
+| 12 | [ParentBasedSampler](https://github.com/open-telemetry/opentelemetry-dotnet/blob/4401900eb36acf667129ba82bebe8b70181c8105/src/OpenTelemetry/Trace/Sampler/ParentBasedSampler.cs#L94-L112) | [SampledParent](https://github.com/open-telemetry/opentelemetry-dotnet/blob/4401900eb36acf667129ba82bebe8b70181c8105/test/OpenTelemetry.Tests/Trace/ParentBasedSamplerTests.cs#L14-L52) | 尊重已验证的未采样父级。Kx 对采样父级仍施加本地上限。 | DG-12 不升级父级。 |
+| 13 | [FindBucketIndex](https://github.com/open-telemetry/opentelemetry-dotnet/blob/4401900eb36acf667129ba82bebe8b70181c8105/src/OpenTelemetry/Metrics/HistogramExplicitBounds.cs#L44-L77) | [MatchesScalarBaseline](https://github.com/open-telemetry/opentelemetry-dotnet/blob/4401900eb36acf667129ba82bebe8b70181c8105/test/OpenTelemetry.FuzzTests/Metrics/HistogramExplicitBoundsFuzzTests.cs#L43-L61) | 固定整数上界，保留未知总量和受限标签。 | DG-13 临界 1 命中首桶。 |
 
 第 1–2 项冻结 ID 与采样规则，第 3、4 项可并行。第 5–6 项共享竞态夹具，第 7–8 项对照固定字节独立推进，最后运行 F21。升级先排空旧会话并保存原指标单位。若网关不兼容则切回上一版 exporter，保持原采样设置，绝不补发 Unknown 批次；目标无 Metrics 支持时只保留主包和显式 exporter。

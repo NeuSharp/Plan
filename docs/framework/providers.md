@@ -7,6 +7,8 @@
 * 按 Design 的 `providers.md` 独立冻结 `src/Kx.Providers/Contracts.cs`。适配组另读 `cloudflare.md` 的公开对象端口，`src/Kx.Cloudflare.Runtime/R2.cs` 由 Cloudflare 组独占。主包不依赖运行时或传输。按顺序、异常、释放和传递长度写独立调用轨迹，两个实现都必须消费相同的输入。
 * 在 `tests/Kx.Providers.Tests/` 准备有条件写与仅有读取的两种对象仓库替身。对象键 k，相同资源名 data，租户 a/b，记录每次 I/O。先构造零长度对象、存在且条件不满足、键不存在、未知提交等不同状态。F11 分别冻结第二片为中间片和第二片为尾片的两种取消点。
 
+P11、P12 在 `src/Kx.Providers/Multipart.cs` 固定扩展声明，冻结单写者检查点、状态转换、拒绝与确认字节。以独立记录器生成每一片的首尾、原长度、片号和两个不同上传标识。不安装 Runtime 即可构造输入。
+
 ## M2 · 独立实现
 
 只装 Providers 与真实 Core。P2、P3 在主包以手写 IObjectStore 演练下列结果和调用方所有权，不编译适配器、不伪造同名 Runtime。
@@ -15,6 +17,8 @@
 2. P2 在记录器上 按能力转换，写入 [0,1,2,3]，Range(1,2) 得 [1,2]，Range(3,2) 得 [3] 后正常 EOF，Range(4,1) 报 providers.range。相同参数分别改成对象缺失、错误 ifMatch、断线、普通 invalid，预期 Missing、PreconditionFailed（Info 有值且 Body=null）、providers.transport、providers.invalid。每次只发一次 Get，Head 和回退均为 0。桥不能确证无交集时 Range 关闭，读源前报 providers.unsupported。错误 ETag 的 Get 只给 metadata，错误 ETag 的 Put 不改对象。零长度正确匹配返回 body，缺失返回 Missing。关闭条件写能力，断言没有 HEAD/PUT 回退。
 3. P3 在手写存储上模拟取消、EOF、清理和提交之后丢回执，返回 Unknown，后续不重试也不 Delete。跨请求传输被拒绝，清理另抛异常时仍保留首个原因。源和目标释放次数分开断言。
 4. P4 在 `ObjectListings.cs` 重放三页，第一张不满 limit，第二张为空且 truncated，第三张终止。仍读取三页。再次重放 x→x、x→y→x、truncated 无 token 及无限产生新 token，分别在重复、缺失或页数上限停止。中途取消、租户前缀污染均不得交付下一页。
+
+P11、P12 在 `tests/Kx.Providers.Tests/MultipartTests.cs` 只用主包、Core 和手写 IMultipartObjectStore，依次比较长度 0、1、5242880、5242881、52428800000、52428800001，预期拒绝、1、1、2、10000、拒绝。大边界只按片号生成，不分配整件。测试应用持有版本 CAS，先写 Sending 再挂起模拟发送，另一个写者不得领取相同片。重开保存回执的 Open(2) 时不得再出现第一片。反向引用 Runtime 应被项目检查拒绝。
 
 ## M3 · 真实绑定
 
@@ -34,9 +38,39 @@
 2. `CreateOnlyTests.cs` 分别替换为未实现 ICfR2Create、缺 create_only、缺 abort_before_commit 的桥。三次 Create 都在读取源之前拒绝，不允许触发 HEAD。先后及并发向新键 `s1` 创建 [1] 和 [2]，用独立绑定回读只见唯一胜者。顺序测试为 Committed、PreconditionFailed，健康并发时各一个，失败方 Info=null。丢掉胜者回执时只能得到 Unknown 和 PreconditionFailed，确认无覆盖。真实宿主若不支持通配条件，关闭 CreateOnly 并保留读写其他资格。
 3. 外层消费夹具 `SnapshotObjectTests.cs` 使用主体隔离的两个前缀和同一对象名，写入 32769 字节。篡改读回内容的最后一个字节、丢掉写回复、重启后撤销权限，均不得提交新引用。授权正常的重启读取应与原文逐字节一致。覆盖、清理和跨主体读取次数为 0。复用 E05 的大对象输入，主包测试不引用任务引擎。独立的对象键编码测试使用 tenant=a、subject=u、runId=operationId=`00000000000000000000000000000001`、role=start，data 为 32769 个 0 字节。这组原始输入只测试对象层，不作为合法 Start 解码。精确 ID 为 `s_0dd1057c09db69ac116673e6570e8b7a8c4100bc3873a998d77ae15b84234ac2`。同输入重试返回相同 ID，正文最后一字节改为 1 时取得另一 ID，原值不变。
 
+### P11、P12 / F11 多次事件交付一件归档
+
+M3 在 `src/Kx.Providers.Cloudflare/R2Multipart.cs` 作为 R2Store 的 partial 实现。维持原构造函数和引用。每次调用先检查上下文、租户和所需资格，再以逻辑键和固定前缀构造 Runtime 记录，只有返回数据通过校验后才交付逻辑回执。受控测试在 `tests/Kx.Providers.Cloudflare.Tests/R2MultipartTests.cs`，真实组合在 `tests/framework/F11/MultipartRecoveryTests.cs`，由夹具应用持有独立持久化版本 CAS 和不可变源。主包不新增日志库依赖。
+
+1. P11 创建 A/归档/3 并保存 uploadId，第一事件发送恰 5242880 个 07，写确认后新事件取得新 store，使用原上传记录传第二片 [0,255,128]。Complete 前独立读取者看不到新对象。完整回执数 2，列表顺序 1、2，Complete=1、Abort=0，Size=5242883，P10 交叉区间 [7,0,255,128]。另跑复制时两侧带哨兵字节的切片。有效区以外数据不得发出，不能聚合全部文件。
+2. 分别把键、租户、主体、前缀、部署代、别名、原始源版本、uploadId 改一处，复用另一会话的回执，或给出乱序、重复号、漏片、短中片、超长末片和非法 ETag。应用先核对已存事实，桥再检查参数，失败点之后派发为 0。不要依赖 SDK 校验前缀。仅撤销 multipart_complete，旧包装在 Complete 时应拒绝，不能重新 Create、改走 put 或删除对象。
+3. P12 对 Creating、Sending(1)、Sending(2)、Completing、Aborting 的 CAS 前、成功后至派发前、已发未回、回执抵达尚未保存分别杀掉执行者，重开只信已提交进度。两个接管者同时领取同一 Open，只有一个获胜。缺少派发证据不能猜测未发；故意删掉未决标记时重复写应被统计检出。另在 Open(2) 中断重开，续传次数 1、首片重复 0。未决 create 或 part 为 providers.submission_unknown，不能将新会话接在旧会话上。
+4. 成功 complete 后丢回复，应得到 Unknown。独立账户内授权读取者用同键固定 ETag 从头逐段核对 5242883 字节，完整匹配才允许发布。以同长不同尾、换版本、读权限收回、独占约束失效、未完成上传时无对象等为负控，业务引用始终 0。再在发布 CAS 后崩溃，重开先查已发布键，二次发布 0。Abort 失联仅记未决，后续 Delete=0。
+5. M4 单独发布主包及桥，普通 P9 不产生 multipart 资产。逐个比较一片、两片、32 片时的在途数、托管有效区、宿主复制、峰值、部件表开销与直接 R2。文件字节缓冲最多一片加一次宿主有效区复制，回执表按 N 另计。F11 使用相同 N 候选和隔离云桶逐项验收，独立留档。撤权先停新建、盘点未决、核对桶生命周期和孤儿记录，再退到兼容该格式的版本。无兼容版本保留只读核对，禁止自动切到另一存储。
+
+**2026-12-24 本地跨进程对照。** 使用 [CF21](cloudflare.md) 的工具版本和 `wrangler dev --local --no-latest --persist-to ./state`。在仅本地的隔离桶 R 中，以两个 fetch 事件分别执行以下分支，中间停止后从同目录重启。state 仅用于实验保存上传标识与一片回执，不充当产品的版本 CAS。
+
+```js
+if (new URL(request.url).pathname === "/start") {
+  const u = await R.createMultipartUpload("A/one");
+  const p = await u.uploadPart(1, new Uint8Array(5242880).fill(7));
+  await R.put("state", JSON.stringify([u.uploadId, p]));
+  return Response.json({hidden: !(await R.head("A/one"))});
+}
+const [id, p] = await (await R.get("state")).json();
+const u = R.resumeMultipartUpload("A/one", id);
+const tail = await u.uploadPart(2, Uint8Array.of(0,255,128));
+const result = await u.complete([p, tail]);
+const obj = await R.get("A/one", {onlyIf:{etagMatches:result.etag},
+  range:{offset:5242879,length:4}});
+return Response.json({size:result.size, sample:[...new Uint8Array(await obj.arrayBuffer())]});
+```
+
+实测 hidden=true，重启后 size=5242883、sample=[7,0,255,128]。另在 A/two 上传 2 字节后 Abort，resume 同键与 ID 返回包装，下一片失败，键不可见。A/three 两片各 1 字节，Complete 被拒，Abort 后无对象。workers-rs 的 test/src/r2.rs 示例从编号 0 起，两个非末片大小不同，test/tests/r2.spec.ts 未包含该路由。仅借鉴创建、逐片确认和回读的顺序，片号按 workerd 从 1 开始，非末片采用 R2 要求的等长。没有执行上游 Rust 套件，此为 JS 绑定对照。
+
 ## M4 · 按能力验收
 
-分别消费 Providers、Providers.Cloudflare、完整 Worker。主包不得携带宿主、HTTP 或 Roslyn。对 0、1、65536、65537、196609 字节和大对象，比较手写 R2 的请求数、跨桥复制、峰值缓冲、吞吐、p95、取消后读取数和遗留租约。要求终止后无新读，无遗留租约，缓冲不得随对象总量增长。将 P1–P10、F11、上游版本、各能力拒绝记录及 [WASM](wasm.md) 工具链矩阵存于 `artifacts/framework/<sha>/providers/M4/`。仅在真实授权测试资源复验条件写、终止与读后可见性后开放对应 Remote 位。失败时清除该位，不静默转向另一提供者。
+分别消费 Providers、Providers.Cloudflare、完整 Worker。主包不得携带宿主、HTTP 或 Roslyn。对 0、1、65536、65537、196609 字节和大对象，比较手写 R2 的请求数、跨桥复制、峰值缓冲、吞吐、p95、取消后读取数和遗留租约。要求终止后无新读，无遗留租约，缓冲不得随对象总量增长。将 P1–P12、F11、上游版本、各能力拒绝记录及 [WASM](wasm.md) 工具链矩阵存于 `artifacts/framework/<sha>/providers/M4/`。仅在真实授权测试资源复验条件写、终止与读后可见性后开放对应 Remote 位。失败时清除该位，不静默转向另一提供者。
 
 ### P9 · 两个写入者只创建一次订单回执
 
@@ -79,6 +113,8 @@ export default { async fetch(request, { OBJECTS: b }) {
 3. M3 仅替换工厂返回值为 R2Store，复跑相同业务输入。对照 workerd 的 preconditionFailed 元数据路径，旧标签只产生 PreconditionFailed，旧正文交付 0 字节。缺失仍为 Missing，已有空对象仍为 Found。账户桶清单资格不能让对象操作通过，列对象不访问管理 HTTP。F11 继续单测真实 R2 的取消、提前拒绝与未知结论。
 4. M4 审核 nuspec、还原图、发布 DLL 与 Kx 薄桥。SDK 11.0.101、本地空壳包实验显示普通项目 2 包，加入 R2 适配只增加 Providers.Cloudflare 和 Cloudflare.Runtime。两个消费方分别强引未选的 Runtime 和 Management 均报 CS0246。宿主真实绑定另加 Runtime.SharpFlare，在独立宿主中复核。仅回执应用出现 SDK 管理端、SQL 或非选中事件时拒绝部署。
 
+P11、P12 的直接消费者与 F11 分开归档。workers-rs 根 LICENSE、worker/Cargo.toml 和 workerd 的根许可证均为 Apache-2.0，只借鉴调用和故障行为，不依赖其代码。分片能力缺失时，既有独立对象能力保留原结论。
+
 ## 上游行为与实施映射
 
 唯一主参照为 workerd v1.20261221.1 的 [R2Bucket](https://github.com/cloudflare/workerd/blob/d5599301371e2e0bc7232da1371eacdffb5c7d5f/src/workerd/api/r2-bucket.c%2B%2B) 和 [R2 绑定测试](https://github.com/cloudflare/workerd/blob/d5599301371e2e0bc7232da1371eacdffb5c7d5f/src/workerd/api/tests/r2-test.js)。采用原生对象、条件与游标语义，租户路由、取消前保留尾片和未知写入保护由 Kx 负责。测试中的假存储只用于协议对照。
@@ -95,6 +131,9 @@ export default { async fetch(request, { OBJECTS: b }) {
 | 8 | [R2Bucket::get 的 range 读取](https://github.com/cloudflare/workerd/blob/d5599301371e2e0bc7232da1371eacdffb5c7d5f/src/workerd/api/r2-bucket.c%2B%2B#L773) | [partiallyFilledByobAtLeast](https://github.com/cloudflare/workerd/blob/d5599301371e2e0bc7232da1371eacdffb5c7d5f/src/tests/streams/r2-patterns/r2-consumption.js#L236) | `IObjectBody.ReadAsync` 允许合法短片，EOF 才结算长度。上传端加单字节超长探针。 | P8 范围长 2 实读 1 后 EOF，报 providers.length 并关闭一次。 |
 | 9 | [UnwrappedConditional 的两种输入](https://github.com/cloudflare/workerd/blob/d5599301371e2e0bc7232da1371eacdffb5c7d5f/src/workerd/api/r2-bucket.c++#L1545-L1569)、[put 的条件失败](https://github.com/cloudflare/workerd/blob/d5599301371e2e0bc7232da1371eacdffb5c7d5f/src/workerd/api/r2-bucket.c++#L1088-L1107) | [onlyIfWildcard 请求](https://github.com/cloudflare/workerd/blob/d5599301371e2e0bc7232da1371eacdffb5c7d5f/src/workerd/api/tests/r2-test.js#L1122-L1128)与[通配符断言](https://github.com/cloudflare/workerd/blob/d5599301371e2e0bc7232da1371eacdffb5c7d5f/src/workerd/api/tests/r2-test.js#L483-L497) | ObjectClient 只调用原子 CreateAsync，区分确定拒绝和未知。上游验证字段，本地与远端另测实际提交结果 | P9 两种原生写法各 20 组只有一个成功，薄桥独立复验 |
 | 10 | [r2-bucket.c++ 的 onlyIfBuilder](https://github.com/cloudflare/workerd/blob/d5599301371e2e0bc7232da1371eacdffb5c7d5f/src/workerd/api/r2-bucket.c%2B%2B#L305-L330) | [r2-test.js 的 rangeOffLen](https://github.com/cloudflare/workerd/blob/d5599301371e2e0bc7232da1371eacdffb5c7d5f/src/workerd/api/tests/r2-test.js#L839-L852) | `ObjectClient.OpenSectionAsync` 绑定元数据，读取位置与条件必须来自同一个版本。 | P10 元数据之后发生覆盖返回 PreconditionFailed，取消和长度失败不造成二次请求。 |
+| 11 | [uploadPart](https://github.com/cloudflare/workerd/blob/d5599301371e2e0bc7232da1371eacdffb5c7d5f/src/workerd/api/r2-multipart.c%2B%2B#L34-L60) | [并发编号](https://github.com/cloudflare/workerd/blob/d5599301371e2e0bc7232da1371eacdffb5c7d5f/src/workerd/api/tests/r2-test.js#L1736-L1753) | R2Store 在调用前再校验对应总长、片号与准确片长。 | P11 编号从 1 到 10000。 |
+| 12 | [complete](https://github.com/cloudflare/workerd/blob/d5599301371e2e0bc7232da1371eacdffb5c7d5f/src/workerd/api/r2-multipart.c%2B%2B#L149-L184) | [创建和恢复](https://github.com/cloudflare/workerd/blob/d5599301371e2e0bc7232da1371eacdffb5c7d5f/src/workerd/api/tests/r2-test.js#L1704-L1766) | 固定同一键和上传标识，检查确认表连续性。 | P12 回复丢失不能重复完成。 |
+| 13 | [MultipartUpload](https://github.com/cloudflare/workers-rs/blob/c578afc352a49dc518fb482ffa77b687855777ee/worker/src/r2/mod.rs#L410-L463) | [put_multipart 路由内断言](https://github.com/cloudflare/workers-rs/blob/c578afc352a49dc518fb482ffa77b687855777ee/test/src/r2.rs#L221-L261) | 保留回执后再读的行为；不采用该样例零起点和不同中片长度。 | P11 末片三字节按实际长度验收。 |
 
 第 1 步冻结身份隔离，2、3、4 各自独立。5 依赖 3，6 依赖 2 和 3，7 依赖 4，8 依赖 2 和 5。单项回归只撤回相应能力位，未确认写入保留核对记录，不自动切换存储。
 

@@ -21,8 +21,37 @@ class Schedule(unittest.TestCase):
         while future := s.ready(self.start, self.finish, done)["can_finish"]:
             done.update(future)
         self.assertEqual(done, set(self.finish))
-        self.assertEqual(len(done), 320)
+        self.assertEqual(len(done), 347)
         self.assertFalse({"security.M4", "F01", "sqlite.M4"} & self.finish["core.M4"])
+
+    def test_parallel_capacity_and_credits_stay_independent(self):
+        for name in ("Parallel", "Governance", "Credits"):
+            self.assertEqual(self.start["PK." + name], {"core.M1", name.lower() + ".M1"})
+            self.assertEqual(self.finish["PK." + name] - self.start["PK." + name], {"PK.Core"})
+        self.assertTrue({"messaging.M3", "providers.M3"} <= self.start["parallel.M3"])
+        for key, preserve, reopen in [
+            ("PK.Parallel.Cloudflare", "PK.Parallel.Execution", {"F40", "E23", "E24", "E25", "E26"}),
+            ("PK.Credits.Cloudflare", "F40", {"F42", "E25", "E26"}),
+            ("PK.Governance.Cloudflare", "F42", {"F41", "E24", "E25", "E26"}),
+            ("PK.Usage.Cloudflare", "PK.Usage.Pricing", {"F22", "E26"}),
+        ]:
+            affected = set(s.invalidated(self.finish, {key}))
+            self.assertFalse({preserve, "PK.Core", "F01", "E09"} & affected)
+            self.assertLessEqual(reopen, affected)
+
+    def test_management_proof_is_external_to_metered_worker(self):
+        gates = fw.read_catalog()[2]
+        spec = fw.acceptance(gates, fw.MODULES)
+        packets = s.scenario_packets(gates, spec)
+        runs = packets["E26"]["runs"]
+        self.assertEqual(set(runs), {"N"})
+        proofs = set(runs["N"])
+        self.assertFalse({"F39@N", "F39@C"} & proofs)
+        self.assertLessEqual({"F39@M", "F39@A", "F40@C", "F41@C", "F42@C", "F22@N"}, proofs)
+        for key in ("E23", "E24", "E25", "E26"):
+            for proof in packets[key]["runs"]["N"]:
+                if proof.endswith("@C"):
+                    self.assertIn(proof[:-1] + "N", packets[key]["runs"]["N"])
 
     def test_optional_project_does_not_reopen_its_sibling(self):
         for project, keep, reopen in [
@@ -110,7 +139,7 @@ class Schedule(unittest.TestCase):
     def test_every_gate_has_a_runnable_assignment(self):
         gates = fw.read_catalog()[2]
         entries = fw.acceptance(gates, fw.MODULES)
-        self.assertEqual(len(entries), 39)
+        self.assertEqual(len(entries), 42)
         packet = s.gate_packet("F24", gates, self.start, self.finish)
         self.assertIn("HA-10", packet["cases"])
         self.assertEqual(packet["path"], "tests/framework/F24/ResumeConfirmedTests.cs")

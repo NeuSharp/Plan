@@ -51,7 +51,7 @@ class Product(unittest.TestCase):
         return pr.validate(self.rows, self.root, "1"*40, "2"*40, "3"*40)
 
     def test_trace(self):
-        self.assertEqual(self.check()[:2], (39, 22))
+        self.assertEqual(self.check()[:2], (42, 26))
         self.assertEqual(self.records["PRD25"]["case"], "T11")
 
     def test_missing_supporting_scenario(self):

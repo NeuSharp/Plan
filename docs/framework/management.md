@@ -6,6 +6,8 @@ CM01 / F39 · 运营人员在无 Worker SDK 的受信宿主按授权翻页，权
 
 ## M1 · 固定入口与拒绝矩阵
 
+CM02、CM03 冻结现有 WorkerSample、UsageLine 与 UsageReport 字段，不增加凭据或端点。手排两份相同计量值、一次更正、近实时空样本和延迟补到的聚合结果。组合代码仅在操作者宿主，不使产品包引用 Usage 或日志归档。
+
 1. 在 `src/Kx.Cloudflare.Management/` 建立 Contracts.cs、Grants.cs、Errors.cs，冻结 Design 的签名、七项静态操作和各自路径、范围与失败通道。只引用 Core。测试放入 `tests/Kx.Cloudflare.Management.Tests/`。只冻结接口替身与单页调用者的签名和手工预期，不等 Core 产物。M2 引真实 Core 做本地实现，独包实编留给 M4 的 PK 消费者。
 2. `GrantTests.cs` 注入可撤销的 IManagementGrants。禁止其他平面、重复键和歧义槽。无操作资格为 unsupported，非本资源为 denied。错 zone、跳转地址、未知查询键、缺令牌、过期及取消的发送计数均为 0。校验 REST、分析没有公开的任意 URL 或查询执行器。
 3. 在 `Fixtures/` 每项保留脱敏原始请求和响应字节、时钟、授权调用序列、解压字节和预期。默认无网络，M2 起独立进程编译和运行。禁止从开发者环境自动读取凭据。
@@ -43,6 +45,8 @@ CF10–CF15 使用不同的凭据句柄，混入 Worker env、执行未注册的
 
 CF15 无独立明细时即使 Importable 非空也只显示，导入写入 0。联合应用另用同账户、同 SourceId 的两条完全等值明细，原行键 L1、L2，给定可精确计量的同一窗口。预检后两条各记录一次，换序重放各为 Duplicate。任一行号缺失、重复、来源变成临时下载号或子键超限，整批转复核，零写。缺行时不能按数组顺序补键。
 
+**CM02 ActivityScopeTests.cs。** 用 CF14 的固定查询在同一脚本和 UTC 分钟返回 ok 请求 2、子请求 3，另一个未知状态请求 1、错误 1、子请求 0。显示两个分组，禁止显示为六个计费请求。先返回空数组，下一次才有样本，前次保持未知。脚本名、账户和伪造的敏感字段 canary 不出现在日志。CF15 桩只给 Billing Read，反向去掉 analytics.workers 权限，不得通过日量取得活动读权，换权限后同理。第二个二分窗口撤权，完整活动交付数为零。
+
 ## M3 · 撤销、分页和组合故障
 
 1. CM01 在 `InventoryTests.cs` 预置已发布旧目录。新扫描首个 R2 响应含桶 a 与 cursor=x，下一次 Move 前撤销授权。预期两次授权、一次 GET、一次响应释放、第二页 denied，旧目录仍可读。重新授权后从无游标开始，读 a、b 两页，替换一次且临时集合清空。重放跨页重名的桶、回环游标、中途取消、break 各不得发布前缀。提前 break 仅一次授权一次发送。管理客户端不加载 Worker 资产。M3 移除 Runtime 和 CF9 证据仍能独立运行。
@@ -51,11 +55,17 @@ CF15 无独立明细时即使 Importable 非空也只显示，导入写入 0。�
 
 4. 对 REST、GraphQL、Usage 分开统计凭据查询、实际发送、重试和关闭次数。切断每条路径后，其他已授权路径应能继续读取。以无授权账号、空响应、格式漂移和判定时授权刚失效复验七个操作。
 
+**CM03 DailyEvidenceTests.cs。** 用独立管理消费者在 UTC 日界前后读取两行普通 Usage，值各 3，另有 ChargeClass=Correction 一行 1。Importable 两行、Review 一行，保留原序，不求净数。单独账户量 3 对照两个调用的合计 3，管理端输出 3，绝不追加为 6。把单位换成未知、时段错一天、缺数量、给相同 Ray ID、带 CPUTimeMs 和可疑原始日志字段，均不得生成调用明细。把 9007199254740993 的根信封附上非空 result_info，须整批拒绝；去掉该对象则数量原文完整。第二次取数后、视图交付前撤销其中一项授权，或在临时落盘后崩溃，合并视图交付 0，旧目录未动，重新获取授权再从头扫描。用例由管理测试桩承担，无实际日志或计量 SDK。
+
+**2026-12-24 本地对照。** 用 Bun 1.4.5 运行 `bun management.ts`。在 v7.5.0 源码目录旁直接导入 src/index.ts 的默认客户端，注入本地 fetch 替身、占位凭据、maxRetries=0，按 CF15 日期 2025-01-01 至 2025-01-03 请求一次。替身回传 result 中一个 ConsumedQuantity 数字 9007199254740993 和非空 result_info.next_token。先取 asResponse 的克隆文本再等待类型化返回，前者两字段完整，后者数值成为 9007199254740992，且只有 result。由此固定原始响应、严格分页和精确数字要求。仅验证该客户端的剥壳及数字行为，未跑联网测试、产品或真实管理 API。上游 cloudflare-typescript 根 LICENSE 和 package.json 均为 Apache-2.0，只参照行为，禁复制或再分发。
+
 ### 联合验收（独立阶段外）
 
 仅 F39 / E21 在 `WorkerInventoryTests.cs` 比较管理应用和 CF9 的独立最小 Worker 端口还原清单。给管理面 r2.buckets.list 不授予运行时 r2.get，反向也不能推得管理授权。R2 首、次页分别给桶 a、b，均给游标 x，断言两次 GET、零第三次 GET、零写、只向枚举者交付首个候选页、完整目录替换次数 0，终止码 cloudflare.cursor。在隔离 Worker 清单副本中分别直接加入管理依赖和经一个测试包间接引入，闭包差异都必须命中 Kx.Cloudflare.Management，启动及部署次数保持 0。恢复清单重验通过。只消费 `PK.Cloudflare.Runtime` 侧证据，不对 N/C 增加管理包或远端要求。
 
 ## M4 · 独立打包与回滚
+
+M4 的 CM02、CM03 继续走独立 M/A 宿主，F39 与 E21 不依赖真实日志、计价或 Worker 部署。仅 E26 的外部核对宿主另按权限读日量，与独立调用清单和已出具账单对照，缺权限标明缺口。不得把管理包放入 N/C 部署。
 
 PK 仅还原管理包及真实 Core，实编接口替身及只取 BucketPage 的调用者，强引 Worker env 和运行时类型分别失败。独立消费 nupkg，M 和 A 分别运行全套离线向量，记录依赖闭包、发布大小、每页分配、最大在途请求数和失败后的活动响应数。每次扫描同时在途最多 1 个请求，终止后为 0。增量打开一个已取得明确权限的测试资源，使用只读凭据单独确认响应形状，证据仅留静态操作、版本、范围类别、状态和计数。缺少授权时保持该操作未验证。回退时先撤销操作并等待当前响应关闭，再恢复上一版包和通过验收的授权清单。归档 `artifacts/framework/<sha>/management/M4/`。禁止把离线覆盖率折算为生产访问资格。
 
@@ -74,3 +84,5 @@ PK 仅还原管理包及真实 Core，实编接口替身及只取 BucketPage 的
 | 5 | [BaseRulesets.list](https://github.com/cloudflare/cloudflare-typescript/blob/a676afa514671711518f0d45421f65f9091d26a2/src/resources/rulesets/rulesets.ts#L151) | [rulesets.test.ts list（skip）](https://github.com/cloudflare/cloudflare-typescript/blob/a676afa514671711518f0d45421f65f9091d26a2/tests/api-resources/rulesets/rulesets.test.ts#L49) | `RulesetsAsync` 仅查 zone，使用原始响应 after，拒绝 SDK 未约束的任意结果形状。 | CF13 WAF 视图两条，未知 phase 保留，循环游标报错。 |
 | 6 | [fetchGraphqlResult](https://github.com/cloudflare/workers-sdk/blob/ba7384c8d0f4706e5e7ef8543994bd258884ee2f/packages/wrangler/src/cfetch/index.ts#L51) | [默认 graphql 端点](https://github.com/cloudflare/workers-sdk/blob/ba7384c8d0f4706e5e7ef8543994bd258884ee2f/packages/wrangler/src/__tests__/fetch-graphql-result.test.ts#L12) | `WorkerAnalytics.ReadAsync` 只允许固定只读查询，补充分窗和部分错误拒绝。 | CF14 三次请求返回两个样本，含 errors 时零交付。 |
 | 7 | [BaseUsage.getAccountUsageV2](https://github.com/cloudflare/cloudflare-typescript/blob/a676afa514671711518f0d45421f65f9091d26a2/src/resources/billing/usage.ts#L110) | [usage.test.ts getAccountUsageV2](https://github.com/cloudflare/cloudflare-typescript/blob/a676afa514671711518f0d45421f65f9091d26a2/tests/api-resources/billing/usage.test.ts#L101) | `UsageAsync` 保留原数字文本，限定获准账户，不映射成本。 | CF15 31 天通过，32 天零派发，大整数文本不变。 |
+| 8 | [BaseUsage.getAccountUsageV2](https://github.com/cloudflare/cloudflare-typescript/blob/a676afa514671711518f0d45421f65f9091d26a2/src/resources/billing/usage.ts#L87-L119) | [rawResponse](https://github.com/cloudflare/cloudflare-typescript/blob/a676afa514671711518f0d45421f65f9091d26a2/tests/api-resources/billing/usage.test.ts#L89-L100) | 保留整份响应和原计量文本，不从每日计量回推单次调用。 | CM02 活动与账户日量独立授权。 |
+| 9 | [ChargeClass及ConsumedQuantity](https://github.com/cloudflare/cloudflare-typescript/blob/a676afa514671711518f0d45421f65f9091d26a2/src/resources/billing/usage.ts#L707-L717) | [日期参数](https://github.com/cloudflare/cloudflare-typescript/blob/a676afa514671711518f0d45421f65f9091d26a2/tests/api-resources/billing/usage.test.ts#L102-L108) | 上游仅演示调用，Kx 增加更正、精度与拒绝半份结果验证。 | CM03 两条普通和一条复核，非空分页拒绝。 |

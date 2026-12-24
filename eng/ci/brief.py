@@ -16,6 +16,10 @@ from schedule import LOCK, SQ, STAGES, invalidated, lock_data, primary_target, r
 
 # Headers, not line numbers. A renamed or missing section must stop export.
 PUBLIC = {
+    "parallel": ("公开契约", "在 jobs 中使用规则", "确定性计划、数据与边界",
+                 "规范字节和增量水位", "物理尝试、背压与成本", "Cloudflare 部署与回退"),
+    "credits": ("公开契约",),
+    "governance": ("公开契约",),
     "security": ("公开契约", "凭据归属与标准入口", "入口声明与静态检查", "执行状态与失败语义", "策略更新与决策生效点", "SEC10 从方法声明到一次受控调用", "SEC11 从入口获知拒绝结果"),
     "validation": ("公开契约", "消费者装配和确定性顺序", "线名、错误投影和例子", "VAL09 业务方法只声明一次校验"),
     "configuration": ("公开签名与构造", "输入、转换与发布", "从装配到版本交接", "配置载体与绑定示例", "CFG10 从一个配置类型启动应用", "CFG11 在发布前回答配置来自哪里"),
@@ -73,6 +77,9 @@ def providers(name, data, finish):
 
 # These are only fixture/consumer inputs. Neither scheduling nor project references read this table.
 FIXTURES = {
+    "parallel": {"boot", "testing", "usage", "governance", "resilience"},
+    "credits": {"boot", "diagnostics", "testing", "usage"},
+    "governance": {"boot", "testing", "usage", "messaging"},
     "aop": {"boot", "rpc", "http", "streaming"},
     "configuration": {"boot", "testing"}, "validation": {"boot", "serialization", "aop"},
     "cache": {"boot", "aop", "serialization"}, "security": {"boot", "aop", "http", "rpc"},
@@ -83,13 +90,13 @@ FIXTURES = {
                                            "providers", "resilience", "streaming", "data"},
     "migrations": {"boot"}, "execution": {"scheduler", "batch", "boot"},
     "scheduler": {"batch", "boot"}, "batch": {"boot"}, "harness": {"boot"},
-    "management": {"boot", "resilience", "usage"}, "cloudflare": {"boot", "providers", "configuration", "http"},
+    "management": {"boot", "resilience", "usage"}, "cloudflare": {"boot", "providers", "configuration", "http", "usage"},
     "generators": {"data", "diagnostics"}, "http": {"boot", "validation"},
     "analyzers": {"boot", "http"}, "serialization": {"boot"}, "messaging": {"serialization", "boot"},
     "signalr": {"serialization", "boot", "validation"}, "rpc": {"boot"}, "diagnostics": {"boot", "generators"},
     "ai": {"boot", "testing", "security"}, "integration": {"boot"}, "reliability": {"boot"},
     "resilience": {"aop", "boot", "generators"}, "sqlite": {"repositories", "migrations"},
-    "testing": {"boot", "generators"}, "wasm": {"boot", "providers"}, "usage": {"boot", "generators"},
+    "testing": {"boot", "generators"}, "wasm": {"boot", "providers"}, "usage": {"boot", "generators", "testing", "resilience"},
 }
 
 
@@ -124,7 +131,7 @@ def public_contract(name, consumer, read):
         text = re.sub(r"(?ms)^### 原子写算法\n.*?(?=^### Outbox、恢复与死信)", "", text)
         text = re.sub(r"(?m)^SQLite 在最后一个业务守卫后.*\n", "", text)
         require("kx_guard" not in text and "RequireWindow" in text, "Atomic surface drift")
-    if name == "execution" and consumer in {"scheduler", "batch", "integration", "harness", "mcp", "cloudflare", "boot", "reliability"}:
+    if name == "execution" and consumer in {"parallel", "scheduler", "batch", "integration", "harness", "mcp", "cloudflare", "boot", "reliability"}:
         source = read(f"{ROOT}/execution.md")
         begin, end = "### 适配与成本", "## 持久二进制协议 v1"
         require(source.count(begin) == source.count(end) == 1 and source.index(begin) < source.index(end),
